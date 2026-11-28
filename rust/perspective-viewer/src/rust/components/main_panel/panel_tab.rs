@@ -137,10 +137,6 @@ pub struct PanelTabProps {
 /// Max gap (ms) between two tab pointerdowns to count as a double-click.
 const DBLCLICK_MS: f64 = 400.0;
 
-/// Shown in place of the title when a panel has no explicit title (rather than
-/// falling back to the table / plugin name).
-const TITLE_PLACEHOLDER: &str = "untitled";
-
 pub enum PanelTabMsg {
     /// A pointerdown on the tab host. Selects the panel; and when it's the
     /// second within [`DBLCLICK_MS`], enters title-edit mode.
@@ -469,13 +465,10 @@ impl Component for PanelTab {
                 </label>
             }
         } else {
-            // The panel's explicit title, else a placeholder (NOT the table /
-            // plugin name) rendered in the inactive color (see panel-tab.css
-            // `.psp-tab-title.placeholder`).
             match ctx.props().title.clone().filter(|t| !t.is_empty()) {
                 Some(title) => html! { <span class="psp-tab-title">{ title }</span> },
                 None => html! {
-                    <span class="psp-tab-title placeholder">{ TITLE_PLACEHOLDER }</span>
+                    <span class="psp-tab-title placeholder">{ ctx.props().panel_id.clone() }</span>
                 },
             }
         };

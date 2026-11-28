@@ -34,6 +34,8 @@ import * as url from "node:url";
 import { createRequire } from "node:module";
 
 import * as perspective_client from "../../dist/wasm/perspective-js.js";
+import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
+import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
 import { load_wasm_stage_0 } from "./wasm/decompress.ts";
 import { host_supports_memory64 } from "./wasm/features.ts";
 import * as engine from "./wasm/engine.ts";
@@ -328,8 +330,9 @@ export const make_session = async (
 export function make_client(
     send_request: (buffer: Uint8Array) => Promise<void>,
     close?: Function,
+    options?: ClientInitOptions,
 ) {
-    return new perspective_client.Client(send_request, close);
+    return new perspective_client.Client(send_request, close, options);
 }
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -504,8 +507,15 @@ export function get_hosted_table_names() {
     return SYNC_CLIENT.get_hosted_table_names();
 }
 
-export function on_hosted_tables_update(cb: () => void) {
-    return SYNC_CLIENT.on_hosted_tables_update(cb);
+export function get_hosted_table_metadata() {
+    return SYNC_CLIENT.get_hosted_table_metadata();
+}
+
+export function on_hosted_tables_update(
+    cb: () => void,
+    options?: { metadata?: boolean },
+) {
+    return SYNC_CLIENT.on_hosted_tables_update(cb, options);
 }
 
 export function remove_hosted_tables_update(id: number) {
@@ -560,15 +570,21 @@ export function table(
  */
 export async function websocket(
     url: string,
+    options?: ClientInitOptions,
 ): Promise<perspective_client.Client> {
     return await psp_websocket.websocket(
         WebSocket as unknown as typeof window.WebSocket,
         perspective_client.Client,
         url,
+        undefined,
+        options,
     );
 }
 
-export async function worker(worker: Promise<MessagePort>) {
+export async function worker(
+    worker: Promise<MessagePort>,
+    options?: ClientInitOptions,
+) {
     const port = await worker;
     const client = new perspective_client.Client(
         async (proto: Uint8Array) => {
@@ -580,6 +596,7 @@ export async function worker(worker: Promise<MessagePort>) {
             port.close();
             await client.handle_error("Worker terminated");
         },
+        options,
     );
 
     const { promise, resolve, reject } = Promise.withResolvers();
@@ -606,8 +623,13 @@ export async function worker(worker: Promise<MessagePort>) {
 
 export function createMessageHandler(
     handler: virtual_server.VirtualServerHandler,
+    options?: ServerInitOptions,
 ) {
-    return virtual_server.createMessageHandler(perspective_client, handler);
+    return virtual_server.createMessageHandler(
+        perspective_client,
+        handler,
+        options,
+    );
 }
 
 /**
@@ -626,6 +648,7 @@ export default {
     validate,
     host_supports_memory64,
     get_hosted_table_names,
+    get_hosted_table_metadata,
     on_hosted_tables_update,
     remove_hosted_tables_update,
     on_error,

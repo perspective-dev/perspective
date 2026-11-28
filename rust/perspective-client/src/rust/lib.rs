@@ -35,6 +35,7 @@
 )]
 
 mod client;
+mod handshake;
 mod session;
 mod table;
 mod table_data;
@@ -53,10 +54,12 @@ pub mod proto;
 pub mod utils;
 
 pub use crate::client::{
-    Client, ClientHandler, Connection, Features, ReconnectCallback, SystemInfo,
+    Client, ClientHandler, Connection, Features, HostedTablesUpdateOptions, ReconnectCallback,
+    SystemInfo,
 };
+pub use crate::handshake::{ClientInitOptions, ClientMetadata, ServerInitOptions, VERSION};
 use crate::proto::HostedTable;
-pub use crate::proto::JoinType;
+pub use crate::proto::{ColumnMetadata, JoinType, ServerMetadata, TableMetadata};
 pub use crate::session::{ProxySession, Session};
 pub use crate::table::{
     DeleteOptions, DescribeError, DescribeVerdict, Description, ExprValidationResult, JoinOptions,
@@ -85,6 +88,7 @@ impl From<&str> for HostedTable {
             entity_id: entity_id.to_string(),
             index: Vec::new(),
             limit: None,
+            metadata: None,
         }
     }
 }
@@ -111,6 +115,7 @@ macro_rules! assert_table_api {
                     &$x::get_limit,
                     &$x::get_client,
                     &$x::make_port,
+                    &$x::metadata,
                     &$x::on_delete,
                     &$x::remove_delete,
                     &$x::replace,

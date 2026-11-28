@@ -11,6 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type * as perspective_client from "../../dist/wasm/perspective-js.js";
+import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
 
 function invert_promise<T>(): [(t: T) => void, Promise<T>, (t: any) => void] {
     let sender: ((t: T) => void) | undefined = undefined,
@@ -28,6 +29,7 @@ export async function websocket(
     Client: typeof perspective_client.Client,
     url: string | URL,
     options?: { maxPayload: number },
+    client_options?: ClientInitOptions,
 ): Promise<perspective_client.Client> {
     let client: perspective_client.Client, ws: WebSocket;
 
@@ -89,7 +91,7 @@ export async function websocket(
         ws.close();
     }
 
-    client = new Client(send_message, on_close);
+    client = new Client(send_message, on_close, client_options);
     await connect();
     return client;
 }

@@ -25,8 +25,8 @@
 //! use perspective::server::{LocalClient, Server};
 //!
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-//! let server = Server::new(None);
-//! let client = LocalClient::new(&server);
+//! let server = Server::new(None, Default::default());
+//! let client = LocalClient::new(&server, Default::default())?;
 //! let arrow_data: Vec<u8> = vec![];
 //! let data = UpdateData::Arrow(arrow_data.into());
 //! let options = TableInitOptions::default();

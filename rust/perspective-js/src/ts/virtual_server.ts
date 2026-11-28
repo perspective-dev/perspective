@@ -11,6 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type * as perspective from "../../dist/wasm/perspective-js.js";
+import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
 
 /**
  * VirtualServer API for implementing custom data sources in JavaScript/WASM.
@@ -45,12 +46,13 @@ export type {
 export function createMessageHandler(
     mod: typeof perspective,
     handler: perspective.VirtualServerHandler,
+    options?: ServerInitOptions,
 ) {
     let virtualServer: perspective.VirtualServer;
     async function postMessage(port: MessagePort, msg: MessageEvent) {
         if (msg.data.cmd === "init") {
             try {
-                virtualServer = new mod.VirtualServer(handler);
+                virtualServer = new mod.VirtualServer(handler, options);
                 if (msg.data.id !== undefined) {
                     port.postMessage({ id: msg.data.id });
                 } else {

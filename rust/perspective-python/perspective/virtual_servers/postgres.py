@@ -203,6 +203,7 @@ class PostgresVirtualServerHandler(VirtualServerHandler):
             "sort": True,
             "expressions": True,
             "view_derivations": True,
+            "metadata": True,
             "group_rollup_mode": ["rollup", "flat", "total"],
             # `ctid` is not a stable row identity, so natural-order windows
             # are unsupported.
@@ -267,6 +268,35 @@ class PostgresVirtualServerHandler(VirtualServerHandler):
                 schema[col_name] = pg_oid_to_psp(oid, col_name)
 
         return schema
+
+    def table_metadata(self, names):
+        """The `COMMENT ON` of each of `names`, and of its columns, which has
+        any."""
+        wanted = set(names)
+        metadata = {}
+        query = """
+            SELECT n.nspname, c.relname, a.attname, d.description
+            FROM pg_catalog.pg_description d
+            JOIN pg_catalog.pg_class c ON c.oid = d.objoid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            LEFT JOIN pg_catalog.pg_attribute a
+                ON a.attrelid = c.oid AND a.attnum = d.objsubid
+            WHERE d.classoid = 'pg_catalog.pg_class'::regclass
+                AND d.description != ''
+        """
+
+        for schema, name, column, comment in run_query(self.db, query):
+            entity = self.sql_builder.table_path([schema, name])
+            if entity not in wanted:
+                continue
+
+            target = metadata.setdefault(entity, {})
+            if column is None:
+                target["description"] = comment
+            elif not column.startswith("__"):
+                target.setdefault("columns", {})[column] = {"description": comment}
+
+        return metadata
 
     def view_column_size(self, view_name, config):
         n = len(self._describe(view_name))

@@ -84,6 +84,8 @@ impl Component for ExportDropDownMenu {
                 .props()
                 .session
                 .get_title()
+                .filter(|title| !title.is_empty())
+                .or_else(|| ctx.props().renderer.slot_name())
                 .unwrap_or_else(|| "untitled".to_owned()),
             ..Default::default()
         }

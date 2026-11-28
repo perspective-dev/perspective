@@ -690,10 +690,97 @@ ServerResources::delete_table(const t_id& id) {
     if (m_tables.find(id) != m_tables.end()) {
         if (m_table_to_view.find(id) == m_table_to_view.end()) {
             m_tables.erase(id);
+            m_table_metadata.erase(id);
             m_dirty_tables.erase(id);
             m_deleted_tables.erase(id);
         } else {
             PSP_COMPLAIN_AND_ABORT("Cannot delete table with views");
+        }
+    }
+}
+
+std::optional<proto::TableMetadata>
+ServerResources::get_table_metadata(const t_id& table_id) {
+    PSP_READ_LOCK(m_write_lock);
+    auto iter = m_table_metadata.find(table_id);
+    if (iter == m_table_metadata.end()) {
+        return std::nullopt;
+    }
+
+    return iter->second;
+}
+
+void
+ServerResources::host_table_metadata(
+    const t_id& table_id, proto::TableMetadata metadata
+) {
+    PSP_WRITE_LOCK(m_write_lock);
+    if (metadata.has_description() && metadata.description().empty()) {
+        metadata.clear_description();
+    }
+
+    auto* columns = metadata.mutable_columns();
+    for (auto iter = columns->begin(); iter != columns->end();) {
+        if (iter->second.has_description()
+            && !iter->second.description().empty()) {
+            ++iter;
+        } else {
+            iter = columns->erase(iter);
+        }
+    }
+
+    if (metadata.has_description() || !metadata.columns().empty()) {
+        m_table_metadata[table_id] = std::move(metadata);
+    } else {
+        m_table_metadata.erase(table_id);
+    }
+}
+
+void
+ServerResources::inherit_column_metadata(
+    const t_id& table_id, const t_id& source_id
+) {
+    PSP_WRITE_LOCK(m_write_lock);
+    auto iter = m_table_metadata.find(source_id);
+    if (iter == m_table_metadata.end()) {
+        return;
+    }
+
+    const auto source = iter->second.columns();
+    const auto schema = m_tables.at(table_id)->get_schema();
+    auto& target = m_table_metadata[table_id];
+    for (const auto& [name, value] : source) {
+        if (schema.has_column(name) && !target.columns().contains(name)) {
+            (*target.mutable_columns())[name] = value;
+        }
+    }
+
+    if (!target.has_description() && target.columns().empty()) {
+        m_table_metadata.erase(table_id);
+    }
+}
+
+void
+ServerResources::fill_hosted_tables(
+    proto::GetHostedTablesResp* resp, bool metadata
+) {
+    auto* infos = resp->mutable_table_infos();
+    for (const auto& name : get_table_ids()) {
+        auto* info = infos->Add();
+        info->set_entity_id(name);
+        const auto table = get_table(name);
+        for (const auto& column : table->get_index()) {
+            info->add_index(column);
+        }
+
+        if (table->get_limit() != std::numeric_limits<int>::max()) {
+            info->set_limit(table->get_limit());
+        }
+
+        if (metadata) {
+            if (auto value = get_table_metadata(name)) {
+                *info->mutable_metadata() = std::move(*value);
+            }
         }
     }
 }
@@ -2241,6 +2328,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             features->set_view_derivations(true);
             features->set_expand_collapse(true);
             features->set_update(true);
+            features->set_metadata(true);
 
             const auto window_agg = [](const char* name,
                                         std::initializer_list<const char*> frames,
@@ -2490,6 +2578,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             (*features->mutable_aggregates())[proto::ColumnType::DATETIME] =
                 datetime_opts;
 
+            features->MergeFrom(m_identity);
             push_resp(std::move(resp));
             break;
         }
@@ -2497,28 +2586,16 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             const auto& r = req.get_hosted_tables_req();
             if (!r.subscribe()) {
                 proto::Response resp;
-                const auto& tables = resp.mutable_get_hosted_tables_resp();
-                const auto& infos = tables->mutable_table_infos();
-                for (const auto& name : m_resources.get_table_ids()) {
-                    const auto& v = infos->Add();
-
-                    v->set_entity_id(name);
-                    const auto tbl = m_resources.get_table(name);
-
-                    for (const auto& name : tbl->get_index()) {
-                        v->add_index(name);
-                    }
-
-                    if (tbl->get_limit() != std::numeric_limits<int>::max()) {
-                        v->set_limit(tbl->get_limit());
-                    }
-                }
+                m_resources.fill_hosted_tables(
+                    resp.mutable_get_hosted_tables_resp(), r.metadata()
+                );
 
                 push_resp(std::move(resp));
             } else {
                 Subscription sub_info;
                 sub_info.id = req.msg_id();
                 sub_info.client_id = client_id;
+                sub_info.metadata = r.metadata();
                 m_resources.create_on_hosted_tables_update_sub(sub_info);
             }
 
@@ -2549,6 +2626,12 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             bool has_limit = false;
             std::string make_error;
             std::shared_ptr<Table> table;
+            const bool is_from_view =
+                r.data().data_case() == proto::MakeTableData::kFromView;
+            std::optional<proto::TableMetadata> metadata;
+            if (r.options().has_metadata()) {
+                metadata = r.options().metadata();
+            }
             switch (r.options().make_table_type_case()) {
                 case proto::MakeTableReq_MakeTableOptions::kMakeLimitTable: {
                     limit = r.options().make_limit_table();
@@ -2747,6 +2830,23 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
                 }
             }
 
+            if (make_error.empty() && metadata) {
+                const auto table_schema = table->get_schema();
+                for (const auto& [name, _] : metadata->columns()) {
+                    if (!table_schema.has_column(name)) {
+                        std::stringstream ss;
+                        ss << "Table \"" << entity_id << "\" has no column \""
+                           << name << "\"";
+                        make_error = ss.str();
+                        break;
+                    }
+                }
+
+                if (!make_error.empty() && is_from_view) {
+                    m_derived_engine.unregister_table(entity_id);
+                }
+            }
+
             if (!make_error.empty()) {
                 proto::Response resp;
                 *resp.mutable_server_error()->mutable_message() = make_error;
@@ -2755,20 +2855,20 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             }
 
             m_resources.host_table(entity_id, table);
+            if (metadata) {
+                m_resources.host_table_metadata(entity_id, std::move(*metadata));
+            } else if (is_from_view) {
+                m_resources.inherit_column_metadata(
+                    entity_id,
+                    m_resources.get_table_id_for_view(r.data().from_view())
+                );
+            }
+
             proto::Response resp;
             resp.mutable_make_table_resp();
             push_resp(std::move(resp));
 
-            // Notify `on_thsoted_tables_update` listeners
-            auto subscriptions = m_resources.get_on_hosted_tables_update_sub();
-            for (auto& subscription : subscriptions) {
-                Response out;
-                out.set_msg_id(subscription.id);
-                ProtoServerResp<ProtoServer::Response> resp2;
-                resp2.data = std::move(out);
-                resp2.client_id = subscription.client_id;
-                proto_resp.emplace_back(std::move(resp2));
-            }
+            notify_hosted_tables_update(proto_resp);
 
             break;
         }
@@ -2819,6 +2919,8 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             }
 
             m_resources.host_table(entity_id, result.table);
+            m_resources.inherit_column_metadata(entity_id, r.left_table_id());
+            m_resources.inherit_column_metadata(entity_id, r.right_table_id());
             m_join_engine.register_join(
                 entity_id,
                 r.left_table_id(),
@@ -2843,16 +2945,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             resp.mutable_make_join_table_resp();
             push_resp(std::move(resp));
 
-            // Notify on_hosted_tables_update listeners
-            auto subscriptions = m_resources.get_on_hosted_tables_update_sub();
-            for (auto& subscription : subscriptions) {
-                Response out;
-                out.set_msg_id(subscription.id);
-                ProtoServerResp<ProtoServer::Response> resp2;
-                resp2.data = std::move(out);
-                resp2.client_id = subscription.client_id;
-                proto_resp.emplace_back(std::move(resp2));
-            }
+            notify_hosted_tables_update(proto_resp);
 
             break;
         }
@@ -3639,17 +3732,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
                 resp.mutable_table_delete_resp();
                 push_resp(std::move(resp));
 
-                // notify `on_hosted_tables_update` listeners
-                auto subscriptions =
-                    m_resources.get_on_hosted_tables_update_sub();
-                for (auto& subscription : subscriptions) {
-                    Response out;
-                    out.set_msg_id(subscription.id);
-                    ProtoServerResp<ProtoServer::Response> resp2;
-                    resp2.data = std::move(out);
-                    resp2.client_id = subscription.client_id;
-                    proto_resp.emplace_back(std::move(resp2));
-                }
+                notify_hosted_tables_update(proto_resp);
             } else {
                 m_resources.mark_table_deleted(
                     req.entity_id(), client_id, req.msg_id()
@@ -3658,17 +3741,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
                 // notify `on_hosted_tables_update` listeners — a lazily
                 // marked table leaves the hosted set NOW (`get_table_ids`
                 // filters it), and a listener releasing its `View`s is
-                // exactly what completes this delete.
-                auto subscriptions =
-                    m_resources.get_on_hosted_tables_update_sub();
-                for (auto& subscription : subscriptions) {
-                    Response out;
-                    out.set_msg_id(subscription.id);
-                    ProtoServerResp<ProtoServer::Response> resp2;
-                    resp2.data = std::move(out);
-                    resp2.client_id = subscription.client_id;
-                    proto_resp.emplace_back(std::move(resp2));
-                }
+                notify_hosted_tables_update(proto_resp);
             }
 
             break;
@@ -3727,17 +3800,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
                 resp2.client_id = deleted_id.client_id;
                 proto_resp.emplace_back(std::move(resp2));
 
-                // notify `on_hosted_tables_update` listeners
-                auto subscriptions =
-                    m_resources.get_on_hosted_tables_update_sub();
-                for (auto& subscription : subscriptions) {
-                    Response out;
-                    out.set_msg_id(subscription.id);
-                    ProtoServerResp<ProtoServer::Response> resp2;
-                    resp2.data = std::move(out);
-                    resp2.client_id = subscription.client_id;
-                    proto_resp.emplace_back(std::move(resp2));
-                }
+                notify_hosted_tables_update(proto_resp);
             }
             // const auto table_id =
             break;
@@ -4118,6 +4181,31 @@ ProtoServer::_notify_table(
                 _notify_table(child, child_id, 0, outs);
             }
         }
+    }
+}
+
+void
+ProtoServer::notify_hosted_tables_update(
+    std::vector<ProtoServerResp<ProtoServer::Response>>& outs
+) {
+    std::optional<proto::GetHostedTablesResp> listing;
+    for (const auto& subscription :
+         m_resources.get_on_hosted_tables_update_sub()) {
+        Response out;
+        out.set_msg_id(subscription.id);
+        if (subscription.metadata) {
+            if (!listing) {
+                listing.emplace();
+                m_resources.fill_hosted_tables(&*listing, true);
+            }
+
+            *out.mutable_get_hosted_tables_resp() = *listing;
+        }
+
+        ProtoServerResp<ProtoServer::Response> resp;
+        resp.data = std::move(out);
+        resp.client_id = subscription.client_id;
+        outs.emplace_back(std::move(resp));
     }
 }
 

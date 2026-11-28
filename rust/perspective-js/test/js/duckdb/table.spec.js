@@ -42,6 +42,21 @@ describeDuckDB("table", (getClient) => {
         });
     });
 
+    test("metadata() reports COMMENT ON TABLE and COMMENT ON COLUMN", async function () {
+        const table = await getClient().open_table("memory.underscore_test");
+        expect(await table.metadata()).toEqual({
+            description: "Sales by region",
+            columns: {
+                total_sales: { description: "Total **sales**, it's in USD" },
+            },
+        });
+    });
+
+    test("metadata() is empty without comments", async function () {
+        const table = await getClient().open_table("memory.superstore");
+        expect(await table.metadata()).toEqual({});
+    });
+
     test("columns()", async function () {
         const table = await getClient().open_table("memory.superstore");
         const columns = await table.columns();

@@ -89,7 +89,7 @@
         details.control-group.ws-client {
             margin: 0;
             padding: 0;
-            padding-right: 6px;
+            padding-right: 4px;
 
             &:first-child {
                 margin-top: 0;
@@ -100,8 +100,35 @@
             }
 
             > summary {
-                gap: 6px;
+                gap: 0px 8px;
                 padding: 8px 6px 8px 8px;
+                display: grid;
+                grid-template-rows: auto auto;
+                grid-template-columns: 8px 0fr 1fr 0fr 0fr;
+                .ws-client-status {
+                    margin-right: 2px;
+                }
+
+                .control-group-chevron,
+                .ws-client-status {
+                    grid-row: 1 / 3;
+                }
+
+                .ws-client-server {
+                    grid-area: 2 / 3;
+                }
+
+                .ws-client-default {
+                    grid-area: 2 / 4;
+                }
+
+                .ws-client-panels {
+                    grid-area: 2 / 5;
+                }
+
+                .ws-client-name {
+                    grid-area: 1 / 3 / 1 / 6;
+                }
             }
 
             &:not([open]):hover .ws-client-status {
@@ -111,6 +138,15 @@
 
             &:not([open]):hover .ws-client-status.errored {
                 background-color: var(--psp--background-color);
+            }
+
+            &:not([open]):hover .ws-client-info:before {
+                color: var(--psp--background-color);
+                background-color: var(--psp--color);
+            }
+
+            &:not([open]):hover .ws-client-info:hover:before {
+                border: 1px solid var(--psp--background-color);
             }
 
             .error-dialog-details > summary:hover {
@@ -152,12 +188,13 @@
         }
 
         .ws-client-error {
-            margin: 0 8px;
+            margin: 0 8px 6px 8px;
         }
 
         .ws-tables,
         .ws-views {
             margin-left: 12px;
+            padding-top: 6px;
         }
 
         .ws-client.is-lost :is(.ws-tables, .ws-views) {
@@ -220,15 +257,63 @@
             min-height: 20px;
         }
 
-        .ws-table-new,
+        .ws-view-active {
+            flex: 0 0 12px;
+            width: 12px;
+            height: 12px;
+            pointer-events: none;
+            background-color: var(--psp--color);
+            -webkit-mask-image: var(--psp-icon--active-indicator--mask-image);
+            mask-image: var(--psp-icon--active-indicator--mask-image);
+            -webkit-mask-size: contain;
+            mask-size: contain;
+            -webkit-mask-repeat: no-repeat;
+            mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            mask-position: center;
+        }
+
+        .ws-view .ws-table-name {
+            flex: 1 1 auto;
+            border-radius: 2px;
+            cursor: pointer;
+            display: inline-flex;
+            align-self: stretch;
+            align-items: center;
+
+            &:hover {
+                color: var(--psp--background-color);
+                background-color: var(--psp--color);
+            }
+        }
+
+        .ws-view.is-active .ws-table-name {
+            cursor: default;
+
+            &:hover {
+                color: inherit;
+                background-color: transparent;
+            }
+        }
+
         .ws-table-delete,
-        .ws-view-derive,
-        .ws-table-spacer {
+        .ws-view-close,
+        .ws-view-derive {
             flex: 0 0 20px;
             width: 20px;
             height: 20px;
         }
 
+        .ws-table-new,
+        .ws-table-spacer {
+            flex: 0 0 14px;
+            width: 14px;
+            height: 14px;
+            margin: 0 3px;
+            box-sizing: border-box;
+        }
+
+        .ws-view-derive,
         .ws-table-spacer {
             border: 1px dotted var(--psp-inactive--color);
             border-radius: 2px;
@@ -236,37 +321,51 @@
 
         .ws-table-new,
         .ws-table-delete,
+        .ws-view-close,
         .ws-view-derive {
-            display: none;
             cursor: pointer;
-            opacity: 0.6;
-            background-color: currentColor;
             -webkit-mask-size: cover;
             mask-size: cover;
+            -webkit-mask-origin: content-box;
+            mask-origin: content-box;
+            -webkit-mask-repeat: no-repeat;
+            mask-repeat: no-repeat;
         }
 
-        .ws-table:hover .ws-table-new,
-        .ws-table:hover .ws-table-delete,
-        .ws-view:hover .ws-view-derive {
-            display: block;
+        .ws-view-derive:not(:hover) {
+            -webkit-mask-image: none;
+            mask-image: none;
         }
 
-        :is(.ws-table, .ws-view).has-actions:hover .ws-table-spacer {
-            display: none;
+        .ws-view-derive:hover {
+            border-color: transparent;
+            background-color: currentColor;
         }
 
-        .ws-table .ws-table-new:hover,
-        .ws-table .ws-table-delete:hover,
-        .ws-view .ws-view-derive:hover {
-            opacity: 1;
+        .ws-table-delete,
+        .ws-view-close {
+            opacity: 0.6;
+            background-color: currentColor;
+
+            &:hover {
+                opacity: 1;
+            }
         }
 
         .ws-table-new {
-            -webkit-mask-image: var(--psp-icon--new-panel--mask-image);
-            mask-image: var(--psp-icon--new-panel--mask-image);
+            color: var(--psp-inactive--color);
+            background-color: currentColor;
+            -webkit-mask-image: var(--psp-icon--checkbox-off--mask-image);
+            mask-image: var(--psp-icon--checkbox-off--mask-image);
+            &:hover {
+                color: var(--psp--color);
+                -webkit-mask-image: var(--psp-icon--new-panel--mask-image);
+                mask-image: var(--psp-icon--new-panel--mask-image);
+            }
         }
 
-        .ws-table-delete {
+        .ws-table-delete,
+        .ws-view-close {
             -webkit-mask-image: var(--psp-icon--close--mask-image);
             mask-image: var(--psp-icon--close--mask-image);
         }
@@ -274,6 +373,59 @@
         .ws-view-derive {
             -webkit-mask-image: var(--psp-icon--add-expression--mask-image);
             mask-image: var(--psp-icon--add-expression--mask-image);
+        }
+
+        .ws-client-server {
+            flex: 0 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            font-size: 0.75em;
+            font-weight: normal;
+            opacity: 0.6;
+        }
+
+        .ws-table-info,
+        .ws-client-info {
+            width: 20px;
+            height: 20px;
+            position: relative;
+            cursor: pointer;
+            grid-area: 1 / 3 / 1 / 7;
+            justify-self: flex-end;
+            &:before {
+                content: "?";
+                position: absolute;
+                top: 4px;
+                left: 4px;
+                width: 12px;
+                height: 12px;
+                box-sizing: border-box;
+                border: 1px solid transparent;
+                border-radius: 2px;
+                color: var(--psp--color);
+                font-size: 10px;
+                font-weight: bold;
+                line-height: 10px;
+                text-align: center;
+            }
+        }
+
+        .ws-table-info:hover:before,
+        .ws-table.is-expanded .ws-table-info:before,
+        .ws-client-info:hover:before,
+        .ws-client-info.is-expanded:before {
+            border-color: var(--psp--color);
+        }
+
+        .ws-table-description,
+        .ws-client-description {
+            contain: inline-size;
+            overflow-wrap: anywhere;
+            user-select: text;
+            padding: 0 8px 6px 24px;
+            font-size: 0.9em;
         }
 
         .ws-view.is-disabled {

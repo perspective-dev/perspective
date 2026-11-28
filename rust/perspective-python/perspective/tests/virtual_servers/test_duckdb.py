@@ -111,6 +111,8 @@ def client():
     )
 
     _load_coerce_types(db)
+    db.execute("COMMENT ON COLUMN coerce_types.string IS 'A **plain** string'")
+    db.execute("COMMENT ON TABLE coerce_types IS 'One of each type'")
     server = DuckDBVirtualServer(db)
 
     def handle_request(msg):
@@ -190,6 +192,22 @@ class TestDuckDBTable:
         table = client.open_table("memory.superstore")
         size = table.size()
         assert size == 9994
+
+
+class TestDuckDBMetadata:
+    def test_metadata(self, client):
+        table = client.open_table("memory.coerce_types")
+        assert table.metadata() == {
+            "description": "One of each type",
+            "columns": {"string": {"description": "A **plain** string"}},
+        }
+
+    def test_metadata_empty(self, client):
+        table = client.open_table("memory.superstore")
+        assert table.metadata() == {}
+
+    def test_hosted_table_metadata(self, client):
+        assert list(client.get_hosted_table_metadata()) == ["memory.coerce_types"]
 
 
 class TestDuckDBView:

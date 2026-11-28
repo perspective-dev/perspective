@@ -24,6 +24,7 @@ use pyo3::types::PyAny;
 
 use super::session_sync::{PyConnectionSync, PySession};
 use crate::client::client_async::AsyncClient;
+use crate::py_err::ResultTClientErrorExt;
 
 /// An instance of a Perspective server. Each [`Server`] instance is separate,
 /// and does not share [`Table`] (or other) data with other [`Server`]s.
@@ -43,35 +44,67 @@ pub struct Server {
 #[pymethods]
 impl Server {
     #[new]
-    #[pyo3(signature = (on_poll_request=None))]
-    pub fn new(on_poll_request: Option<Py<PyAny>>) -> Self {
-        Self {
-            server: perspective_server::Server::new(on_poll_request.map(|f| {
-                let f = Arc::new(f);
-                Arc::new(move |server: &perspective_server::Server| {
-                    let f = f.clone();
-                    let server = server.clone();
-                    Box::pin(async move {
-                        Python::attach(|py| {
-                            f.call1(py, (Server { server }.into_py_any(py).unwrap(),))
-                        })?;
-                        Ok(())
-                    }) as BoxFuture<'static, ServerResult<()>>
-                })
-                    as Arc<
-                        dyn Fn(&perspective_server::Server) -> BoxFuture<'static, ServerResult<()>>
-                            + Send
-                            + Sync,
-                    >
-            })),
-        }
+    #[pyo3(signature = (on_poll_request=None, name=None, metadata=None))]
+    pub fn new(
+        py: Python<'_>,
+        on_poll_request: Option<Py<PyAny>>,
+        name: Option<String>,
+        metadata: Option<Py<PyAny>>,
+    ) -> PyResult<Self> {
+        let options = perspective_client::ServerInitOptions {
+            name,
+            metadata: metadata
+                .filter(|x| !x.is_none(py))
+                .map(|x| pythonize::depythonize(x.bind(py)))
+                .transpose()?,
+        };
+
+        Ok(Self {
+            server: perspective_server::Server::new(
+                on_poll_request.map(|f| {
+                    let f = Arc::new(f);
+                    Arc::new(move |server: &perspective_server::Server| {
+                        let f = f.clone();
+                        let server = server.clone();
+                        Box::pin(async move {
+                            Python::attach(|py| {
+                                f.call1(py, (Server { server }.into_py_any(py).unwrap(),))
+                            })?;
+                            Ok(())
+                        }) as BoxFuture<'static, ServerResult<()>>
+                    })
+                        as Arc<
+                            dyn Fn(
+                                    &perspective_server::Server,
+                                )
+                                    -> BoxFuture<'static, ServerResult<()>>
+                                + Send
+                                + Sync,
+                        >
+                }),
+                options,
+            ),
+        })
     }
 
     /// Create a new [`Client`] instance bound to this [`Server`] directly.
-    pub fn new_local_client(&self) -> PyResult<crate::client::client_sync::Client> {
+    ///
+    /// # Arguments
+    ///
+    /// - `name` - A name unique among this process's live `Client`s.
+    /// - `metadata` - `{"description": markdown}` describing the `Client`.
+    #[pyo3(signature = (name=None, metadata=None))]
+    pub fn new_local_client(
+        &self,
+        py: Python<'_>,
+        name: Option<String>,
+        metadata: Option<Py<PyAny>>,
+    ) -> PyResult<crate::client::client_sync::Client> {
+        let options = crate::client::client_async::client_init_options(py, name, metadata)?;
         let client = crate::client::client_sync::Client(AsyncClient::new_from_client(
             self.server
-                .new_local_client()
+                .new_local_client(options)
+                .into_pyerr()?
                 .take()
                 .map_err(PyValueError::new_err)?,
         ));

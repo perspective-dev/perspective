@@ -78,7 +78,7 @@
         "ws": "catalog:"
     },
     "engines": {
-        "node": ">=22"
+        "node": ">=22.12 <27"
     },
     "peerDependencies": {
         "@clickhouse/client-web": "^1.12.0",

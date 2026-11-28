@@ -544,7 +544,11 @@ impl Component for ColumnSelector {
                 let can_render_styles =
                     name.get_name().is_some() && renderer.can_render_column_styles();
 
-                let show_edit_btn = is_expression || is_window || can_render_styles;
+                let has_info = name
+                    .get_name()
+                    .is_some_and(|n| metadata.get_column_metadata(n).is_some());
+
+                let show_edit_btn = is_expression || is_window || can_render_styles || has_info;
                 let is_modified = name
                     .get_name()
                     .and_then(|n| ctx.props().columns_config.get(n))
@@ -593,7 +597,9 @@ impl Component for ColumnSelector {
                 let selected_column = ctx.props().selected_column.as_ref();
                 let is_editing = matches!(
                     selected_column,
-                    Some(ColumnLocator::Expression(x)) | Some(ColumnLocator::Window(x))
+                    Some(ColumnLocator::Table(x))
+                        | Some(ColumnLocator::Expression(x))
+                        | Some(ColumnLocator::Window(x))
                         if x.as_str() == vc.name
                 );
                 let is_expression = metadata.is_column_expression(vc.name);

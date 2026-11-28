@@ -174,3 +174,57 @@ test("A handler failure for a view deleted during the request answers 'View not 
     expect((await view2.dimensions()).num_view_rows).toBe(3);
     await view2.delete();
 });
+
+test("metadata() is empty for a handler without tableMetadata", async () => {
+    const { client } = connect(make_handler({}));
+    const table = await client.open_table("t");
+    expect(await table.metadata()).toEqual({});
+});
+
+test("tableMetadata() reaches get_hosted_table_metadata() without empty descriptions", async () => {
+    const handler = make_handler({});
+    const calls = [];
+    handler.tableMetadata = async (names) => {
+        calls.push(names);
+        return {
+            t: {
+                description: "The t table",
+                columns: {
+                    a: { description: "The a" },
+                    b: { description: "" },
+                },
+            },
+        };
+    };
+
+    const { client } = connect(handler);
+    expect(await client.get_hosted_table_metadata()).toEqual({
+        t: {
+            description: "The t table",
+            columns: { a: { description: "The a" } },
+        },
+    });
+
+    expect(calls).toEqual([["t"]]);
+});
+
+test("tableMetadata() is not called for a listing without metadata", async () => {
+    const handler = make_handler({});
+    let calls = 0;
+    handler.tableMetadata = async () => {
+        calls += 1;
+        return {};
+    };
+
+    const { client } = connect(handler);
+    await client.get_hosted_table_names();
+    await client.get_hosted_table_names();
+    expect(calls).toEqual(1);
+});
+
+test("table() with metadata rejects against a server without the feature", async () => {
+    const { client } = connect(make_handler({}));
+    await expect(
+        client.table({ a: [1] }, { metadata: { description: "x" } }),
+    ).rejects.toThrow(/does not support `Table` `metadata`/);
+});

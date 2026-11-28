@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeZone, Utc};
 use indexmap::IndexMap;
-use perspective_client::proto::{ColumnType, HostedTable};
+use perspective_client::proto::{ColumnType, HostedTable, TableMetadata};
 use perspective_client::virtual_server::{
     Features, ResultExt, RowPathStyle, VirtualDataSlice, VirtualServer, VirtualServerFuture,
     VirtualServerHandler,
@@ -107,6 +107,7 @@ impl VirtualServerHandler for PyServerHandler {
                                 entity_id: x.to_string(),
                                 index: Vec::new(),
                                 limit: None,
+                                metadata: None,
                             }
                         } else {
                             HostedTable {
@@ -122,6 +123,7 @@ impl VirtualServerHandler for PyServerHandler {
                                     })
                                     .unwrap_or_default(),
                                 limit: x.get_item("limit").ok().and_then(|x| x.extract().ok()),
+                                metadata: None,
                             }
                         })
                     })
@@ -146,6 +148,25 @@ impl VirtualServerHandler for PyServerHandler {
                     .into_iter()
                     .map(|(k, v)| (k, ColumnType::from_str(&v).unwrap()))
                     .collect())
+            })
+        })
+    }
+
+    fn table_metadata(
+        &self,
+        names: &[String],
+    ) -> VirtualServerFuture<'_, Result<IndexMap<String, TableMetadata>, Self::Error>> {
+        let handler = Python::attach(|py| self.0.clone_ref(py));
+        let names = names.to_vec();
+        Box::pin(async move {
+            Python::attach(|py| {
+                let name = pyo3::intern!(py, "table_metadata");
+                if handler.getattr(py, name).is_err() {
+                    return Ok(IndexMap::default());
+                }
+
+                let result = handler.call_method1(py, name, (names,))?;
+                Ok(pythonize::depythonize(result.bind(py))?)
             })
         })
     }
@@ -743,10 +764,25 @@ pub struct PyVirtualServer(VirtualServer<PyServerHandler>);
 #[pymethods]
 impl PyVirtualServer {
     #[new]
-    pub fn new(handler: Py<PyAny>) -> PyResult<Self> {
-        Ok(PyVirtualServer(VirtualServer::new(PyServerHandler(
-            handler,
-        ))))
+    #[pyo3(signature = (handler, name=None, metadata=None))]
+    pub fn new(
+        py: Python<'_>,
+        handler: Py<PyAny>,
+        name: Option<String>,
+        metadata: Option<Py<PyAny>>,
+    ) -> PyResult<Self> {
+        let options = perspective_client::ServerInitOptions {
+            name,
+            metadata: metadata
+                .filter(|x| !x.is_none(py))
+                .map(|x| pythonize::depythonize(x.bind(py)))
+                .transpose()?,
+        };
+
+        Ok(PyVirtualServer(VirtualServer::new(
+            PyServerHandler(handler),
+            options,
+        )))
     }
 
     /// Deletes every view this session still holds.

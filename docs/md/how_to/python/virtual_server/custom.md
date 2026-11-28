@@ -81,6 +81,7 @@ class MyHandler(VirtualServerHandler):
 | `get_features()` | `columns` only | Which UI controls to enable — see [Features declaration](../../../explanation/virtual_servers.md#features-declaration) |
 | `view_schema(view_name, config)` | `table_schema` | Schema of a temporary table, when it differs from its source |
 | `view_size(view_name)` | `table_size` | Row count of a temporary table, when it differs from its source |
+| `table_metadata(names)` | none | Table and column descriptions as `{table: {"description": markdown, "columns": {column: {"description": markdown}}}}`, with `"metadata": True` in `get_features()` — see [Metadata](../../../explanation/table/metadata.md) |
 | `view_get_min_max(view_name, column_name, config)` | unsupported | Column bounds as a `(min, max)` tuple — required for gradient and sparkbar column styles |
 | `view_expand(view_name, config, row_index)` | unsupported | Expand a row tree node — required by `expand_collapse`, see [Expand and collapse](../../../explanation/virtual_servers.md#expand-and-collapse) |
 | `view_collapse(view_name, config, row_index)` | unsupported | Collapse a row tree node — required by `expand_collapse` |

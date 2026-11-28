@@ -11,6 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import perspective from "@perspective-dev/client";
+import { SECURITIES_METADATA } from "../shared/metadata.mjs";
 
 // Cache updates for faster update rates (but less data diversity)>
 const CACHE_INPUT = false;
@@ -83,11 +84,12 @@ function newRows(total_rows) {
     return rows;
 }
 
-async function init_dynamic({ table_size, update_size, tick_rate }) {
+async function init_dynamic(client, { table_size, update_size, tick_rate }) {
     // Create a `table`.
-    const table = await perspective.table(newRows(table_size), {
+    const table = await client.table(newRows(table_size), {
         limit: table_size,
         name: "securities",
+        metadata: SECURITIES_METADATA,
     });
 
     // The `table` needs to be registered to a name with the Perspective
@@ -122,11 +124,12 @@ async function populate_cache(cache_entries) {
     }
 }
 
-async function init_cached({ table_size, tick_rate, cache_entries }) {
+async function init_cached(client, { table_size, tick_rate, cache_entries }) {
     await populate_cache(cache_entries);
-    const table = await perspective.table(newRows(table_size), {
+    const table = await client.table(newRows(table_size), {
         limit: table_size,
         name: "securities",
+        metadata: SECURITIES_METADATA,
     });
     (function postRow() {
         const entry = __CACHE__[Math.floor(Math.random() * __CACHE__.length)];
@@ -137,6 +140,7 @@ async function init_cached({ table_size, tick_rate, cache_entries }) {
 }
 
 export const getTable = (
+    client,
     config = {
         cached: CACHE_INPUT,
         tick_rate: TICK_RATE,
@@ -146,8 +150,8 @@ export const getTable = (
     },
 ) => {
     if (config.cached) {
-        return init_cached(config);
+        return init_cached(client, config);
     } else {
-        return init_dynamic(config);
+        return init_dynamic(client, config);
     }
 };

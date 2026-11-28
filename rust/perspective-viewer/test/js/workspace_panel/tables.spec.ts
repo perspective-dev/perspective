@@ -102,6 +102,61 @@ test.describe("Workspace panel tables tab", () => {
         );
     });
 
+    test("a described table's row expands to its description", async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            await window["__TEST_WORKER__"].table("x\n1", {
+                name: "tables-described",
+                metadata: { description: "A **described** table" },
+            });
+        });
+
+        const described = row(page, "tables-described");
+        await expect(described).toHaveClass(/has-info/);
+        await expect(row(page, TABLE).locator(".ws-table-info")).toHaveCount(0);
+        const description = page.locator(
+            'perspective-viewer .ws-table-description[data-table="tables-described"]',
+        );
+
+        await expect(description).toHaveCount(0);
+        await described.locator(".ws-table-info").click();
+        await expect(description.locator("strong")).toHaveText("described");
+        await described.locator(".ws-table-info").click();
+        await expect(description).toHaveCount(0);
+    });
+
+    test("a described client's section expands to its description", async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            const perspective = await import(
+                "/node_modules/@perspective-dev/client/dist/cdn/perspective.js" as any
+            );
+
+            const client = await perspective.default.worker(undefined, {
+                name: "described-client",
+                metadata: { description: "A **described** client" },
+            });
+
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            await viewer.load(client);
+        });
+
+        const section = page.locator(
+            'perspective-viewer .ws-client:has(.ws-client-name[title="described-client"])',
+        );
+
+        const toggle = section.locator(".ws-client-info");
+        await expect(toggle).toHaveCount(1);
+        await toggle.click();
+        await expect(
+            section.locator(".ws-client-description strong"),
+        ).toHaveText("described");
+
+        await expect(section).toHaveAttribute("open");
+    });
+
     test.fixme("a join is created, listed, unsaved and deletable", async ({
         page,
     }) => {

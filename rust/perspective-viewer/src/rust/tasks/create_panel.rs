@@ -200,7 +200,21 @@ pub(crate) fn create_panel_model(
 ) -> (PanelId, Session, Renderer, ViewerConfigUpdate) {
     let session = Session::new();
     let renderer = Renderer::new(elem);
-    let id = id.unwrap_or_else(|| workspace.generate_id());
+    let id = id.unwrap_or_else(|| {
+        let mut table = match &update.table {
+            OptionalUpdate::Update(table) => Some(table),
+            _ => None,
+        };
+
+        while let Some(TableRef::Derived(derived)) = table {
+            table = Some(&derived.table);
+        }
+
+        workspace.generate_id(match table {
+            Some(TableRef::Name(name)) => Some(name.as_str()),
+            _ => None,
+        })
+    });
     renderer.set_slot_name(id.as_str());
     let subs = wire_panel_subs(elem, presentation, workspace, &session, &renderer);
     let panel = Panel::new(id.clone(), session.clone(), renderer.clone(), subs);

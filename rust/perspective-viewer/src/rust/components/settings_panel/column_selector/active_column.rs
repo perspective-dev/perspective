@@ -383,6 +383,7 @@ impl Component for ActiveColumn {
                 let is_expression = ctx.props().is_expression;
                 let is_window = ctx.props().is_window;
                 let show_edit_btn = ctx.props().show_edit_btn;
+                let has_info = ctx.props().metadata.get_column_metadata(&name).is_some();
                 let mut class = ctx.props().renderer.metadata().select_mode.css();
                 if is_required {
                     class.push("required");
@@ -429,6 +430,7 @@ impl Component for ActiveColumn {
                                     {is_expression}
                                     is_disabled={!show_edit_btn}
                                     is_editing={ctx.props().is_editing}
+                                    {has_info}
                                 />
                             }}
                         />

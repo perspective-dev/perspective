@@ -28,6 +28,7 @@
     - [`index`, `limit` and `page_to_disk` options](./explanation/table/options.md)
     - [`update()` and `remove()` streaming methods](./explanation/table/update_and_remove.md)
     - [`clear()` and `replace()` start-over methods](./explanation/table/clear_and_replace.md)
+    - [Metadata](./explanation/table/metadata.md)
 - [`View`](./explanation/view.md)
     - [Querying data](./explanation/view/querying.md)
         - [Grouping and Pivots](./explanation/view/config/grouping_and_pivots.md)

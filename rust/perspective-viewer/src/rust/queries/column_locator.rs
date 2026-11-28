@@ -12,7 +12,9 @@
 
 use perspective_client::config::{ColumnType, ViewConfig};
 
-use crate::presentation::{ColumnLocator, ColumnSettingsTarget, OpenColumnSettings};
+use crate::presentation::{
+    ColumnLocator, ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings,
+};
 use crate::renderer::Renderer;
 use crate::session::SessionMetadata;
 
@@ -88,11 +90,59 @@ pub fn has_column_config(
         )
 }
 
+/// Whether the column settings drawer has anything to show for the table
+/// column `name`: column config from the active plugin, or column metadata.
+pub fn has_column_settings(
+    name: &str,
+    view_config: &ViewConfig,
+    metadata: &SessionMetadata,
+    renderer: &Renderer,
+) -> bool {
+    has_column_config(name, view_config, metadata, renderer)
+        || metadata.get_column_metadata(name).is_some()
+}
+
+/// The tabs the column settings drawer shows for `locator`, in order.
+pub fn column_settings_tabs(
+    locator: &ColumnLocator,
+    view_config: &ViewConfig,
+    metadata: &SessionMetadata,
+    renderer: &Renderer,
+) -> Vec<ColumnSettingsTab> {
+    let mut tabs = vec![];
+    if let Some(name) = locator.name()
+        && has_column_config(name, view_config, metadata, renderer)
+    {
+        tabs.push(ColumnSettingsTab::Style);
+    }
+
+    if locator.is_expr() {
+        tabs.push(ColumnSettingsTab::Attributes);
+    }
+
+    let supports_windows = metadata
+        .get_features()
+        .map(|x| x.has_window_aggregates())
+        .unwrap_or_default();
+
+    if locator.is_window_editable() && supports_windows {
+        tabs.push(ColumnSettingsTab::Window);
+    }
+
+    if let ColumnLocator::Table(name) = locator
+        && metadata.get_column_metadata(name).is_some()
+    {
+        tabs.push(ColumnSettingsTab::Info);
+    }
+
+    tabs
+}
+
 /// Gets a [`ColumnLocator`] for the current UI's column settings state,
 /// or [`None`] if it is not currently active.
 ///
-/// Table columns only have a useful sidebar (the Style tab) when they're in
-/// `view_config.columns` or are a pivot.
+/// Table columns only have a useful sidebar when they have a Style tab (they
+/// are in `view_config.columns` or are a pivot) or an Info tab.
 pub fn get_current_column_locator(
     open_column_settings: &OpenColumnSettings,
     renderer: &Renderer,
@@ -105,7 +155,7 @@ pub fn get_current_column_locator(
             let locator = classify_column(name, view_config, metadata)?;
             match locator {
                 ColumnLocator::Table(_) => {
-                    has_column_config(name, view_config, metadata, renderer).then_some(locator)
+                    has_column_settings(name, view_config, metadata, renderer).then_some(locator)
                 },
                 locator => Some(locator),
             }

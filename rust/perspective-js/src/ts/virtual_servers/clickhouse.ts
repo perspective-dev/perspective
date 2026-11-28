@@ -22,6 +22,7 @@
 
 import type * as perspective from "@perspective-dev/client";
 import { client_runtime } from "../wasm/registry.ts";
+import type { TableMetadata } from "../../../dist/ts-rs/TableMetadata.d.ts";
 import type { ColumnType } from "../../../dist/ts-rs/ColumnType.d.ts";
 import type { ViewConfig } from "../../../dist/ts-rs/ViewConfig.d.ts";
 import type {
@@ -373,6 +374,7 @@ export class ClickhouseHandler implements perspective.VirtualServerHandler {
             // ClickHouse has no stable `rowid`, so natural-order windows
             // are unsupported.
             unordered: true,
+            metadata: true,
             window_aggregates: {
                 // `ema` is recursive and has no SQL window translation.
                 integer: WINDOW_AGGREGATES,
@@ -435,6 +437,58 @@ export class ClickhouseHandler implements perspective.VirtualServerHandler {
         }
 
         return schema;
+    }
+
+    /** The table and column `COMMENT`s of each of `names` which has any. */
+    async tableMetadata(names: string[]) {
+        const wanted = new Set(names);
+        const metadata = {} as Record<string, TableMetadata>;
+        const entry = (database: string, table: string, current: boolean) => {
+            const id = this.sqlBuilder.tablePath(
+                current ? [table] : [database, table],
+            );
+
+            return wanted.has(id) ? (metadata[id] ??= {}) : undefined;
+        };
+
+        const tables = await runQuery(
+            this.db,
+            `
+            SELECT database, name, comment, database = currentDatabase() AS current
+            FROM system.tables
+            WHERE comment != ''
+        `,
+        );
+
+        for (const row of tables) {
+            const target = entry(row.database, row.name, row.current);
+            if (target) {
+                target.description = row.comment;
+            }
+        }
+
+        const columns = await runQuery(
+            this.db,
+            `
+            SELECT database, table, name, comment, database = currentDatabase() AS current
+            FROM system.columns
+            WHERE comment != ''
+        `,
+        );
+
+        for (const row of columns) {
+            const target = row.name.startsWith("__")
+                ? undefined
+                : entry(row.database, row.table, row.current);
+
+            if (target) {
+                (target.columns ??= {})[row.name] = {
+                    description: row.comment,
+                };
+            }
+        }
+
+        return metadata;
     }
 
     async viewColumnSize(viewId: string, config: ViewConfig) {

@@ -37,8 +37,9 @@ use std::path::Path;
 use perspective_client::config::*;
 use perspective_client::virtual_server::Features;
 use perspective_client::{
-    ColumnWindow, DeleteOptions, JoinOptions, OnRemoveData, OnUpdateData, OnUpdateOptions,
-    SystemInfo, TableInitOptions, TypedArrayWindow, UpdateOptions, ViewWindow,
+    ClientInitOptions, ColumnMetadata, ColumnWindow, DeleteOptions, JoinOptions, OnRemoveData,
+    OnUpdateData, OnUpdateOptions, ServerInitOptions, SystemInfo, TableInitOptions, TableMetadata,
+    TypedArrayWindow, UpdateOptions, ViewWindow,
 };
 use perspective_viewer::config::{
     AddPanelOptions, ClientOptions, ColumnConfigDefaultsOptions, CommandLocation, CommandSchema,
@@ -196,6 +197,10 @@ pub fn generate_type_bindings_js() -> Result<(), Box<dyn Error>> {
 
     fs::create_dir_all(&path)?;
     ColumnType::export_all_to(&path)?;
+    ColumnMetadata::export_all_to(&path)?;
+    TableMetadata::export_all_to(&path)?;
+    ClientInitOptions::export_all_to(&path)?;
+    ServerInitOptions::export_all_to(&path)?;
     ColumnWindow::export_all_to(&path)?;
     DeleteOptions::export_all_to(&path)?;
     Features::export_all_to(&path)?;

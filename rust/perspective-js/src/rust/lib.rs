@@ -49,6 +49,12 @@ pub use crate::virtual_server::*;
 const TS_APPEND_CONTENT: &'static str = r#"
 export type * from "../ts-rs/ViewWindow.d.ts";
 export type * from "../ts-rs/ColumnType.d.ts";
+export type * from "../ts-rs/ColumnMetadata.d.ts";
+export type * from "../ts-rs/TableMetadata.d.ts";
+export type * from "../ts-rs/ClientInitOptions.d.ts";
+export type * from "../ts-rs/ClientMetadata.d.ts";
+export type * from "../ts-rs/ServerInitOptions.d.ts";
+export type * from "../ts-rs/ServerMetadata.d.ts";
 export type * from "../ts-rs/ColumnWindow.d.ts";
 export type * from "../ts-rs/TableInitOptions.d.ts";
 export type * from "../ts-rs/ViewConfigUpdate.d.ts";
@@ -73,6 +79,9 @@ export type * from "../ts-rs/WindowAggSpec.d.ts";
 
 import type {ColumnWindow} from "../ts-rs/ColumnWindow.d.ts";
 import type {ColumnType} from "../ts-rs/ColumnType.d.ts";
+import type {TableMetadata} from "../ts-rs/TableMetadata.d.ts";
+import type {ClientMetadata} from "../ts-rs/ClientMetadata.d.ts";
+import type {ServerMetadata} from "../ts-rs/ServerMetadata.d.ts";
 import type {ViewWindow} from "../ts-rs/ViewWindow.d.ts";
 import type {TypedArrayWindow} from "../ts-rs/TypedArrayWindow.d.ts";
 import type {TableInitOptions} from "../ts-rs/TableInitOptions.d.ts";

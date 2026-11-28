@@ -88,13 +88,15 @@ pub struct Client(pub(crate) AsyncClient);
 #[pymethods]
 impl Client {
     #[new]
-    #[pyo3(signature = (handle_request, close_cb=None, name=None))]
+    #[pyo3(signature = (handle_request, close_cb=None, name=None, metadata=None))]
     pub fn new(
+        py: Python<'_>,
         handle_request: Py<PyAny>,
         close_cb: Option<Py<PyAny>>,
         name: Option<String>,
+        metadata: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
-        let client = AsyncClient::new(handle_request, close_cb, name)?;
+        let client = AsyncClient::new(py, handle_request, close_cb, name, metadata)?;
         Ok(Client(client))
     }
 
@@ -102,7 +104,7 @@ impl Client {
     /// [`Server`] (e.g. generally _not_ the global [`Server`]).
     #[staticmethod]
     pub fn from_server(py: Python<'_>, server: Py<Server>) -> PyResult<Self> {
-        server.borrow(py).new_local_client()
+        server.borrow(py).new_local_client(py, None, None)
     }
 
     /// Handle a message from the external message queue.
@@ -159,6 +161,9 @@ impl Client {
     ///       and byte array alternative inputs.
     ///     - `schema` - The columns of a [`Table`] derived from a `View`, in
     ///       place of the ones inferred from it.
+    ///     - `metadata` - Markdown descriptions of this [`Table`] and its
+    ///       columns, `{"description": ..., "columns": {name: {"description":
+    ///       ...}}}`, fixed for the life of the [`Table`].
     ///
     /// # Python Examples
     ///
@@ -168,7 +173,7 @@ impl Client {
     /// table = client.table("x,y\n1,2\n3,4")
     /// ```
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (input, limit=None, index=None, name=None, format=None, page_to_disk=None, list_flatten=None, struct_flatten=None, map_flatten=None, schema=None))]
+    #[pyo3(signature = (input, limit=None, index=None, name=None, format=None, page_to_disk=None, list_flatten=None, struct_flatten=None, map_flatten=None, schema=None, metadata=None))]
     pub fn table(
         &self,
         py: Python<'_>,
@@ -182,6 +187,7 @@ impl Client {
         struct_flatten: Option<Py<PyString>>,
         map_flatten: Option<Py<PyString>>,
         schema: Option<Py<PyDict>>,
+        metadata: Option<Py<PyAny>>,
     ) -> PyResult<Table> {
         Ok(Table(
             self.0
@@ -196,6 +202,7 @@ impl Client {
                     struct_flatten,
                     map_flatten,
                     schema,
+                    metadata,
                 )
                 .py_block_on(py)?,
         ))
@@ -276,11 +283,34 @@ impl Client {
         self.0.get_hosted_table_names().py_block_on(py)
     }
 
+    /// Retrieves the metadata of each hosted [`Table`] which has any, by name,
+    /// from this [`Client`]'s cache of its last listing when there is one.
+    ///
+    /// # Python Examples
+    ///
+    /// ```python
+    /// metadata = client.get_hosted_table_metadata()
+    /// ```
+    pub fn get_hosted_table_metadata(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.0.get_hosted_table_metadata().py_block_on(py)
+    }
+
     /// Register a callback which is invoked whenever [`Client::table`] (on this
     /// [`Client`]) or [`Table::delete`] (on a [`Table`] belinging to this
     /// [`Client`]) are called.
-    pub fn on_hosted_tables_update(&self, py: Python<'_>, callback: Py<PyAny>) -> PyResult<u32> {
-        self.0.on_hosted_tables_update(callback).py_block_on(py)
+    ///
+    /// With `metadata=True`, each notification also refreshes this
+    /// [`Client`]'s cache of hosted [`Table`] metadata.
+    #[pyo3(signature = (callback, metadata=false))]
+    pub fn on_hosted_tables_update(
+        &self,
+        py: Python<'_>,
+        callback: Py<PyAny>,
+        metadata: bool,
+    ) -> PyResult<u32> {
+        self.0
+            .on_hosted_tables_update(callback, metadata)
+            .py_block_on(py)
     }
 
     /// Remove a callback previously registered via
@@ -302,6 +332,29 @@ impl Client {
     /// [`Client`] has open as well as its callbacks.
     pub fn terminate(&self, py: Python<'_>) -> PyResult<()> {
         self.0.terminate(py)
+    }
+
+    /// The name of this [`Client`], unique among this process's live
+    /// [`Client`]s.
+    pub fn get_name(&self) -> String {
+        self.0.get_name()
+    }
+
+    /// The metadata this [`Client`] was created with, as a `dict`.
+    pub fn get_metadata(&self) -> PyResult<Py<PyAny>> {
+        self.0.get_metadata()
+    }
+
+    /// The display name of the server this [`Client`] is connected to, from
+    /// its handshake.
+    pub fn get_server_name(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.0.get_server_name().py_block_on(py)
+    }
+
+    /// The metadata of the server this [`Client`] is connected to, from its
+    /// handshake, as a `dict`.
+    pub fn get_server_metadata(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.0.get_server_metadata().py_block_on(py)
     }
 }
 
@@ -474,6 +527,20 @@ impl Table {
     pub fn describe(&self, py: Python<'_>, config: Option<Py<PyDict>>) -> PyResult<Py<PyAny>> {
         let table = self.0.clone();
         table.describe(config).py_block_on(py)
+    }
+
+    /// Returns the metadata this [`Table`] was created with (its `metadata`
+    /// argument), as a `dict` with `description` and `columns` keys when set.
+    ///
+    /// # Examples
+    ///
+    /// ```python
+    /// metadata = table.metadata()
+    /// print(metadata["columns"]["Sales"]["description"])
+    /// ```
+    pub fn metadata(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let table = self.0.clone();
+        table.metadata().py_block_on(py)
     }
 
     /// Validates the given expressions.

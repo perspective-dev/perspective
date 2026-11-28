@@ -176,7 +176,10 @@ impl MainPanel {
                     let plugin_el = plugin.unchecked_ref::<web_sys::Element>();
                     let frame = layout
                         .unchecked_ref::<web_sys::Element>()
-                        .query_selector(&format!("regular-layout-frame[name=\"{name}\"]"))
+                        .query_selector(&format!(
+                            "regular-layout-frame[name={}]",
+                            crate::utils::css_string(name)
+                        ))
                         .ok()
                         .flatten();
                     let chrome = frame
@@ -194,7 +197,10 @@ impl MainPanel {
                     targets.push((panel.renderer, dx, dy, width, height));
 
                     if let Some(tab) = viewer
-                        .query_selector(&format!("perspective-viewer-tab[slot=\"tab-{name}\"]"))
+                        .query_selector(&format!(
+                            "perspective-viewer-tab[slot={}]",
+                            crate::utils::css_string(&format!("tab-{name}"))
+                        ))
                         .ok()
                         .flatten()
                     {

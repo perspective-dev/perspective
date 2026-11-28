@@ -153,6 +153,7 @@ class ClickhouseVirtualServerHandler(VirtualServerHandler):
             "split_by": False,
             "sort": True,
             "expressions": True,
+            "metadata": True,
             "group_rollup_mode": ["rollup", "flat", "total"],
             "filter_ops": {
                 "integer": FILTER_OPS,
@@ -208,6 +209,53 @@ class ClickhouseVirtualServerHandler(VirtualServerHandler):
                 schema[col_name] = clickhouse_type_to_psp(result[1], col_name)
 
         return schema
+
+    def table_metadata(self, names):
+        """The table and column `COMMENT`s of each of `names` which has any."""
+        wanted = set(names)
+        metadata = {}
+
+        def entry(database, table, current):
+            entity = self.sql_builder.table_path(
+                [table] if current else [database, table]
+            )
+
+            if entity not in wanted:
+                return None
+
+            return metadata.setdefault(entity, {})
+
+        tables = run_query(
+            self.db,
+            """
+            SELECT database, name, comment, database = currentDatabase()
+            FROM system.tables
+            WHERE comment != ''
+            """,
+        )
+
+        for database, table, comment, current in tables:
+            target = entry(database, table, current)
+            if target is not None:
+                target["description"] = comment
+
+        columns = run_query(
+            self.db,
+            """
+            SELECT database, table, name, comment, database = currentDatabase()
+            FROM system.columns
+            WHERE comment != ''
+            """,
+        )
+
+        for database, table, column, comment, current in columns:
+            target = (
+                None if column.startswith("__") else entry(database, table, current)
+            )
+            if target is not None:
+                target.setdefault("columns", {})[column] = {"description": comment}
+
+        return metadata
 
     def view_column_size(self, view_name, config):
         query = f"SELECT COUNT() FROM system.columns WHERE table = '{view_name}'"

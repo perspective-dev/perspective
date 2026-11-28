@@ -39,20 +39,25 @@ impl AsyncServer {
     #[pyo3(signature = (on_poll_request=None))]
     pub fn new(on_poll_request: Option<Py<PyAny>>) -> Self {
         Self {
-            server: Server::new(on_poll_request.map(|f| {
-                let f = Arc::new(f);
-                Arc::new(move |server: &Server| {
-                    let f = f.clone();
-                    let server = server.clone();
-                    Box::pin(async move {
-                        Python::attach(|py| {
-                            f.call1(py, (AsyncServer { server }.into_py_any(py).unwrap(),))
-                        })?;
-                        Ok(())
-                    }) as BoxFuture<'static, ServerResult<()>>
-                })
-                    as Arc<dyn Fn(&Server) -> BoxFuture<'static, ServerResult<()>> + Send + Sync>
-            })),
+            server: Server::new(
+                on_poll_request.map(|f| {
+                    let f = Arc::new(f);
+                    Arc::new(move |server: &Server| {
+                        let f = f.clone();
+                        let server = server.clone();
+                        Box::pin(async move {
+                            Python::attach(|py| {
+                                f.call1(py, (AsyncServer { server }.into_py_any(py).unwrap(),))
+                            })?;
+                            Ok(())
+                        }) as BoxFuture<'static, ServerResult<()>>
+                    })
+                        as Arc<
+                            dyn Fn(&Server) -> BoxFuture<'static, ServerResult<()>> + Send + Sync,
+                        >
+                }),
+                Default::default(),
+            ),
         }
     }
 

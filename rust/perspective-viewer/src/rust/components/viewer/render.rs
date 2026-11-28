@@ -239,6 +239,20 @@ impl PerspectiveViewer {
                 })
                 .collect::<Vec<_>>();
 
+            let on_activate_panel = {
+                let host = self.host.clone();
+                ctx.link().batch_callback(move |id: String| {
+                    if let Some(layout) = host.layout_element() {
+                        let _ = layout.select(&id);
+                    }
+
+                    vec![
+                        SetActivePanel(id, None),
+                        ToggleSettingsInit(Some(SettingsUpdate::Update(true)), true, None),
+                    ]
+                })
+            };
+
             html! {
                 <SplitPanel
                     key="workspace"
@@ -257,10 +271,13 @@ impl PerspectiveViewer {
                         selected_tab={self.workspace_drawer.selected_tab}
                         is_pinned={drawer.pinned}
                         panels={std::rc::Rc::new(panels)}
+                        active_panel={is_settings_open.then(|| workspace.active_id()).flatten().map(|id| id.to_string())}
                         on_close={ctx.link().callback(|()| ToggleWorkspaceDrawer(Some(false), None))}
                         on_toggle_pin={ctx.link().callback(|()| ToggleWorkspaceDrawerPin)}
                         on_select_tab={ctx.link().callback(WorkspaceTabChanged)}
                         on_derive_panel={ctx.link().callback(DerivePanel)}
+                        on_close_panel={ctx.link().callback(|id| ClosePanel(id, None))}
+                        {on_activate_panel}
                     />
                     <></>
                 </SplitPanel>

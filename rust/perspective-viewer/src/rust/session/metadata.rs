@@ -78,6 +78,7 @@ pub struct SessionMetadataState {
     features: perspective_client::Features,
     column_names: Vec<String>,
     table_schema: HashMap<String, ColumnType>,
+    table_metadata: perspective_client::TableMetadata,
     edit_port: f64,
     view_schema: Option<HashMap<String, ColumnType>>,
     expr_meta: Option<SessionViewExpressionMetadata>,
@@ -87,10 +88,11 @@ pub struct SessionMetadataState {
 impl SessionMetadata {
     /// Creates a new `SessionMetadata` from a `JsPerspectiveTable`.
     pub(super) async fn from_table(table: &perspective_client::Table) -> ApiResult<Self> {
-        let (features, column_names, table_schema, edit_port) = futures::join!(
+        let (features, column_names, table_schema, table_metadata, edit_port) = futures::join!(
             table.get_features(),
             table.columns(),
             table.schema(),
+            table.metadata(),
             table.make_port()
         );
 
@@ -98,6 +100,7 @@ impl SessionMetadata {
             features: features?,
             column_names: column_names?,
             table_schema: table_schema?,
+            table_metadata: table_metadata?,
             edit_port: edit_port? as f64,
             ..SessionMetadataState::default()
         })))
@@ -181,6 +184,16 @@ impl SessionMetadata {
     /// Get the `Table`'s supported features.
     pub fn get_features(&self) -> Option<&'_ perspective_client::Features> {
         Some(&self.as_ref()?.features)
+    }
+
+    /// Returns the `Table`'s metadata for a column, if it has any.
+    pub fn get_column_metadata(&self, name: &str) -> Option<&perspective_client::ColumnMetadata> {
+        self.as_ref()?.table_metadata.columns.get(name)
+    }
+
+    /// Returns the `Table`'s own description, if it has one.
+    pub fn get_table_description(&self) -> Option<&str> {
+        self.as_ref()?.table_metadata.description.as_deref()
     }
 
     /// Returns the unique column names in this session that are expression

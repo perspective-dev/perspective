@@ -18,8 +18,52 @@ export type ApiResponse = {
     data: Uint8Array;
 };
 
+declare const __PSP_VERSION__: string;
+
 export interface PerspectiveServerOptions {
     on_poll_request?: (x: PerspectiveServer) => Promise<void>;
+
+    /** This server's display name, reported to every connecting `Client`. */
+    name?: string;
+
+    /** This server's markdown `description`, reported likewise. */
+    metadata?: { description?: string };
+}
+
+/**
+ * The handshake fields of a `GetFeaturesResp` (`version` = 16,
+ * `server_name` = 17, `server_metadata` = 18), protobuf-encoded.
+ */
+function encode_identity(options?: PerspectiveServerOptions): Uint8Array {
+    const utf8 = new TextEncoder();
+    const field = (tag: number, data: Uint8Array): number[] => {
+        const out: number[] = [];
+        const varint = (n: number) => {
+            while (n > 0x7f) {
+                out.push((n & 0x7f) | 0x80);
+                n >>>= 7;
+            }
+
+            out.push(n);
+        };
+
+        varint((tag << 3) | 2);
+        varint(data.length);
+        out.push(...data);
+        return out;
+    };
+
+    const bytes = field(16, utf8.encode(__PSP_VERSION__));
+    if (options?.name) {
+        bytes.push(...field(17, utf8.encode(options.name)));
+    }
+
+    if (options?.metadata?.description) {
+        const description = field(1, utf8.encode(options.metadata.description));
+        bytes.push(...field(18, new Uint8Array(description)));
+    }
+
+    return new Uint8Array(bytes);
 }
 
 /**
@@ -97,9 +141,21 @@ export class PerspectiveServer {
         this.module = module;
         this.on_poll_request = options?.on_poll_request;
         this.lock = new AsyncLock();
+        const identity = encode_identity(options);
+        const is_64 = module._psp_is_memory64();
+        const len = is_64
+            ? (BigInt(identity.byteLength) as any as number)
+            : (identity.byteLength as any);
+
+        const ptr = module._psp_alloc(len);
+        module.HEAPU8.set(identity, is_64 ? Number(ptr) : Number(ptr) >>> 0);
         this.server = module._psp_new_server(
             !!options?.on_poll_request ? 1 : 0,
+            ptr as any,
+            len,
         ) as EmscriptenServer;
+
+        module._psp_free(ptr);
     }
 
     /**

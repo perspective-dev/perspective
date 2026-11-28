@@ -398,7 +398,7 @@ impl View {
                         .collect()
                 })
                 .collect()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -421,7 +421,7 @@ impl View {
         let msg = self.client_message(ClientReq::ViewDimensionsReq(ViewDimensionsReq {}));
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewDimensionsResp(resp) => Ok(resp),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -440,7 +440,7 @@ impl View {
                         .map(|(x, y)| (x, ColumnType::try_from(y).unwrap()))
                         .collect())
                 },
-                resp => Err(resp.into()),
+                resp => Err(self.client.blame(resp)),
             }
         } else {
             Ok([].into_iter().collect())
@@ -455,7 +455,7 @@ impl View {
             ClientResp::ViewGetConfigResp(ViewGetConfigResp {
                 config: Some(config),
             }) => Ok(config.into()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -484,7 +484,7 @@ impl View {
                 .into_iter()
                 .map(|(x, y)| (x, ColumnType::try_from(y).unwrap()))
                 .collect()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -498,7 +498,7 @@ impl View {
 
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewToArrowResp(ViewToArrowResp { arrow }) => Ok(arrow.into()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -532,7 +532,7 @@ impl View {
             ClientResp::ViewToColumnsStringResp(ViewToColumnsStringResp { json_string }) => {
                 Ok(json_string)
             },
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -550,7 +550,7 @@ impl View {
             ClientResp::ViewToRowsStringResp(ViewToRowsStringResp { json_string }) => {
                 Ok(json_string)
             },
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -569,7 +569,7 @@ impl View {
             ClientResp::ViewToNdjsonStringResp(ViewToNdjsonStringResp { ndjson_string }) => {
                 Ok(ndjson_string)
             },
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -581,7 +581,7 @@ impl View {
 
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewToCsvResp(ViewToCsvResp { csv }) => Ok(csv),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -593,7 +593,7 @@ impl View {
         let msg = self.client_message(ClientReq::ViewDeleteReq(ViewDeleteReq {}));
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewDeleteResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -616,7 +616,7 @@ impl View {
                 let max = max.map(crate::config::Scalar::from).unwrap_or_default();
                 Ok((min, max))
             },
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -690,7 +690,7 @@ impl View {
         self.client.unsubscribe(update_id).await?;
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewRemoveOnUpdateResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -757,7 +757,7 @@ impl View {
         self.client.unsubscribe(callback_id).await?;
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewRemoveOnRemoveResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -788,7 +788,7 @@ impl View {
 
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewRemoveDeleteResp(ViewRemoveDeleteResp {}) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -797,7 +797,7 @@ impl View {
         let msg = self.client_message(ClientReq::ViewCollapseReq(ViewCollapseReq { row_index }));
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewCollapseResp(ViewCollapseResp { num_changed }) => Ok(num_changed),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -806,7 +806,7 @@ impl View {
         let msg = self.client_message(ClientReq::ViewExpandReq(ViewExpandReq { row_index }));
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewExpandResp(ViewExpandResp { num_changed }) => Ok(num_changed),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -815,7 +815,7 @@ impl View {
         let msg = self.client_message(ClientReq::ViewSetDepthReq(ViewSetDepthReq { depth }));
         match self.client.oneshot(&msg).await? {
             ClientResp::ViewSetDepthResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 }

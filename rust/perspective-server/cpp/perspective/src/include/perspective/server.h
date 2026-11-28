@@ -21,6 +21,7 @@
 #include "perspective/view.h"
 #include "perspective/view_config.h"
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -532,6 +533,12 @@ namespace server {
     struct Subscription {
         uint32_t id;
         uint32_t client_id;
+
+        /**
+         * @brief For an `on_hosted_tables_update` subscription, whether each
+         * push carries the hosted tables with their metadata.
+         */
+        bool metadata = false;
     };
 
     /**
@@ -607,6 +614,31 @@ namespace server {
         void delete_view(const std::uint32_t& client_id, const t_id& id);
         void delete_table(const t_id& id);
 
+        /**
+         * @brief The metadata a table was created with, if any.
+         */
+        std::optional<proto::TableMetadata>
+        get_table_metadata(const t_id& table_id);
+
+        /**
+         * @brief Record a table's metadata, without empty descriptions.
+         */
+        void
+        host_table_metadata(const t_id& table_id, proto::TableMetadata metadata);
+
+        /**
+         * @brief Give a table the column metadata of each same-named column of
+         * `source_id` which it does not already have.
+         */
+        void
+        inherit_column_metadata(const t_id& table_id, const t_id& source_id);
+
+        /**
+         * @brief Fill `resp` with every hosted table, with its metadata when
+         * `metadata` is set.
+         */
+        void fill_hosted_tables(proto::GetHostedTablesResp* resp, bool metadata);
+
         // `on_update()`
         void create_view_on_update_sub(const t_id& view_id, Subscription sub);
         std::vector<Subscription> get_view_on_update_sub(const t_id& view_id);
@@ -668,6 +700,7 @@ namespace server {
         tsl::hopscotch_map<std::uint32_t, std::vector<t_id>> m_client_to_view;
         tsl::hopscotch_map<t_id, std::shared_ptr<Table>> m_tables;
         tsl::hopscotch_map<t_id, std::shared_ptr<ErasedView>> m_views;
+        tsl::hopscotch_map<t_id, proto::TableMetadata> m_table_metadata;
 
         tsl::hopscotch_map<t_id, std::vector<Subscription>>
             m_view_on_update_subs;
@@ -702,7 +735,15 @@ namespace server {
         using Request = perspective::proto::Request;
         using Response = perspective::proto::Response;
 
-        ProtoServer(bool realtime_mode) : m_realtime_mode(realtime_mode) {}
+        /**
+         * @brief `identity` is a serialized `GetFeaturesResp` holding this
+         * server's `version`, `server_name` and `server_metadata`, merged into
+         * every `GetFeaturesResp`.
+         */
+        ProtoServer(bool realtime_mode, const std::string& identity) :
+            m_realtime_mode(realtime_mode) {
+            m_identity.ParseFromString(identity);
+        }
         std::uint32_t new_session();
         void close_session(std::uint32_t);
         std::vector<ProtoServerResp<std::string>>
@@ -764,6 +805,13 @@ namespace server {
         _root_table_id(const ServerResources::t_id& table_id);
 
         /**
+         * @brief Push a notification to every `on_hosted_tables_update`
+         * subscription.
+         */
+        void notify_hosted_tables_update(std::vector<ProtoServerResp<Response>>& outs
+        );
+
+        /**
          * @brief Create the read-only `Table` for a `from_view` request,
          * returning an error message on failure.
          */
@@ -784,6 +832,7 @@ namespace server {
 
         static std::uint32_t m_client_id;
         bool m_realtime_mode;
+        proto::GetFeaturesResp m_identity;
         std::atomic<std::chrono::high_resolution_clock::time_point>
             m_cpu_time_start;
         std::atomic<long long> m_cpu_time;

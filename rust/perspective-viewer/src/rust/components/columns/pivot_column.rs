@@ -103,6 +103,12 @@ impl Component for PivotColumn {
                 .unwrap_or(ColumnType::Integer)
         });
 
+        let has_info = ctx
+            .props()
+            .metadata
+            .as_ref()
+            .is_some_and(|x| x.get_column_metadata(&ctx.props().column).is_some());
+
         html! {
             <div
                 class="pivot-column-draggable"
@@ -121,6 +127,7 @@ impl Component for PivotColumn {
                             is_expression=false
                             is_disabled=false
                             is_editing={ctx.props().is_editing}
+                            {has_info}
                         />
                     }
                 </div>

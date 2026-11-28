@@ -127,6 +127,7 @@ perspective-viewer {
     --psp-label--style-tab--content: "النمط";
     --psp-label--attributes-tab--content: "التعبير";
     --psp-label--window-tab--content: "النافذة";
+    --psp-label--info-tab--content: "معلومات";
     --psp-label--query-tab--content: "الاستعلام";
     --psp-label--plugin-tab--content: "الإضافة";
     --psp-label--debug-tab--content: "JSON";

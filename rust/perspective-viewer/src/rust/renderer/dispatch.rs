@@ -97,7 +97,7 @@ impl Renderer {
         };
 
         let viewer = self.plugin_data.borrow().viewer_elem.clone();
-        let selector = format!("regular-layout-frame[name=\"{slot}\"]");
+        let selector = format!("regular-layout-frame[name={}]", css_string(&slot));
         let Some(frame) = viewer
             .shadow_root()
             .and_then(|root| root.query_selector(&selector).ok().flatten())

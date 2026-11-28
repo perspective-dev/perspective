@@ -11,7 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use perspective_client::utils::PerspectiveResultExt;
-use perspective_client::{Client, ClientError, Connection, clone};
+use perspective_client::{Client, ClientError, Connection, HostedTablesUpdateOptions, clone};
 use perspective_js::utils::{ApiFuture, ApiResult, LocalPollLoop};
 use wasm_bindgen::JsValue;
 
@@ -104,12 +104,15 @@ pub(crate) async fn subscribe_client(
     });
 
     let subscribed = client
-        .on_hosted_tables_update(move || {
-            let poll_loop = poll_loop.clone();
-            async move {
-                poll_loop.poll(()).await;
-            }
-        })
+        .on_hosted_tables_update(
+            move || {
+                let poll_loop = poll_loop.clone();
+                async move {
+                    poll_loop.poll(()).await;
+                }
+            },
+            HostedTablesUpdateOptions { metadata: true },
+        )
         .await;
 
     match subscribed {

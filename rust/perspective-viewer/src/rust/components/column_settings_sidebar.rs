@@ -12,6 +12,7 @@
 mod attributes_tab;
 mod editable_header;
 mod expression_editor;
+mod info_tab;
 mod style_tab;
 mod window_editor;
 mod window_tab;
@@ -31,12 +32,13 @@ use crate::components::column_settings_sidebar::editable_header::{
     EditableHeader, EditableHeaderProps,
 };
 use crate::components::column_settings_sidebar::expression_editor::ExpressionEditorProps;
+use crate::components::column_settings_sidebar::info_tab::InfoTab;
 use crate::components::column_settings_sidebar::style_tab::StyleTab;
 use crate::components::column_settings_sidebar::window_editor::WindowEditorProps;
 use crate::components::column_settings_sidebar::window_tab::{WindowTab, WindowTabProps};
 use crate::components::columns::type_icon::TypeIconType;
 use crate::presentation::{ColumnLocator, ColumnSettingsTab, Presentation};
-use crate::queries::{has_column_config, is_pivot_only_column};
+use crate::queries::{column_settings_tabs, is_pivot_only_column};
 use crate::renderer::{ConfigDefaultsSlots, Renderer};
 use crate::session::{Session, SessionMetadataRc};
 use crate::tasks::{
@@ -505,10 +507,19 @@ impl Component for ColumnSettingsPanel {
             workspace: ctx.props().workspace.clone(),
         };
 
+        let description: Rc<str> = ctx
+            .props()
+            .metadata
+            .get_column_metadata(&self.column_name)
+            .and_then(|x| x.description.as_deref())
+            .unwrap_or_default()
+            .into();
+
         let tab_children = self.tabs.iter().map(|tab| match tab {
             ColumnSettingsTab::Attributes => html! { <AttributesTab ..attrs_tab.clone() /> },
             ColumnSettingsTab::Window => html! { <WindowTab ..window_tab.clone() /> },
             ColumnSettingsTab::Style => html! { <StyleTab ..style_tab.clone() /> },
+            ColumnSettingsTab::Info => html! { <InfoTab description={description.clone()} /> },
         });
 
         let selected_tab_idx = self
@@ -565,45 +576,12 @@ impl ColumnSettingsPanel {
             _ => view_ty,
         };
 
-        self.tabs = {
-            let mut tabs = vec![];
-            let is_new_expr = ctx.props().selected_column.is_new_expr();
-            let selected_name = ctx
-                .props()
-                .selected_column
-                .name()
-                .map(|x| x.to_string())
-                .unwrap_or_default();
-
-            let show_styles = !is_new_expr
-                && has_column_config(
-                    &selected_name,
-                    &ctx.props().view_config,
-                    &ctx.props().metadata,
-                    &ctx.props().renderer,
-                );
-
-            if !is_new_expr && show_styles {
-                tabs.push(ColumnSettingsTab::Style);
-            }
-
-            if ctx.props().selected_column.is_expr() {
-                tabs.push(ColumnSettingsTab::Attributes);
-            }
-
-            let supports_windows = ctx
-                .props()
-                .metadata
-                .get_features()
-                .map(|x| x.has_window_aggregates())
-                .unwrap_or_default();
-
-            if ctx.props().selected_column.is_window_editable() && supports_windows {
-                tabs.push(ColumnSettingsTab::Window);
-            }
-
-            tabs
-        };
+        self.tabs = column_settings_tabs(
+            &ctx.props().selected_column,
+            &ctx.props().view_config,
+            &ctx.props().metadata,
+            &ctx.props().renderer,
+        );
     }
 
     fn reset_to(&mut self, ctx: &yew::prelude::Context<Self>, initials: Initials) {

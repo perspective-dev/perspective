@@ -25,15 +25,8 @@ use crate::components::main_panel::status_bar::StatusBar;
 use crate::js::RegularLayout;
 use crate::session::TableLoadState;
 use crate::tasks::dismiss_render_warning_callback;
+use crate::utils::{css_ident, css_string};
 use crate::workspace::PanelId;
-
-/// Format a string as a CSS string literal (double-quoted, with `\` and `"`
-/// escaped) — for use as a `--regular-layout-<id>--title` custom-property
-/// value.
-fn css_string(s: &str) -> String {
-    let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{escaped}\"")
-}
 
 impl MainPanel {
     pub(super) fn render(&self, ctx: &Context<Self>) -> Html {
@@ -153,9 +146,13 @@ impl MainPanel {
                 .panel_titles
                 .iter()
                 .filter_map(|(id, title)| {
-                    title
-                        .as_ref()
-                        .map(|t| format!("--regular-layout-{id}--title:{};", css_string(t)))
+                    title.as_ref().map(|t| {
+                        format!(
+                            "--regular-layout-{}--title:{};",
+                            css_ident(id.as_str()),
+                            css_string(t)
+                        )
+                    })
                 })
                 .collect::<String>();
 

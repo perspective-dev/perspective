@@ -217,7 +217,9 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
                     }) || is_pivot_column(n, config)
                         || config.filter.iter().any(|col| col.column() == n)
                         || config.sort.iter().any(|col| &col.0 == n);
-                    (used && props.renderer.can_render_column_styles()).then_some(locator)
+                    ((used && props.renderer.can_render_column_styles())
+                        || props.metadata.get_column_metadata(n).is_some())
+                    .then_some(locator)
                 },
             })
     };

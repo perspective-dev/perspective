@@ -355,8 +355,10 @@ static TOOLS: &[Tool] = &[
     Tool {
         name: "get_schema",
         description: "Get the column schema (column name -> type) and row count of the data \
-                      currently loaded in a panel. Call this before configuring the view - column \
-                      names must match exactly.",
+                      currently loaded in a panel, plus the table author's description of the \
+                      table (`description`) and of each column that has one (`descriptions`), and \
+                      the names and descriptions of its `client` and `server`. Call this before \
+                      configuring the view - column names must match exactly.",
         entitlement: Entitlement::ReadView,
         available: always,
         parameters: |_| {
@@ -1223,11 +1225,46 @@ impl PerspectiveViewerElement {
 
         let schema = table.schema().await.map_err(ApiError::from)?;
         let size = table.size().await.map_err(ApiError::from)?;
-        Ok(json!({
+        let metadata = panel.session.metadata();
+        let descriptions = schema
+            .keys()
+            .filter_map(|name| {
+                let description = metadata.get_column_metadata(name)?.description.clone()?;
+                Some((name.clone(), description))
+            })
+            .collect::<HashMap<_, _>>();
+
+        let mut result = json!({
             "table": table.get_name(),
             "columns": serde_json::to_value(&schema)?,
             "num_rows": size,
-        }))
+        });
+
+        if let Some(description) = metadata.get_table_description() {
+            result["description"] = json!(description);
+        }
+
+        if let Some(client) = panel.session.get_client() {
+            result["client"] = json!(client.get_name());
+            if let Some(description) = &client.get_metadata().description {
+                result["client_description"] = json!(description);
+            }
+
+            if let Ok(Some(server)) = client.get_server_name().await {
+                result["server"] = json!(server);
+            }
+
+            if let Ok(Some(description)) = client.get_server_metadata().await.map(|x| x.description)
+            {
+                result["server_description"] = json!(description);
+            }
+        }
+
+        if !descriptions.is_empty() {
+            result["descriptions"] = json!(descriptions);
+        }
+
+        Ok(result)
     }
 
     async fn tool_get_view_config(&self, _ctx: &ToolCtx, args: Value) -> Result<Value, ToolError> {

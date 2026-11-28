@@ -450,6 +450,7 @@
 
             & > regular-layout-frame {
                 --rl-tab--width: 1fr !important;
+                --rl-tab-width: 1fr !important;
             }
 
             & > .rl-panel {
@@ -886,8 +887,13 @@
         align-self: flex-start;
         background-color: #00000010;
         border: 1px solid var(--psp-inactive--color, #6e6e6e);
+    }
 
-        /* Markdown content (see `agent/markdown.rs`). */
+    .chat-assistant,
+    .column-description,
+    .ws-table-description,
+    .ws-client-description {
+        /* Markdown content (see `ui/markdown`). */
         p,
         ul,
         ol,

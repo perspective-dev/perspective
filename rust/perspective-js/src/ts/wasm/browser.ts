@@ -13,6 +13,7 @@
 import type * as psp from "../../../dist/wasm/perspective-js.d.ts";
 
 import * as psp_websocket from "../websocket.ts";
+import type { ClientInitOptions } from "../../../dist/ts-rs/ClientInitOptions.d.ts";
 
 function invert_promise<T>(): [
     (t: T) => void,
@@ -71,6 +72,7 @@ export async function worker(
     module: Promise<typeof psp>,
     server_wasm: Promise<WebAssembly.Module> | undefined,
     perspective_wasm_worker: Promise<SharedWorker | Worker | MessagePort>,
+    options?: ClientInitOptions,
 ) {
     const [wasm, webworker]: [
         WebAssembly.Module | undefined,
@@ -107,6 +109,7 @@ export async function worker(
             close();
             await client.handle_error("Worker terminated");
         },
+        options,
     );
 
     await _init(port, wasm);
@@ -138,9 +141,16 @@ export async function worker(
 export async function websocket(
     module: Promise<typeof psp>,
     url: string | URL,
+    options?: ClientInitOptions,
 ) {
     const { Client } = await module;
-    return await psp_websocket.websocket(WebSocket, Client, url);
+    return await psp_websocket.websocket(
+        WebSocket,
+        Client,
+        url,
+        undefined,
+        options,
+    );
 }
 
 export default { websocket, worker };

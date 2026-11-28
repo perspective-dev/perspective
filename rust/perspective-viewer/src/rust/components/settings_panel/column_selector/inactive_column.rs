@@ -157,6 +157,11 @@ impl Component for InactiveColumn {
 
         let is_expression = ctx.props().is_expression;
         let is_window = ctx.props().is_window;
+        let has_info = ctx
+            .props()
+            .metadata
+            .get_column_metadata(&ctx.props().name)
+            .is_some();
 
         let mut is_active_class = ctx.props().renderer.metadata().select_mode.css();
         is_active_class.push("shift-alt-icon");
@@ -189,8 +194,9 @@ impl Component for InactiveColumn {
                             on_open_expr_panel={&ctx.props().on_open_expr_panel}
                             {is_expression}
                             {is_window}
-                            is_disabled={!(is_expression || is_window)}
+                            is_disabled={!(is_expression || is_window || has_info)}
                             is_editing={ctx.props().is_editing}
+                            {has_info}
                         />
                     </div>
                 </div>

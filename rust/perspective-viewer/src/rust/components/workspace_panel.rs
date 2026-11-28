@@ -44,6 +44,9 @@ pub struct WorkspacePanelProps {
     /// The panels with a `Table`, listed as each `Client`'s Views.
     pub panels: ViewLabels,
 
+    /// The active panel's id, while the settings panel is open.
+    pub active_panel: Option<String>,
+
     /// Fired when the close button is clicked.
     pub on_close: Callback<()>,
     pub on_toggle_pin: Callback<()>,
@@ -51,6 +54,12 @@ pub struct WorkspacePanelProps {
 
     /// Fired with a panel id to derive a `Table` from its `View`.
     pub on_derive_panel: Callback<String>,
+
+    /// Fired with a panel id to close that panel.
+    pub on_close_panel: Callback<String>,
+
+    /// Fired with a panel id to bring that panel forward and activate it.
+    pub on_activate_panel: Callback<String>,
 }
 
 impl PartialEq for WorkspacePanelProps {
@@ -59,6 +68,7 @@ impl PartialEq for WorkspacePanelProps {
             && self.selected_tab == rhs.selected_tab
             && self.is_pinned == rhs.is_pinned
             && self.panels == rhs.panels
+            && self.active_panel == rhs.active_panel
     }
 }
 
@@ -112,7 +122,10 @@ pub fn WorkspacePanel(props: &WorkspacePanelProps) -> Html {
                 host={props.host.clone()}
                 status={props.status.clone()}
                 panels={props.panels.clone()}
+                active_panel={props.active_panel.clone()}
                 on_derive_panel={props.on_derive_panel.clone()}
+                on_close_panel={props.on_close_panel.clone()}
+                on_activate_panel={props.on_activate_panel.clone()}
             />
         },
         WorkspaceTab::Json => html! {

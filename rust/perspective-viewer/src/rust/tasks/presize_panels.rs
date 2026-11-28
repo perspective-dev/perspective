@@ -224,8 +224,8 @@ async fn presize_visible_panels_scaled(
                 .shadow_root()
                 .and_then(|r| {
                     r.query_selector(&format!(
-                        "regular-layout-frame[name=\"{}\"]",
-                        panel.id.as_str()
+                        "regular-layout-frame[name={}]",
+                        crate::utils::css_string(panel.id.as_str())
                     ))
                     .ok()
                     .flatten()

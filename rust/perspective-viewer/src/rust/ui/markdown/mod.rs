@@ -19,7 +19,7 @@ use events::{Align, Event, Tag};
 use yew::virtual_dom::{VNode, VTag, VText};
 use yew::{Html, html};
 
-/// Render one chat message's markdown as a Yew tree.
+/// Render markdown as a Yew tree.
 pub fn render_markdown(text: &str) -> Html {
     let mut writer = Writer::default();
     for event in block::parse(text) {

@@ -32,7 +32,7 @@ use crate::components::settings_panel::column_selector::config_selector::filter_
 };
 use crate::config::PluginStaticConfig;
 use crate::presentation::{ColumnLocator, ColumnSettingsTarget, Presentation};
-use crate::queries::has_column_config;
+use crate::queries::has_column_settings;
 use crate::renderer::*;
 use crate::session::drag_drop_update::*;
 use crate::session::*;
@@ -626,7 +626,7 @@ impl Component for ConfigSelector {
         };
 
         let has_config = |name: &str| {
-            has_column_config(name, config, &ctx.props().metadata, &ctx.props().renderer)
+            has_column_settings(name, config, &ctx.props().metadata, &ctx.props().renderer)
         };
 
         let editing_column = match &ctx.props().selected_column {

@@ -18,7 +18,7 @@ use super::PerspectiveViewer;
 use super::msg::PerspectiveViewerMsg::*;
 use crate::components::settings_panel::SelectedTab;
 use crate::presentation::{ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings};
-use crate::queries::get_current_column_locator;
+use crate::queries::{column_settings_tabs, get_current_column_locator};
 use crate::tasks::*;
 
 impl PerspectiveViewer {
@@ -27,19 +27,45 @@ impl PerspectiveViewer {
         &self,
         target: Option<ColumnSettingsTarget>,
     ) -> OpenColumnSettings {
-        let tab = match &target {
-            Some(ColumnSettingsTarget::NewExpression) => Some(ColumnSettingsTab::Attributes),
+        let preferred = match &target {
+            Some(ColumnSettingsTarget::NewExpression) => ColumnSettingsTab::Attributes,
             Some(ColumnSettingsTarget::Column(name)) => {
-                Some(if self.session_props.is_column_active(name) {
+                if self.session_props.is_column_active(name) {
                     ColumnSettingsTab::Style
                 } else {
                     ColumnSettingsTab::Attributes
-                })
+                }
             },
-            None => None,
+            None => return OpenColumnSettings::default(),
         };
 
-        OpenColumnSettings { target, tab }
+        let settings = OpenColumnSettings { target, tab: None };
+        let tabs = get_current_column_locator(
+            &settings,
+            &self.active_renderer,
+            &self.session_props.config,
+            &self.session_props.metadata,
+        )
+        .map(|locator| {
+            column_settings_tabs(
+                &locator,
+                &self.session_props.config,
+                &self.session_props.metadata,
+                &self.active_renderer,
+            )
+        })
+        .unwrap_or_default();
+
+        let tab = if tabs.contains(&preferred) {
+            preferred
+        } else {
+            tabs.first().copied().unwrap_or(preferred)
+        };
+
+        OpenColumnSettings {
+            tab: Some(tab),
+            ..settings
+        }
     }
 
     pub(super) fn on_open_settings_with_column(

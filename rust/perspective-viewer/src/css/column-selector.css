@@ -219,6 +219,25 @@
         pointer-events: none;
     }
 
+    span.column-info-indicator {
+        flex: 0 0 auto;
+        margin-left: auto;
+        padding: 0 3px;
+        color: var(--psp--color);
+        font-size: 10px;
+        font-weight: bold;
+        line-height: 1;
+        pointer-events: none;
+
+        &:before {
+            content: "?";
+        }
+    }
+
+    span.column-info-indicator + span.expression-edit-button {
+        margin-left: 0;
+    }
+
     span.expression-delete-button {
         padding-left: 5px;
         margin-right: 8px;

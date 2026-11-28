@@ -36,6 +36,10 @@ pub struct ExprEditButtonProps {
     /// Is the expression/config panel enabled? If not, show an invisible
     /// square in the same dimensions (so the layout does not jump around).
     pub is_disabled: bool,
+
+    /// Does this column have metadata to show in the Info tab?
+    #[prop_or_default]
+    pub has_info: bool,
 }
 
 /// A button that goes into a column-list for a custom expression
@@ -47,13 +51,21 @@ pub fn ExprEditButton(p: &ExprEditButtonProps) -> Html {
             .emit(ColumnSettingsTarget::Column(p.name.clone()))
     }));
 
-    let class = if p.is_disabled {
-        "expression-edit-button disabled"
+    let mut class = classes!("expression-edit-button");
+    if p.is_disabled {
+        class.push("disabled");
     } else if p.is_editing {
-        "expression-edit-button is-editing"
-    } else {
-        "expression-edit-button"
-    };
+        class.push("is-editing");
+    }
 
-    html! { <span {onmousedown} {class}><span class="icon" /></span> }
+    if p.has_info {
+        class.push("has-info");
+    }
+
+    html! {
+        <>
+            if p.has_info { <span class="column-info-indicator" /> }
+            <span {onmousedown} {class}><span class="icon" /></span>
+        </>
+    }
 }

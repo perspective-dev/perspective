@@ -74,8 +74,14 @@ impl Server {
     ///   _eventually_ call [`Server::poll`] (or else no updates will be
     ///   processed). This optimization allows batching updates, depending on
     ///   context.
-    pub fn new(on_poll_request: Option<OnPollRequestCallback>) -> Self {
-        let server = Arc::new(ffi::Server::new(on_poll_request.is_some()));
+    /// - `options` - This server's name and metadata, which every connected
+    ///   `Client` receives in its handshake.
+    pub fn new(
+        on_poll_request: Option<OnPollRequestCallback>,
+        options: perspective_client::ServerInitOptions,
+    ) -> Self {
+        let identity = prost::Message::encode_to_vec(&options.features_template());
+        let server = Arc::new(ffi::Server::new(on_poll_request.is_some(), &identity));
         let callbacks = Arc::default();
         Self {
             server,
@@ -135,8 +141,11 @@ impl Server {
     }
 
     /// Create a new [`Client`] instance bound to this [`Server`] directly.
-    pub fn new_local_client(&self) -> LocalClient {
-        LocalClient::new(self)
+    pub fn new_local_client(
+        &self,
+        options: perspective_client::ClientInitOptions,
+    ) -> perspective_client::utils::ClientResult<LocalClient> {
+        LocalClient::new(self, options)
     }
 
     /// Flush any pending messages which may have resulted from previous

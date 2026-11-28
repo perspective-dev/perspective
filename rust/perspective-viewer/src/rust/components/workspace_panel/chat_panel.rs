@@ -24,7 +24,8 @@ use yew::prelude::*;
 use self::header::ChatHeader;
 use self::input::ChatInput;
 use self::reasoning::ChatReasoning;
-use crate::agent::{AgentSlot, ChatEntry, render_markdown};
+use crate::agent::{AgentSlot, ChatEntry};
+use crate::ui::render_markdown;
 
 #[derive(Properties, PartialEq)]
 pub struct ChatPanelProps {
