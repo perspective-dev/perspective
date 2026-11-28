@@ -175,6 +175,22 @@ class TestTableArrow(object):
             "col2": "string",
         }
 
+    def test_table_arrow_record_batch(self):
+        batch = pa.RecordBatch.from_pydict(
+            {
+                "col1": [1, 2, 3],
+                "col2": ["abc", "foo", "bar"],
+            }
+        )
+
+        tbl = client.table(batch)
+        assert tbl.schema() == {"col1": "integer", "col2": "string"}
+        tbl.update(batch)
+        assert tbl.view().to_columns() == {
+            "col1": [1, 2, 3, 1, 2, 3],
+            "col2": ["abc", "foo", "bar", "abc", "foo", "bar"],
+        }
+
     def test_table_arrow_loads_float_stream(self, util):
         data = [[i for i in range(10)], [i * 1.5 for i in range(10)]]
         arrow_data = util.make_arrow(["a", "b"], data)
