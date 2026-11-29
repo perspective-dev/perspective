@@ -126,4 +126,75 @@ test.describe("DebugPanel validation", () => {
             "State",
         ]);
     });
+
+    test("all themes define non-transparent code editor syntax colors in the debug panel", async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            await new Promise((resolve, reject) => {
+                const link = document.createElement("link");
+                link.rel = "stylesheet";
+                link.href =
+                    "/node_modules/@perspective-dev/viewer/dist/css/themes.css";
+                link.onload = resolve;
+                link.onerror = reject;
+                document.head.appendChild(link);
+            });
+
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            await viewer.resetThemes();
+        });
+
+        const themes: string[] = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            return await viewer.getThemes();
+        });
+
+        expect(themes).toContain("Solarized");
+        expect(themes).toContain("Solarized Dark");
+        expect(themes).toContain("Gruvbox Light");
+
+        for (const theme of ["Solarized", "Solarized Dark", "Gruvbox Light"]) {
+            const colors = await page.evaluate(async (themeName) => {
+                const viewer = document.querySelector(
+                    "perspective-viewer",
+                )! as any;
+                await viewer.restore({ theme: themeName });
+                const editor = viewer.shadowRoot!.querySelector(
+                    "#debug-panel-editor #editor",
+                )!;
+                const style = window.getComputedStyle(editor);
+                return {
+                    symbol: style
+                        .getPropertyValue("--psp-code-editor--symbol--color")
+                        .trim(),
+                    literal: style
+                        .getPropertyValue("--psp-code-editor--literal--color")
+                        .trim(),
+                    operator: style
+                        .getPropertyValue("--psp-code-editor--operator--color")
+                        .trim(),
+                    comment: style
+                        .getPropertyValue("--psp-code-editor--comment--color")
+                        .trim(),
+                    column: style
+                        .getPropertyValue("--psp-code-editor--column--color")
+                        .trim(),
+                };
+            }, theme);
+
+            for (const [key, value] of Object.entries(colors)) {
+                expect(value, `${theme} missing valid ${key} color`).not.toBe(
+                    "",
+                );
+                expect(value, `${theme} has transparent ${key} color`).not.toBe(
+                    "transparent",
+                );
+                expect(
+                    value,
+                    `${theme} has transparent rgba ${key} color`,
+                ).not.toBe("rgba(0, 0, 0, 0)");
+            }
+        }
+    });
 });

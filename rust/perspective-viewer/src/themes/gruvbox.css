@@ -58,6 +58,12 @@ perspective-viewer [theme="Gruvbox Light"] {
     --psp-status-icon--initializing--color: var(--theme-yellow);
     --psp-status-icon--psp-error--color: var(--theme-red);
 
+    --psp-code-editor--symbol--color: var(--theme-fg0);
+    --psp-code-editor--literal--color: var(--theme-alt-blue);
+    --psp-code-editor--operator--color: var(--theme-alt-green);
+    --psp-code-editor--comment--color: var(--theme-gray);
+    --psp-code-editor--column--color: var(--theme-alt-purple);
+
     /* perspective-viewer-gruvbox-light--datagrid */
     --psp-datagrid--pos-cell--color: var(--theme-blue);
     --psp-datagrid--neg-cell--color: var(--theme-red);

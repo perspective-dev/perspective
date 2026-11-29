@@ -37,6 +37,12 @@ perspective-viewer [theme="Solarized"] {
     --psp-column-type--date--color: #2aa198;
     --psp-column-type--boolean--color: #b58900;
 
+    --psp-code-editor--symbol--color: #586e75;
+    --psp-code-editor--literal--color: #268bd2;
+    --psp-code-editor--operator--color: #859900;
+    --psp-code-editor--comment--color: #93a1a1;
+    --psp-code-editor--column--color: #6c71c4;
+
     /* perspective-viewer-solarized--datagrid */
     --psp-datagrid--pos-cell--color: #268bd2 !important;
     --psp-datagrid--neg-cell--color: #cb4b16 !important;

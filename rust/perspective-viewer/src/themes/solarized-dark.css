@@ -69,6 +69,12 @@ perspective-viewer [theme="Solarized Dark"] {
     --psp-inactive--border-color: var(--psp-inactive--color);
     --psp--background-color: #073642;
 
+    --psp-code-editor--symbol--color: #93a1a1;
+    --psp-code-editor--literal--color: #268bd2;
+    --psp-code-editor--operator--color: #859900;
+    --psp-code-editor--comment--color: #657b83;
+    --psp-code-editor--column--color: #2aa198;
+
     /* perspective-viewer-solarized-dark--webgl */
     --psp-charts--treemap--labels: white;
     --psp-charts--treemap--hover-highlight: white;
