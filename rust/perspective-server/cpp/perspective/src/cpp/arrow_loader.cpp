@@ -19,6 +19,8 @@
 #include <arrow/util/base64.h>
 #include <arrow/util/decimal.h>
 #include <perspective/scalar_json.h>
+#include <arrow/c/abi.h>
+#include <arrow/c/bridge.h>
 #include <arrow/type.h>
 #include <arrow/type_fwd.h>
 #include <algorithm>
@@ -142,6 +144,53 @@ load_file(
     };
 }
 
+void
+load_c_data(
+    ArrowArray* array,
+    ArrowSchema* schema,
+    std::shared_ptr<arrow::Table>& table
+) {
+    auto result = arrow::ImportRecordBatch(array, schema);
+    if (!result.ok()) {
+        std::stringstream ss;
+        ss << "Failed to import Arrow C Data RecordBatch: "
+           << result.status().ToString() << "\n";
+        PSP_COMPLAIN_AND_ABORT(ss.str());
+    }
+    std::shared_ptr<arrow::RecordBatch> batch = *result;
+    auto table_result = arrow::Table::FromRecordBatches({batch});
+    if (!table_result.ok()) {
+        std::stringstream ss;
+        ss << "Failed to create Table from imported RecordBatch: "
+           << table_result.status().ToString() << "\n";
+        PSP_COMPLAIN_AND_ABORT(ss.str());
+    }
+    table = deduplicate_table(std::move(*table_result));
+}
+
+void
+load_c_stream(
+    ArrowArrayStream* stream,
+    std::shared_ptr<arrow::Table>& table
+) {
+    auto result = arrow::ImportRecordBatchReader(stream);
+    if (!result.ok()) {
+        std::stringstream ss;
+        ss << "Failed to import Arrow C Stream: "
+           << result.status().ToString() << "\n";
+        PSP_COMPLAIN_AND_ABORT(ss.str());
+    }
+    std::shared_ptr<arrow::RecordBatchReader> reader = *result;
+    auto table_result = reader->ToTable();
+    if (!table_result.ok()) {
+        std::stringstream ss;
+        ss << "Failed to read Table from Arrow C Stream: "
+           << table_result.status().ToString() << "\n";
+        PSP_COMPLAIN_AND_ABORT(ss.str());
+    }
+    table = deduplicate_table(std::move(*table_result));
+}
+
 using namespace perspective;
 
 ArrowLoader::ArrowLoader() = default;
@@ -221,6 +270,56 @@ ArrowLoader::initialize(
     } else {
         load_stream(ptr, length, m_table);
     }
+
+    const auto validation = m_table->ValidateFull();
+    if (!validation.ok()) {
+        PSP_COMPLAIN_AND_ABORT(validation.ToString());
+    }
+
+    m_mode = mode;
+    if (!normalize_table_is_noop(*m_table, mode)) {
+        m_expanded = normalize_table_expands(*m_table, mode);
+        m_normalized =
+            std::make_unique<t_normalized_table>(normalize_table(m_table, mode)
+            );
+    }
+
+    for (const auto& field : fields()) {
+        m_names.push_back(field->name());
+        m_types.push_back(convert_type(field->type()->name()));
+    }
+}
+
+void
+ArrowLoader::initialize_c_data(
+    ArrowArray* array, ArrowSchema* schema, t_flatten_mode mode
+) {
+    load_c_data(array, schema, m_table);
+
+    const auto validation = m_table->ValidateFull();
+    if (!validation.ok()) {
+        PSP_COMPLAIN_AND_ABORT(validation.ToString());
+    }
+
+    m_mode = mode;
+    if (!normalize_table_is_noop(*m_table, mode)) {
+        m_expanded = normalize_table_expands(*m_table, mode);
+        m_normalized =
+            std::make_unique<t_normalized_table>(normalize_table(m_table, mode)
+            );
+    }
+
+    for (const auto& field : fields()) {
+        m_names.push_back(field->name());
+        m_types.push_back(convert_type(field->type()->name()));
+    }
+}
+
+void
+ArrowLoader::initialize_c_stream(
+    ArrowArrayStream* stream, t_flatten_mode mode
+) {
+    load_c_stream(stream, m_table);
 
     const auto validation = m_table->ValidateFull();
     if (!validation.ok()) {

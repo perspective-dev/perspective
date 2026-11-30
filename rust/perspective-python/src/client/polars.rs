@@ -12,7 +12,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBytes, PyList};
+use pyo3::types::{PyAny, PyBytes, PyDict, PyList};
 
 use super::pyarrow;
 
@@ -75,35 +75,32 @@ pub fn polars_to_arrow_bytes<'py>(
     }
 
     let is_lazyframe = df.is_instance(&lf_class)?;
-    let table = if is_lazyframe {
-        df.call_method0("collect")?.call_method0("to_arrow")?
+    let mut df = if is_lazyframe {
+        df.call_method0("collect")?
     } else {
-        df.call_method0("to_arrow")?
+        df.clone()
     };
 
     // rename from __index_level_0__ to index
-    let old_names: Vec<String> = table.getattr("column_names")?.extract()?;
-    let mut new_names: Vec<String> = old_names
-        .into_iter()
-        .map(|e| {
-            if e == "__index_level_0__" {
-                "index".to_string()
-            } else {
-                e
-            }
-        })
-        .collect();
-
-    let names = PyList::new(py, new_names.clone())?;
-    let table = table.call_method1("rename_columns", (names,))?;
-
-    // move the index column to be the first column.
-    if new_names[new_names.len() - 1] == "index" {
-        new_names.rotate_right(1);
-        let order = PyList::new(py, new_names)?;
-        let table = table.call_method1("select", (order,))?;
-        pyarrow::to_arrow_bytes(py, &table)
-    } else {
-        pyarrow::to_arrow_bytes(py, &table)
+    let old_names: Vec<String> = df.getattr("columns")?.extract()?;
+    if old_names.iter().any(|c| c == "__index_level_0__") {
+        let rename_dict = PyDict::new(py);
+        rename_dict.set_item("__index_level_0__", "index")?;
+        df = df.call_method1("rename", (rename_dict,))?;
     }
+
+    let current_names: Vec<String> = df.getattr("columns")?.extract()?;
+    if current_names.last().map(|s| s.as_str()) == Some("index") {
+        let mut new_order = current_names;
+        new_order.rotate_right(1);
+        let order = PyList::new(py, new_order)?;
+        df = df.call_method1("select", (order,))?;
+    }
+
+    // Direct Polars Arrow IPC stream serialization avoiding PyArrow conversion and memory duplication
+    let io = PyModule::import(py, "io")?;
+    let buffer = io.getattr("BytesIO")?.call0()?;
+    df.call_method1("write_ipc_stream", (&buffer,))?;
+    let pybytes = buffer.call_method0("getvalue")?.cast_into::<PyBytes>()?;
+    Ok(pybytes)
 }

@@ -52,7 +52,7 @@ pub fn to_arrow_bytes<'py>(
 
     {
         let writer = pyarrow.call_method1(
-            "RecordBatchFileWriter",
+            "RecordBatchStreamWriter",
             (sink.clone(), table.getattr("schema")?),
         )?;
 

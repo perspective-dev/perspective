@@ -21,6 +21,8 @@
 #include <optional>
 #include <date/date.h>
 #include <arrow/api.h>
+#include <arrow/c/abi.h>
+#include <arrow/c/bridge.h>
 #include <arrow/util/decimal.h>
 #include <arrow/io/memory.h>
 #include <arrow/ipc/reader.h>
@@ -48,6 +50,29 @@ namespace apachearrow {
          */
         void initialize(
             const std::uint8_t* ptr, std::uint32_t, t_flatten_mode mode = {}
+        );
+
+        /**
+         * @brief Initialize the arrow loader from Arrow C Data Interface structs
+         * (zero-copy pointer transfer without IPC serialization).
+         *
+         * @param array
+         * @param schema
+         * @param mode
+         */
+        void initialize_c_data(
+            ArrowArray* array, ArrowSchema* schema, t_flatten_mode mode = {}
+        );
+
+        /**
+         * @brief Initialize the arrow loader from an Arrow C Stream Interface struct
+         * (zero-copy pointer transfer without IPC serialization).
+         *
+         * @param stream
+         * @param mode
+         */
+        void initialize_c_stream(
+            ArrowArrayStream* stream, t_flatten_mode mode = {}
         );
 
         /**
