@@ -33,6 +33,9 @@
 @import "plugin-selector.css";
 @import "render-warning.css";
 @import "status-bar.css";
+@import "status-indicator.css";
+@import "error-dialog.css";
+@import "workspace-panel.css";
 
 @import "ui/form/mirrored-textarea.css";
 @import "ui/form/sidebar-controls.css";
