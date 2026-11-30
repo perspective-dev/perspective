@@ -119,6 +119,12 @@ export type TableDescription =
  * Optional methods fall back to defaults documented per-method.
  */
 export interface VirtualServerHandler {
+    /**
+     * The `name` and `metadata` of a `VirtualServer` over this handler, for
+     * each field its own options omit.
+     */
+    serverInitOptions?: ServerInitOptions;
+
     getHostedTables():
         | (string | VirtualHostedTable)[]
         | Promise<(string | VirtualHostedTable)[]>;
@@ -1132,11 +1138,19 @@ impl VirtualServer {
         handler: JsVirtualServerHandler,
         options: Option<JsValue>,
     ) -> Result<VirtualServer, JsValue> {
-        let options = options
-            .filter(|x| !x.is_undefined() && !x.is_null())
-            .map(|x| x.into_serde_ext::<perspective_client::ServerInitOptions>())
-            .transpose()?
-            .unwrap_or_default();
+        let parse = |x: Option<JsValue>| {
+            x.filter(|x| !x.is_undefined() && !x.is_null())
+                .map(|x| x.into_serde_ext::<perspective_client::ServerInitOptions>())
+                .transpose()
+                .map(Option::unwrap_or_default)
+        };
+
+        let defaults = parse(Reflect::get(&handler, &JsValue::from_str("serverInitOptions")).ok())?;
+        let options = parse(options)?;
+        let options = perspective_client::ServerInitOptions {
+            name: options.name.or(defaults.name),
+            metadata: options.metadata.or(defaults.metadata),
+        };
 
         Ok(VirtualServer(Rc::new(UnsafeCell::new(
             virtual_server::VirtualServer::new(JsServerHandler(handler.unchecked_into()), options),

@@ -34,6 +34,9 @@ export type {
 } from "../../dist/wasm/perspective-js.d.ts";
 
 export type * from "../../dist/ts-rs/AggSpec.d.ts";
+export type * from "../../dist/ts-rs/ClientInitOptions.d.ts";
+export type * from "../../dist/ts-rs/ClientMetadata.d.ts";
+export type * from "../../dist/ts-rs/ColumnMetadata.d.ts";
 export type * from "../../dist/ts-rs/ColumnType.d.ts";
 export type * from "../../dist/ts-rs/ColumnWindow.d.ts";
 export type * from "../../dist/ts-rs/DeleteOptions.d.ts";
@@ -46,9 +49,12 @@ export type * from "../../dist/ts-rs/OnUpdateData.d.ts";
 export type * from "../../dist/ts-rs/OnUpdateOptions.d.ts";
 export type * from "../../dist/ts-rs/RemoveCause.d.ts";
 export type * from "../../dist/ts-rs/Scalar.d.ts";
+export type * from "../../dist/ts-rs/ServerInitOptions.d.ts";
+export type * from "../../dist/ts-rs/ServerMetadata.d.ts";
 export type * from "../../dist/ts-rs/SortDir.d.ts";
 export type * from "../../dist/ts-rs/SystemInfo.d.ts";
 export type * from "../../dist/ts-rs/TableInitOptions.d.ts";
+export type * from "../../dist/ts-rs/TableMetadata.d.ts";
 export type * from "../../dist/ts-rs/TypedArrayWindow.d.ts";
 export type * from "../../dist/ts-rs/UpdateOptions.d.ts";
 export type * from "../../dist/ts-rs/ViewConfig.d.ts";

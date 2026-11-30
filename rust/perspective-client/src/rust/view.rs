@@ -323,7 +323,7 @@ impl From<ViewOnRemoveResp> for OnRemoveData {
 pub struct View {
     pub name: String,
     client: Client,
-    pub(crate) source: Option<ViewSource>,
+    pub(crate) source: Option<Arc<ViewSource>>,
 }
 
 /// The options of the [`Table`] a [`View`] was created from, as known to the
@@ -352,7 +352,7 @@ impl View {
         View {
             name,
             client,
-            source: Some(source),
+            source: Some(Arc::new(source)),
         }
     }
 

@@ -104,8 +104,8 @@ test.describe("Table metadata", function () {
         });
 
         const metadata = await perspective.get_hosted_table_metadata();
-        expect(metadata[described.get_name()]).toEqual(METADATA);
-        expect(Object.keys(metadata)).not.toContain(plain.get_name());
+        expect(metadata[await described.get_name()]).toEqual(METADATA);
+        expect(Object.keys(metadata)).not.toContain(await plain.get_name());
         await plain.delete();
         await described.delete();
     });

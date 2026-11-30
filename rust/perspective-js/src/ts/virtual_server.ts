@@ -39,9 +39,11 @@ import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts"
 export type {
     VirtualServerHandler,
     VirtualHostedTable,
+} from "../../dist/wasm/perspective-js.js";
+export type {
     Features,
     Features as ServerFeatures,
-} from "../../dist/wasm/perspective-js.js";
+} from "../../dist/ts-rs/Features.d.ts";
 
 export function createMessageHandler(
     mod: typeof perspective,

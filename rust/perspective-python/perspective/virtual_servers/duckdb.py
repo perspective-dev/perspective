@@ -148,7 +148,10 @@ FILTER_OPS = [
 
 class DuckDBVirtualSession:
     def __init__(self, callback, db):
-        self.session = perspective.VirtualServer(DuckDBVirtualServerHandler(db))
+        self.session = perspective.VirtualServer(
+            DuckDBVirtualServerHandler(db),
+            name="DuckDB Python",
+        )
         self.callback = callback
 
     def handle_request(self, msg):

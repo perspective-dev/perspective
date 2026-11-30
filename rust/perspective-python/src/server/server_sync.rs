@@ -26,6 +26,9 @@ use super::session_sync::{PyConnectionSync, PySession};
 use crate::client::client_async::AsyncClient;
 use crate::py_err::ResultTClientErrorExt;
 
+/// The name a Python [`Server`] reports when it is given none.
+pub(crate) const DEFAULT_NAME: &str = "Perspective Python";
+
 /// An instance of a Perspective server. Each [`Server`] instance is separate,
 /// and does not share [`Table`] (or other) data with other [`Server`]s.
 ///
@@ -52,7 +55,7 @@ impl Server {
         metadata: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
         let options = perspective_client::ServerInitOptions {
-            name,
+            name: Some(name.unwrap_or_else(|| DEFAULT_NAME.to_owned())),
             metadata: metadata
                 .filter(|x| !x.is_none(py))
                 .map(|x| pythonize::depythonize(x.bind(py)))

@@ -67,6 +67,18 @@ export type * from "../../dist/ts-rs/CommandLocation.d.ts";
 export type * from "../../dist/ts-rs/CommandSchemaOptions.d.ts";
 export type * from "../../dist/ts-rs/PerspectiveHit.d.ts";
 export type * from "../../dist/ts-rs/PerspectiveHitRef.d.ts";
+export type * from "../../dist/ts-rs/ViewerConfigInitial.d.ts";
+export type * from "../../dist/ts-rs/TableRef.d.ts";
+export type * from "../../dist/ts-rs/DerivedTableConfig.d.ts";
+export type * from "../../dist/ts-rs/RestoreOptions.d.ts";
+export type * from "../../dist/ts-rs/RestoreWorkspaceOptions.d.ts";
+export type * from "../../dist/ts-rs/AddPanelOptions.d.ts";
+export type * from "../../dist/ts-rs/CustomNumberFormatConfig.d.ts";
+export type * from "../../dist/ts-rs/NumberFormatStyle.d.ts";
+export type * from "../../dist/ts-rs/Notation.d.ts";
+export type * from "../../dist/ts-rs/DatetimeFormat.d.ts";
+export type * from "../../dist/ts-rs/ConfigDefaultsOptions.d.ts";
+export type * from "../../dist/ts-rs/ColumnConfigDefaultsOptions.d.ts";
 
 export {
     create_validator,

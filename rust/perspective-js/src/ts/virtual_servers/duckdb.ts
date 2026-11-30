@@ -268,6 +268,7 @@ async function runQuery(
  * An implementation of Perspective's Virtual Server for `@duckdb/duckdb-wasm`.
  */
 export class DuckDBHandler implements perspective.VirtualServerHandler {
+    serverInitOptions = { name: "DuckDB Web Worker" };
     private db: duckdb.AsyncDuckDBConnection;
     private sqlBuilder: perspective.GenericSQLVirtualServerModel;
     constructor(db: duckdb.AsyncDuckDBConnection, mod?: typeof perspective) {

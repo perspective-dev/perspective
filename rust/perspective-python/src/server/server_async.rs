@@ -56,7 +56,10 @@ impl AsyncServer {
                             dyn Fn(&Server) -> BoxFuture<'static, ServerResult<()>> + Send + Sync,
                         >
                 }),
-                Default::default(),
+                perspective_client::ServerInitOptions {
+                    name: Some(super::server_sync::DEFAULT_NAME.to_owned()),
+                    metadata: None,
+                },
             ),
         }
     }

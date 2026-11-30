@@ -35,7 +35,9 @@ import { createRequire } from "node:module";
 
 import * as perspective_client from "../../dist/wasm/perspective-js.js";
 import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
+import type { JoinOptions } from "../../dist/ts-rs/JoinOptions.d.ts";
 import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
+import type { TableInitOptions } from "../../dist/ts-rs/TableInitOptions.d.ts";
 import { load_wasm_stage_0 } from "./wasm/decompress.ts";
 import { host_supports_memory64 } from "./wasm/features.ts";
 import * as engine from "./wasm/engine.ts";
@@ -299,7 +301,11 @@ const SYNC_MODULE = await load_server_module();
 
 let SYNC_CLIENT: perspective_client.Client;
 
-const SYNC_SERVER = new engine.PerspectiveServer(SYNC_MODULE);
+const DEFAULT_SERVER_NAME = "Perspective Node.js";
+
+const SYNC_SERVER = new engine.PerspectiveServer(SYNC_MODULE, {
+    name: DEFAULT_SERVER_NAME,
+});
 
 // const SYNC_SERVER = new engine.PerspectiveServer(SYNC_MODULE, {
 //     on_poll_request: () => SYNC_POLL_HANDLE.on_poll_request(),
@@ -318,7 +324,7 @@ SYNC_CLIENT = new perspective_client.Client(async (req: Uint8Array) => {
 
 export class PerspectiveServer extends engine.PerspectiveServer {
     constructor(options?: engine.PerspectiveServerOptions) {
-        super(SYNC_MODULE, options);
+        super(SYNC_MODULE, { name: DEFAULT_SERVER_NAME, ...options });
     }
 }
 
@@ -542,7 +548,7 @@ export function join(
     left: perspective_client.Table | string,
     right: perspective_client.Table | string,
     on: string,
-    options?: perspective_client.JoinOptions,
+    options?: JoinOptions,
 ) {
     return SYNC_CLIENT.join(left as any, right as any, on, options);
 }
@@ -556,7 +562,7 @@ export function join(
 export function table(
     init_data:
         string | ArrayBuffer | Record<string, any> | Record<string, unknown>[],
-    options?: perspective_client.TableInitOptions,
+    options?: TableInitOptions,
 ) {
     return SYNC_CLIENT.table(init_data, options);
 }
