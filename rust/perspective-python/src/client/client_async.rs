@@ -73,9 +73,8 @@ fn negotiate_extra_arg(
                 return Ok(ExtraArg::Positional);
             } else if kind.eq(&positional_only)? || kind.eq(&positional_or_keyword)? {
                 positional += 1;
-            } else if kind.eq(&var_keyword)? {
-                keyword = true;
-            } else if kind.eq(&keyword_only)? && param.getattr("name")?.extract::<String>()? == name
+            } else if kind.eq(&var_keyword)?
+                || (kind.eq(&keyword_only)? && param.getattr("name")?.extract::<String>()? == name)
             {
                 keyword = true;
             }
@@ -261,7 +260,7 @@ impl AsyncClient {
     /// The [`Client::table`] factory function can be initialized with either a
     /// _schema_ (see [`Table::schema`]), or data in one of these formats:
     ///
-    /// - Apache Arrow
+    /// - Apache Arrow (IPC `bytes`, `pyarrow.Table` or `pyarrow.RecordBatch`)
     /// - CSV
     /// - JSON row-oriented
     /// - JSON column-oriented

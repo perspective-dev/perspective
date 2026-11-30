@@ -7,6 +7,7 @@ commonly used when processing data:
 
 - `pandas.DataFrame`
 - `polars.DataFrame`
+- `pyarrow.Table` and `pyarrow.RecordBatch`
 - `bytes` (encoding an Apache Arrow)
 - `objects` (either extracting a repr or via reference)
 - `str` (encoding as a CSV)

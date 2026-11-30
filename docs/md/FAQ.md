@@ -509,7 +509,8 @@ Perspective accepts (see [Loading data](./explanation/table/loading_data.md)):
 - **JavaScript**: JSON (row-oriented or column-oriented objects), NDJSON, CSV
   strings, Apache Arrow `ArrayBuffer`
 - **Python**: `dict`, `list`, `pandas.DataFrame`, `polars.DataFrame`,
-  `pyarrow.Table`, NDJSON, CSV strings, Apache Arrow bytes
+  `pyarrow.Table`, `pyarrow.RecordBatch`, NDJSON, CSV strings, Apache Arrow
+  bytes
 
 <!-- _Related: [#929](https://github.com/perspective-dev/perspective/issues/929),
 [#2524](https://github.com/perspective-dev/perspective/issues/2524)_ -->

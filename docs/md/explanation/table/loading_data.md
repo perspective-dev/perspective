@@ -3,11 +3,11 @@
 A `Table` may also be created-or-updated by data in CSV,
 [Apache Arrow](https://arrow.apache.org/), JSON row-oriented or JSON
 column-oriented formats. In addition to these, `perspective-python` additionally
-supports `pyarrow.Table`, `polars.DataFrame` and `pandas.DataFrame` objects
-directly. These formats are otherwise identical to the built-in formats and
-don't exhibit any additional support or type-awareness; e.g., `pandas.DataFrame`
-support is _just_ `pyarrow.Table.from_pandas` piped into Perspective's Arrow
-reader.
+supports `pyarrow.Table`, `pyarrow.RecordBatch`, `polars.DataFrame` and
+`pandas.DataFrame` objects directly. These formats are otherwise identical to
+the built-in formats and don't exhibit any additional support or type-awareness;
+e.g., `pandas.DataFrame` support is _just_ `pyarrow.Table.from_pandas` piped
+into Perspective's Arrow reader.
 
 `Client::table` and `Table::update` perform _coercion_ on their input for all
 input formats _except_ Arrow (which comes with its own schema and has no need

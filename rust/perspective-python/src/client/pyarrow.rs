@@ -12,13 +12,15 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBytes};
+use pyo3::types::{PyAny, PyBytes, PyTuple};
 
-fn get_pyarrow_table_cls(py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+/// The `(pyarrow.Table, pyarrow.RecordBatch)` classes, if `pyarrow` is loaded.
+fn get_pyarrow_table_cls(py: Python<'_>) -> PyResult<Option<Py<PyTuple>>> {
     let sys = PyModule::import(py, "sys")?;
     if sys.getattr("modules")?.contains("pyarrow")? {
-        let pandas = PyModule::import(py, "pyarrow")?;
-        Ok(Some(pandas.getattr("Table")?.unbind()))
+        let pyarrow = PyModule::import(py, "pyarrow")?;
+        let classes = (pyarrow.getattr("Table")?, pyarrow.getattr("RecordBatch")?);
+        Ok(Some(classes.into_pyobject(py)?.unbind()))
     } else {
         Ok(None)
     }
@@ -38,10 +40,12 @@ pub fn to_arrow_bytes<'py>(
 ) -> PyResult<Bound<'py, PyBytes>> {
     let pyarrow = PyModule::import(py, "pyarrow")?;
     let table_class = get_pyarrow_table_cls(py)?
-        .ok_or_else(|| PyValueError::new_err("Failed to import pyarrow.Table"))?;
+        .ok_or_else(|| PyValueError::new_err("Failed to import pyarrow"))?;
 
     if !table.is_instance(table_class.bind(py))? {
-        return Err(PyValueError::new_err("Input is not a pyarrow.Table"));
+        return Err(PyValueError::new_err(
+            "Input is not a pyarrow.Table or pyarrow.RecordBatch",
+        ));
     }
 
     let sink = pyarrow.call_method0("BufferOutputStream")?;
@@ -52,7 +56,7 @@ pub fn to_arrow_bytes<'py>(
             (sink.clone(), table.getattr("schema")?),
         )?;
 
-        writer.call_method1("write_table", (table,))?;
+        writer.call_method1("write", (table,))?;
         writer.call_method0("close")?;
     }
 

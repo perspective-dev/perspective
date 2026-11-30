@@ -27,6 +27,13 @@ The same applies to `Table.update()`:
 table.update(arrow_table)
 ```
 
+A `pyarrow.RecordBatch` is accepted anywhere a `pyarrow.Table` is:
+
+```python
+batch = pa.RecordBatch.from_pydict({"int": [4, 5], "float": [4.5, 5.5], "string": ["d", "e"]})
+table.update(batch)
+```
+
 If you have Arrow data already in IPC format (e.g. read from disk, received
 over the wire, or produced by another tool), pass the raw `bytes` directly —
 both stream and file formats are auto-detected:

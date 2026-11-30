@@ -120,7 +120,7 @@ impl Client {
     /// The [`Client::table`] factory function can be initialized with either a
     /// _schema_ (see [`Table::schema`]), or data in one of these formats:
     ///
-    /// - Apache Arrow
+    /// - Apache Arrow (IPC `bytes`, `pyarrow.Table` or `pyarrow.RecordBatch`)
     /// - CSV
     /// - JSON row-oriented
     /// - JSON column-oriented
