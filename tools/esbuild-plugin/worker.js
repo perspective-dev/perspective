@@ -122,6 +122,7 @@ exports.WorkerPlugin = function WorkerPlugin(options = {}) {
                     target: ["es2021"],
                     entryPoints: [entryPoint],
                     define: {
+                        ...build.initialOptions.define,
                         global: "self",
                     },
                     outdir: ".",

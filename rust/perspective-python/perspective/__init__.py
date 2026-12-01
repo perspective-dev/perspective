@@ -239,8 +239,8 @@ for i in range(10):
 
 The `name` provided is important, as it enables Perspective in JavaScript to
 look up a `Table` and get a handle to it over the network. Otherwise, `name`
-will be assigned randomlu and the `Client` must look this up with
-`CLient.get_hosted_table_names()`
+will be assigned as `untitled-{n}` and the `Client` must look this up with
+`Client.get_hosted_table_names()`
 
 ### Client/Server Replicated Mode
 
@@ -387,6 +387,11 @@ def open_table(*args, **kwargs):
 @functools.wraps(Client.get_hosted_table_names)
 def get_hosted_table_names(*args, **kwargs):
     return GLOBAL_CLIENT.get_hosted_table_names(*args, **kwargs)
+
+
+@functools.wraps(Client.get_hosted_table_metadata)
+def get_hosted_table_metadata(*args, **kwargs):
+    return GLOBAL_CLIENT.get_hosted_table_metadata(*args, **kwargs)
 
 
 @functools.wraps(Client.join)

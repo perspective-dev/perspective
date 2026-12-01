@@ -148,7 +148,10 @@ FILTER_OPS = [
 
 class DuckDBVirtualSession:
     def __init__(self, callback, db):
-        self.session = perspective.VirtualServer(DuckDBVirtualServerHandler(db))
+        self.session = perspective.VirtualServer(
+            DuckDBVirtualServerHandler(db),
+            name="DuckDB Python",
+        )
         self.callback = callback
 
     def handle_request(self, msg):
@@ -193,6 +196,7 @@ class DuckDBVirtualServerHandler(VirtualServerHandler):
             "expressions": True,
             "view_derivations": True,
             "expand_collapse": True,
+            "metadata": True,
             "group_rollup_mode": ["rollup", "flat", "total"],
             "split_rollup_mode": ["flat", "rollup"],
             "filter_ops": {
@@ -240,6 +244,56 @@ class DuckDBVirtualServerHandler(VirtualServerHandler):
                 schema[col_name] = duckdb_type_to_psp(result[1])
 
         return schema
+
+    def table_metadata(self, names):
+        """The `COMMENT ON TABLE`, `COMMENT ON VIEW` and `COMMENT ON COLUMN`
+        of each of `names` which has any."""
+        wanted = set(names)
+        metadata = {}
+
+        def entry(database, schema, name):
+            entity = self.sql_builder.table_path(
+                duckdb_table_path(database, schema, name)
+            )
+
+            if entity not in wanted:
+                return None
+
+            return metadata.setdefault(entity, {})
+
+        tables = run_query(
+            self.db,
+            """
+            SELECT database_name, schema_name, table_name, comment
+            FROM duckdb_tables()
+            WHERE comment IS NOT NULL
+            UNION ALL
+            SELECT database_name, schema_name, view_name, comment
+            FROM duckdb_views()
+            WHERE comment IS NOT NULL AND NOT internal
+            """,
+        )
+
+        for database, schema, name, comment in tables:
+            target = entry(database, schema, name)
+            if target is not None:
+                target["description"] = comment
+
+        columns = run_query(
+            self.db,
+            """
+            SELECT database_name, schema_name, table_name, column_name, comment
+            FROM duckdb_columns()
+            WHERE comment IS NOT NULL
+            """,
+        )
+
+        for database, schema, name, column, comment in columns:
+            target = None if column.startswith("__") else entry(database, schema, name)
+            if target is not None:
+                target.setdefault("columns", {})[column] = {"description": comment}
+
+        return metadata
 
     def view_column_size(self, table_name, config):
         query = self.sql_builder.view_column_size(table_name)

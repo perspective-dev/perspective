@@ -101,6 +101,12 @@ pub struct Features<'a> {
     #[serde(default)]
     #[ts(optional, as = "Option<_>")]
     pub update: bool,
+
+    /// Whether hosted tables report `TableMetadata`, which requires
+    /// [`VirtualServerHandler::table_metadata`](super::VirtualServerHandler::table_metadata).
+    #[serde(default)]
+    #[ts(optional, as = "Option<_>")]
+    pub metadata: bool,
 }
 
 /// Specification for a window aggregate.
@@ -180,6 +186,10 @@ impl<'a> From<Features<'a>> for GetFeaturesResp {
             view_derivations: value.view_derivations,
             expand_collapse: value.expand_collapse,
             update: value.update,
+            metadata: value.metadata,
+            version: String::new(),
+            server_name: None,
+            server_metadata: None,
             window_aggregates: value
                 .window_aggregates
                 .iter()
@@ -293,6 +303,7 @@ impl From<&GetFeaturesResp> for Features<'static> {
             view_derivations: value.view_derivations,
             expand_collapse: value.expand_collapse,
             update: value.update,
+            metadata: value.metadata,
         }
     }
 }

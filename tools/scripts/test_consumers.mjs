@@ -57,6 +57,11 @@ const EXAMPLES = [
     ["webpack-example", "webpack_build"],
 ];
 
+const WASM_TYPINGS = [
+    ["@perspective-dev/client", "dist/wasm/perspective-js.d.ts"],
+    ["@perspective-dev/viewer", "dist/wasm/perspective-viewer.d.ts"],
+];
+
 const MATRIX = [
     { module: "esnext", moduleResolution: "bundler" },
     { module: "node16", moduleResolution: "node16" },
@@ -71,9 +76,13 @@ function catalog_version(name) {
         "utf8",
     );
 
+    const catalog = workspace.match(/^catalog:\n((?:[ \t].*\n?|\n)*)/m)?.[1];
     const escaped = name.replace(/[/@.-]/g, (c) => `\\${c}`);
-    const match = workspace.match(new RegExp(`"${escaped}":\\s*"([^"]+)"`));
-    if (match === null) {
+    const match = catalog?.match(
+        new RegExp(`^\\s+"?${escaped}"?:\\s*"?([^"\\n]+?)"?\\s*$`, "m"),
+    );
+
+    if (!match) {
         throw new Error(`${name} is not in the pnpm catalog`);
     }
 
@@ -93,28 +102,6 @@ function run(cmd, args, options = {}) {
     }
 
     return result;
-}
-
-function check_public_types(failures) {
-    const glue = fs.readFileSync(
-        path.join(ROOT, "rust/perspective-js/dist/wasm/perspective-js.d.ts"),
-        "utf8",
-    );
-
-    const public_types = fs.readFileSync(
-        path.join(ROOT, "rust/perspective-js/src/ts/public_types.ts"),
-        "utf8",
-    );
-
-    for (const [, name] of glue.matchAll(
-        /^export type \* from "\.\.\/ts-rs\/(\w+)\.d\.ts";$/gm,
-    )) {
-        if (!public_types.includes(`"../../dist/ts-rs/${name}.d.ts"`)) {
-            failures.push(
-                `public_types.ts does not re-export ts-rs/${name}.d.ts`,
-            );
-        }
-    }
 }
 
 function check_custom_elements_manifest(tmp, failures) {
@@ -236,6 +223,33 @@ function consumer_dependencies() {
         );
 }
 
+function write_exported_types(app) {
+    for (const [pkg, typings] of WASM_TYPINGS) {
+        const source = fs.readFileSync(
+            path.join(app, "node_modules", pkg, typings),
+            "utf8",
+        );
+
+        const names = new Set(
+            Array.from(
+                source.matchAll(
+                    /^import type .* from "\.\.\/ts-rs\/(\w+)\.d\.ts";$/gm,
+                ),
+                (match) => match[1],
+            ),
+        );
+
+        if (names.size === 0) {
+            throw new Error(`${pkg}/${typings} imports no ts-rs types`);
+        }
+
+        fs.writeFileSync(
+            path.join(app, "src", `exported_types_${path.basename(pkg)}.ts`),
+            `export type {\n${Array.from(names, (name) => `    ${name},\n`).join("")}} from "${pkg}";\n`,
+        );
+    }
+}
+
 function typecheck_consumer(tmp, tarballs, failures) {
     const app = path.join(tmp, "consumer");
     fs.cpSync(path.join(CONSUMER, "src"), path.join(app, "src"), {
@@ -274,6 +288,8 @@ function typecheck_consumer(tmp, tarballs, failures) {
     if (install.status !== 0) {
         throw new Error("npm install of the packed tarballs failed");
     }
+
+    write_exported_types(app);
 
     for (const options of MATRIX) {
         const label = `tsc ${options.moduleResolution} skipLibCheck=${options.skipLibCheck}`;
@@ -328,7 +344,6 @@ function build_examples(failures) {
 const failures = [];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "psp-consumers-"));
 try {
-    check_public_types(failures);
     check_custom_elements_manifest(tmp, failures);
     lint_packages(failures);
     const tarballs = pack_packages(tmp);

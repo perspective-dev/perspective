@@ -71,8 +71,35 @@ async function loadSampleData(db: duckdb.AsyncDuckDBConnection) {
     }
 }
 
+async function describeSampleData(db: duckdb.AsyncDuckDBConnection) {
+    await db.query(`
+        COMMENT ON TABLE data_source_one
+        IS 'The **Superstore** sample dataset, one row per order line.';
+    `);
+
+    await db.query(`
+        COMMENT ON COLUMN data_source_one."Sales"
+        IS '**Gross** sales in USD, before returns and discounts.';
+    `);
+
+    await db.query(`
+        COMMENT ON COLUMN data_source_one."Profit"
+        IS '\`Sales\` less cost of goods and shipping.';
+    `);
+
+    await db.query(`
+        COMMENT ON COLUMN data_source_one."Segment"
+        IS 'One of:
+
+- Consumer
+- Corporate
+- Home Office';
+    `);
+}
+
 const db = await initializeDuckDB();
 await loadSampleData(db);
+await describeSampleData(db);
 const server = perspective.createMessageHandler(new DuckDBHandler(db));
 const client = await perspective.worker(server);
 

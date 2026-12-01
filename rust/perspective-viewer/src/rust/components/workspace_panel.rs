@@ -10,31 +10,20 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+#[cfg(feature = "llm-agent")]
+mod chat_panel;
 mod join_form;
 mod table_rows;
 mod tables_tab;
 
-use std::rc::Rc;
-
 use yew::prelude::*;
 
 use self::tables_tab::TablesTab;
-use crate::components::json_panel::{JsonPanel, JsonSource};
+use crate::components::editors::json_panel::{JsonPanel, JsonSource};
+use crate::components::view_label::ViewLabels;
 use crate::queries::WorkspaceStatus;
 use crate::tasks::WorkspaceHost;
 use crate::ui::SidebarCloseButton;
-
-/// A panel listed under its `Client` in the Tables tab's Views.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ViewLabel {
-    pub id: String,
-    pub title: Option<String>,
-
-    /// Whether a `Table` can be derived from this panel's `View` now.
-    pub derivable: bool,
-}
-
-pub type ViewLabels = Rc<Vec<ViewLabel>>;
 
 /// A tab of the [`WorkspacePanel`].
 #[derive(Debug, PartialEq, Clone, Copy, Default)]
@@ -55,6 +44,9 @@ pub struct WorkspacePanelProps {
     /// The panels with a `Table`, listed as each `Client`'s Views.
     pub panels: ViewLabels,
 
+    /// The active panel's id, while the settings panel is open.
+    pub active_panel: Option<String>,
+
     /// Fired when the close button is clicked.
     pub on_close: Callback<()>,
     pub on_toggle_pin: Callback<()>,
@@ -62,6 +54,12 @@ pub struct WorkspacePanelProps {
 
     /// Fired with a panel id to derive a `Table` from its `View`.
     pub on_derive_panel: Callback<String>,
+
+    /// Fired with a panel id to close that panel.
+    pub on_close_panel: Callback<String>,
+
+    /// Fired with a panel id to bring that panel forward and activate it.
+    pub on_activate_panel: Callback<String>,
 }
 
 impl PartialEq for WorkspacePanelProps {
@@ -70,6 +68,7 @@ impl PartialEq for WorkspacePanelProps {
             && self.selected_tab == rhs.selected_tab
             && self.is_pinned == rhs.is_pinned
             && self.panels == rhs.panels
+            && self.active_panel == rhs.active_panel
     }
 }
 
@@ -123,7 +122,10 @@ pub fn WorkspacePanel(props: &WorkspacePanelProps) -> Html {
                 host={props.host.clone()}
                 status={props.status.clone()}
                 panels={props.panels.clone()}
+                active_panel={props.active_panel.clone()}
                 on_derive_panel={props.on_derive_panel.clone()}
+                on_close_panel={props.on_close_panel.clone()}
+                on_activate_panel={props.on_activate_panel.clone()}
             />
         },
         WorkspaceTab::Json => html! {
@@ -131,9 +133,7 @@ pub fn WorkspacePanel(props: &WorkspacePanelProps) -> Html {
         },
         #[cfg(feature = "llm-agent")]
         WorkspaceTab::Chat => html! {
-            <crate::components::chat_panel::ChatPanel
-                agent={props.host.presentation.agent.clone()}
-            />
+            <self::chat_panel::ChatPanel agent={props.host.presentation.agent.clone()} />
         },
         #[cfg(not(feature = "llm-agent"))]
         WorkspaceTab::Chat => html! {},

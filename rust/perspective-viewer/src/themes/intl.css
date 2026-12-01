@@ -133,6 +133,7 @@ perspective-viewer {
     --psp-label--style-tab--content: "Style";
     --psp-label--attributes-tab--content: "Expression";
     --psp-label--window-tab--content: "Window";
+    --psp-label--info-tab--content: "Info";
     --psp-label--query-tab--content: "Query";
     --psp-label--plugin-tab--content: "Plugin";
     --psp-label--debug-tab--content: "JSON";

@@ -121,6 +121,19 @@
     flex: 1;
 }
 
+#info-tab {
+    display: flex;
+    flex-direction: column;
+    /* min-width: 200px; */
+
+    .column-description {
+        contain: inline-size;
+        overflow-wrap: anywhere;
+        user-select: text;
+        padding: 7px 0px 12px 8px;
+    }
+}
+
 #window-editor-container .window-editor-error {
     color: var(--error--color, #ff5942);
     font-size: 11px;

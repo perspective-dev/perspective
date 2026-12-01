@@ -18,6 +18,7 @@
         gap: 4px;
         padding: 8px 8px;
         max-height: 300px;
+        contain: inline-size;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         color: var(--psp--background-color);

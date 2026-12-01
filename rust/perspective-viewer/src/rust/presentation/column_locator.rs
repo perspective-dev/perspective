@@ -92,6 +92,7 @@ pub enum ColumnSettingsTab {
     Attributes,
     Window,
     Style,
+    Info,
 }
 
 impl Display for ColumnSettingsTab {

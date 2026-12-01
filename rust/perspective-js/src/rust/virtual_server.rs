@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use indexmap::IndexMap;
 use js_sys::{Array, Date, Object, Reflect, Uint8Array};
-use perspective_client::proto::{ColumnType, HostedTable};
+use perspective_client::proto::{ColumnType, HostedTable, TableMetadata};
 use perspective_client::virtual_server::{Features, ResultExt, VirtualServerHandler};
 use perspective_client::{DescribeError, DescribeVerdict, Description, virtual_server};
 use serde::Serialize;
@@ -119,6 +119,12 @@ export type TableDescription =
  * Optional methods fall back to defaults documented per-method.
  */
 export interface VirtualServerHandler {
+    /**
+     * The `name` and `metadata` of a `VirtualServer` over this handler, for
+     * each field its own options omit.
+     */
+    serverInitOptions?: ServerInitOptions;
+
     getHostedTables():
         | (string | VirtualHostedTable)[]
         | Promise<(string | VirtualHostedTable)[]>;
@@ -151,6 +157,14 @@ export interface VirtualServerHandler {
 
     /** Defaults to the length of `tableSchema(tableId)`. */
     tableColumnsSize?(tableId: string): number | Promise<number>;
+
+    /**
+     * The metadata of each of `names` which has any, by name; called only when
+     * a client asks for metadata. Defaults to no metadata.
+     */
+    tableMetadata?(
+        names: string[],
+    ): Record<string, TableMetadata> | Promise<Record<string, TableMetadata>>;
 
     /** Defaults to the length of `viewSchema(viewId, config)`. */
     viewColumnSize?(
@@ -328,6 +342,7 @@ impl VirtualServerHandler for JsServerHandler {
                         entity_id: s,
                         index: Vec::new(),
                         limit: None,
+                        metadata: None,
                     });
                 } else if item.is_object() {
                     let name = Reflect::get(&item, &JsValue::from_str("name"))?
@@ -355,6 +370,7 @@ impl VirtualServerHandler for JsServerHandler {
                         entity_id: name,
                         index,
                         limit,
+                        metadata: None,
                     });
                 }
             }
@@ -387,6 +403,33 @@ impl VirtualServerHandler for JsServerHandler {
                 schema.insert(key, ColumnType::from_str(&value).unwrap());
             }
             Ok(schema)
+        })
+    }
+
+    fn table_metadata(
+        &self,
+        names: &[String],
+    ) -> HandlerFuture<Result<IndexMap<String, TableMetadata>, Self::Error>> {
+        let has_method = Reflect::get(&self.0, &JsValue::from_str("tableMetadata"))
+            .map(|val| !val.is_undefined())
+            .unwrap_or(false);
+
+        if !has_method {
+            return Box::pin(async { Ok(IndexMap::default()) });
+        }
+
+        let handler = self.0.clone();
+        let names = names
+            .iter()
+            .map(|x| JsValue::from_str(x))
+            .collect::<Array>();
+
+        Box::pin(async move {
+            let this = JsServerHandler(handler);
+            let args = Array::new();
+            args.push(&names);
+            let result = this.call_method_js_async("tableMetadata", &args).await?;
+            Ok(serde_wasm_bindgen::from_value(result)?)
         })
     }
 
@@ -1091,9 +1134,26 @@ pub struct VirtualServer(Rc<UnsafeCell<virtual_server::VirtualServer<JsServerHan
 #[wasm_bindgen]
 impl VirtualServer {
     #[wasm_bindgen(constructor)]
-    pub fn new(handler: JsVirtualServerHandler) -> Result<VirtualServer, JsValue> {
+    pub fn new(
+        handler: JsVirtualServerHandler,
+        options: Option<JsValue>,
+    ) -> Result<VirtualServer, JsValue> {
+        let parse = |x: Option<JsValue>| {
+            x.filter(|x| !x.is_undefined() && !x.is_null())
+                .map(|x| x.into_serde_ext::<perspective_client::ServerInitOptions>())
+                .transpose()
+                .map(Option::unwrap_or_default)
+        };
+
+        let defaults = parse(Reflect::get(&handler, &JsValue::from_str("serverInitOptions")).ok())?;
+        let options = parse(options)?;
+        let options = perspective_client::ServerInitOptions {
+            name: options.name.or(defaults.name),
+            metadata: options.metadata.or(defaults.metadata),
+        };
+
         Ok(VirtualServer(Rc::new(UnsafeCell::new(
-            virtual_server::VirtualServer::new(JsServerHandler(handler.unchecked_into())),
+            virtual_server::VirtualServer::new(JsServerHandler(handler.unchecked_into()), options),
         ))))
     }
 

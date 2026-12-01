@@ -61,6 +61,17 @@ advertised name is emitted into the `OVER` clause verbatim.
 | Ranking | `row_number` `rank` `dense_rank` `percent_rank` `cume_dist` `ntile` |
 | Perspective's own | `diff` `rate` |
 
+## Comments
+
+DuckDB table, view and column comments are the
+[metadata](../../../explanation/table/metadata.md) of the hosted `Table`s, which
+`<perspective-viewer>` shows as Markdown:
+
+```python
+conn.execute("COMMENT ON TABLE my_table IS 'Trades, one row per fill'")
+conn.execute("COMMENT ON COLUMN my_table.price IS 'Last trade, in **USD**'")
+```
+
 ## Examples
 
 - [Python DuckDB example](https://github.com/perspective-dev/perspective/tree/master/examples/python-duckdb-virtual)

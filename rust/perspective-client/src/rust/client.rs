@@ -23,14 +23,17 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::config::GroupRollupMode;
+use crate::handshake::{Begin, ClientInitOptions, ClientMetadata, Handshake, PendingHandshake};
 use crate::proto::request::ClientReq;
 use crate::proto::response::ClientResp;
 use crate::proto::{
     ColumnType, GetFeaturesReq, GetFeaturesResp, GetHostedTablesReq, GetHostedTablesResp,
     HostedTable, JoinType, MakeJoinTableReq, MakeTableReq, RemoveHostedTablesUpdateReq, Request,
-    Response, ServerError, ServerSystemInfoReq,
+    Response, ServerError, ServerMetadata, ServerSystemInfoReq, StatusCode, TableMetadata,
 };
-use crate::table::{JoinOptions, Table, TableIndex, TableInitOptions, TableOptions, ViewBinding};
+use crate::table::{
+    JoinOptions, Table, TableIndex, TableInitOptions, TableOptions, ViewBinding, normalize_metadata,
+};
 use crate::table_data::{TableData, UpdateData};
 use crate::table_ref::TableRef;
 use crate::utils::*;
@@ -189,6 +192,7 @@ pub trait ClientHandler: Clone + Send + Sync + 'static {
 
 mod name_registry {
     use std::collections::HashSet;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, LazyLock, Mutex};
 
     use crate::ClientError;
@@ -197,23 +201,68 @@ mod name_registry {
     static CLIENT_ID_GEN: LazyLock<Arc<Mutex<u32>>> = LazyLock::new(Arc::default);
     static REGISTERED_CLIENTS: LazyLock<Arc<Mutex<HashSet<String>>>> = LazyLock::new(Arc::default);
 
-    pub(crate) fn generate_name(name: Option<&str>) -> ClientResult<String> {
-        if let Some(name) = name {
-            if let Some(name) = REGISTERED_CLIENTS
-                .lock()
-                .map_err(ClientError::from)?
-                .get(name)
-            {
-                Err(ClientError::DuplicateNameError(name.to_owned()))
-            } else {
-                Ok(name.to_owned())
+    /// A `Client` name held in the registry until released or dropped.
+    pub(crate) struct NameGuard {
+        name: String,
+        released: AtomicBool,
+    }
+
+    impl NameGuard {
+        pub(crate) fn name(&self) -> &str {
+            self.name.as_str()
+        }
+
+        /// Return the name to the registry, once.
+        pub(crate) fn release(&self) {
+            if !self.released.swap(true, Ordering::SeqCst) {
+                REGISTERED_CLIENTS
+                    .lock()
+                    .unwrap_or_else(|x| x.into_inner())
+                    .remove(&self.name);
             }
-        } else {
-            let mut guard = CLIENT_ID_GEN.lock()?;
-            *guard += 1;
-            Ok(format!("client-{guard}"))
         }
     }
+
+    impl Drop for NameGuard {
+        fn drop(&mut self) {
+            self.release();
+        }
+    }
+
+    /// Register `name`, or a generated name which is free, rejecting a name
+    /// already registered.
+    pub(crate) fn register_name(name: Option<&str>) -> ClientResult<NameGuard> {
+        let mut registered = REGISTERED_CLIENTS.lock().map_err(ClientError::from)?;
+        let name = match name {
+            Some(name) if registered.contains(name) => {
+                return Err(ClientError::DuplicateNameError(name.to_owned()));
+            },
+            Some(name) => name.to_owned(),
+            None => {
+                let mut id = CLIENT_ID_GEN.lock()?;
+                loop {
+                    *id += 1;
+                    let name = format!("client-{id}");
+                    if !registered.contains(&name) {
+                        break name;
+                    }
+                }
+            },
+        };
+
+        registered.insert(name.clone());
+        Ok(NameGuard {
+            name,
+            released: AtomicBool::new(false),
+        })
+    }
+}
+
+/// The header of a [`Response`], decodable when the rest of it is not.
+#[derive(Clone, PartialEq, prost::Message)]
+struct ResponseEnvelope {
+    #[prost(uint32, tag = "1")]
+    msg_id: u32,
 }
 
 /// The type of the `reconnect` parameter passed to [`Client::handle_error`},
@@ -261,13 +310,56 @@ impl Connection {
     }
 }
 
+/// Options for [`Client::on_hosted_tables_update`].
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub struct HostedTablesUpdateOptions {
+    /// Whether each notification carries the hosted [`Table`]s with their
+    /// [`TableMetadata`], which keeps this [`Client`]'s cache of it current.
+    #[serde(default)]
+    pub metadata: bool,
+}
+
+/// The hosted [`Table`]s of a [`Client`]'s last metadata-carrying listing,
+/// replaced whole, and the lock that serializes refreshing it.
+#[derive(Clone, Default)]
+struct HostedSnapshot {
+    tables: Arc<std::sync::Mutex<Option<Arc<Vec<HostedTable>>>>>,
+    refresh: Arc<Mutex<()>>,
+}
+
+impl HostedSnapshot {
+    fn get(&self) -> Option<Arc<Vec<HostedTable>>> {
+        self.tables
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .clone()
+    }
+
+    fn set(&self, tables: Option<Arc<Vec<HostedTable>>>) {
+        *self.tables.lock().unwrap_or_else(|x| x.into_inner()) = tables;
+    }
+}
+
+fn same_names(left: &[HostedTable], right: &[HostedTable]) -> bool {
+    let names = |x: &[HostedTable]| {
+        x.iter()
+            .map(|x| x.entity_id.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+
+    left.len() == right.len() && names(left) == names(right)
+}
+
 /// An instance of a [`Client`] is a connection to a single
 /// `perspective_server::Server`, whether locally in-memory or remote over some
 /// transport like a WebSocket.
 #[derive(Clone)]
 pub struct Client {
-    name: Arc<String>,
-    features: Arc<Mutex<Option<Features>>>,
+    name: Arc<name_registry::NameGuard>,
+    metadata: Arc<ClientMetadata>,
+    handshake: Handshake,
+    hosted: HostedSnapshot,
+    untitled: Arc<std::sync::atomic::AtomicUsize>,
     connection: Arc<std::sync::RwLock<Connection>>,
     send: SendCallback,
     id_gen: IDGen,
@@ -278,7 +370,7 @@ pub struct Client {
 
 impl PartialEq for Client {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name
+        self.name.name() == other.name.name()
     }
 }
 
@@ -291,12 +383,16 @@ impl std::fmt::Debug for Client {
 impl Client {
     /// Create a new client instance with a closure that handles message
     /// dispatch. See [`Client::new`] for details.
-    pub fn new_with_callback<T, U>(name: Option<&str>, send_request: T) -> ClientResult<Self>
+    pub fn new_with_callback<T, U>(
+        options: ClientInitOptions,
+        send_request: T,
+    ) -> ClientResult<Self>
     where
         T: Fn(Vec<u8>) -> U + 'static + Sync + Send,
         U: Future<Output = Result<(), Box<dyn Error + Send + Sync>>> + Send + 'static,
     {
-        let name = name_registry::generate_name(name)?;
+        let name = name_registry::register_name(options.name.as_deref())?;
+        let metadata = options.metadata.unwrap_or_default().normalize();
         let send_request = Arc::new(send_request);
         let send: SendCallback = Arc::new(move |req| {
             let mut bytes: Vec<u8> = Vec::new();
@@ -307,7 +403,10 @@ impl Client {
 
         Ok(Client {
             name: Arc::new(name),
-            features: Arc::default(),
+            metadata: Arc::new(metadata),
+            handshake: Handshake::default(),
+            hosted: HostedSnapshot::default(),
+            untitled: Arc::new(std::sync::atomic::AtomicUsize::new(1)),
             connection: Arc::new(std::sync::RwLock::new(Connection::Open)),
             id_gen: IDGen::default(),
             send,
@@ -318,12 +417,12 @@ impl Client {
     }
 
     /// Create a new [`Client`] instance with [`ClientHandler`].
-    pub fn new<T>(name: Option<&str>, client_handler: T) -> ClientResult<Self>
+    pub fn new<T>(options: ClientInitOptions, client_handler: T) -> ClientResult<Self>
     where
         T: ClientHandler + 'static + Sync + Send,
     {
         Self::new_with_callback(
-            name,
+            options,
             asyncfn!(client_handler, async move |req| {
                 client_handler.send_request(req).await
             }),
@@ -331,7 +430,138 @@ impl Client {
     }
 
     pub fn get_name(&self) -> &'_ str {
-        self.name.as_str()
+        self.name.name()
+    }
+
+    /// The [`ClientMetadata`] this [`Client`] was created with.
+    pub fn get_metadata(&self) -> &ClientMetadata {
+        &self.metadata
+    }
+
+    /// Return this [`Client`]'s name to the registry, so a new [`Client`] may
+    /// take it, as when this one is terminated.
+    #[doc(hidden)]
+    pub fn release_name(&self) {
+        self.name.release();
+    }
+
+    /// The display name of the server this [`Client`] is connected to, from
+    /// its handshake.
+    pub async fn get_server_name(&self) -> ClientResult<Option<String>> {
+        Ok(self.get_features().await?.server_name.clone())
+    }
+
+    /// The [`ServerMetadata`] of the server this [`Client`] is connected to,
+    /// from its handshake.
+    pub async fn get_server_metadata(&self) -> ClientResult<ServerMetadata> {
+        Ok(self
+            .get_features()
+            .await?
+            .server_metadata
+            .clone()
+            .unwrap_or_default())
+    }
+
+    /// `error`, wrapped in [`ClientError::VersionMismatch`] when this
+    /// connection's handshake showed a server of another `major.minor`.
+    pub(crate) fn blame(&self, error: impl Into<ClientError>) -> ClientError {
+        let error = error.into();
+        match self.handshake.mismatch() {
+            Some(server) if !matches!(error, ClientError::VersionMismatch { .. }) => {
+                ClientError::VersionMismatch {
+                    client: crate::handshake::VERSION.to_owned(),
+                    server,
+                    error: Box::new(error),
+                }
+            },
+            _ => error,
+        }
+    }
+
+    /// Register this connection's handshake if it has not been, returning the
+    /// `GetFeaturesReq` its caller must send.
+    async fn begin_handshake(
+        &self,
+    ) -> ClientResult<(
+        Option<Request>,
+        Result<ClientResult<Features>, PendingHandshake>,
+    )> {
+        let (sender, pending) = match self.handshake.begin() {
+            Begin::Done(result) => return Ok((None, Ok(result))),
+            Begin::Started(pending) => return Ok((None, Err(pending))),
+            Begin::Send(sender, pending) => (sender, pending),
+        };
+
+        if let Err(error) = self.check_open() {
+            self.handshake.reset();
+            return Err(error);
+        }
+
+        let msg = Request {
+            msg_id: self.gen_id(),
+            entity_id: "".to_owned(),
+            client_req: Some(ClientReq::GetFeaturesReq(GetFeaturesReq {})),
+        };
+
+        let handshake = self.handshake.clone();
+        let on_response: OnceCallback = Box::new(move |resp: Response| {
+            let result = match resp.client_resp {
+                Some(ClientResp::GetFeaturesResp(features)) => Ok(Features(Arc::new(features))),
+                Some(resp) => Err(resp.into()),
+                None => Err(ClientError::ResponseAborted),
+            };
+
+            handshake.finish(result, sender);
+            Ok(())
+        });
+
+        self.subscriptions_once
+            .write()
+            .await
+            .insert(msg.msg_id, on_response);
+
+        Ok((Some(msg), Err(pending)))
+    }
+
+    /// Forget the handshake `req` whose send failed, so the next request
+    /// sends it again.
+    async fn abandon_handshake(&self, req: &Request) {
+        self.subscriptions_once.write().await.remove(&req.msg_id);
+        self.handshake.reset();
+    }
+
+    /// The handshake to send ahead of `msg` when `msg` is this connection's
+    /// first request.
+    async fn precede_with_handshake(&self, msg: &Request) -> ClientResult<Option<Request>> {
+        if matches!(msg.client_req, Some(ClientReq::GetFeaturesReq(_))) {
+            return Ok(None);
+        }
+
+        Ok(self.begin_handshake().await?.0)
+    }
+
+    /// Send `msg` after `handshake`, polling both sends together so that no
+    /// other request is sent between them.
+    async fn send_after_handshake(
+        &self,
+        handshake: Option<Request>,
+        msg: &Request,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        let Some(handshake) = handshake else {
+            tracing::debug!("SEND {}", msg);
+            return (self.send)(msg).await;
+        };
+
+        tracing::debug!("SEND {}", handshake);
+        tracing::debug!("SEND {}", msg);
+        let (handshake_result, result) =
+            futures::future::join((self.send)(&handshake), (self.send)(msg)).await;
+
+        if handshake_result.is_err() {
+            self.abandon_handshake(&handshake).await;
+        }
+
+        result
     }
 
     /// Whether this [`Client`] can currently reach its `Server`, and the error
@@ -363,7 +593,28 @@ impl Client {
     /// doesn't generally need to be called directly by "users" of a
     /// [`Client`] once connected.
     pub async fn handle_response<'a>(&'a self, msg: &'a [u8]) -> ClientResult<bool> {
-        let msg = Response::decode(msg)?;
+        let msg = match Response::decode(msg) {
+            Ok(msg) => msg,
+            Err(error) => {
+                let error = self.blame(error);
+                if let Ok(ResponseEnvelope { msg_id }) = ResponseEnvelope::decode(msg) {
+                    let handler = self.subscriptions_once.write().await.remove(&msg_id);
+                    if let Some(handler) = handler {
+                        handler(Response {
+                            msg_id,
+                            entity_id: String::new(),
+                            client_resp: Some(ClientResp::ServerError(ServerError {
+                                message: error.to_string(),
+                                status_code: StatusCode::ServerError as i32,
+                            })),
+                        })?;
+                    }
+                }
+
+                return Err(error);
+            },
+        };
+
         tracing::debug!("RECV {}", msg);
         let mut wr = self.subscriptions_once.write().await;
         if let Some(handler) = (*wr).remove(&msg.msg_id) {
@@ -405,11 +656,15 @@ impl Client {
     {
         let reconnect = reconnect.map(|f| {
             let connection = Arc::downgrade(&self.connection);
+            let hosted = self.hosted.clone();
+            let handshake = self.handshake.clone();
             ReconnectCallback(Arc::new(move || {
-                clone!(f, connection);
+                clone!(f, connection, hosted, handshake);
                 Box::pin(async move {
                     f().await?;
                     if let Some(connection) = connection.upgrade() {
+                        hosted.set(None);
+                        handshake.reset();
                         *connection.write().unwrap_or_else(|x| x.into_inner()) = Connection::Open;
                     }
 
@@ -505,13 +760,13 @@ impl Client {
         on_update: Box<dyn FnOnce(Response) -> ClientResult<()> + Send + Sync + 'static>,
     ) -> ClientResult<()> {
         self.check_open()?;
+        let handshake = self.precede_with_handshake(msg).await?;
         self.subscriptions_once
             .write()
             .await
             .insert(msg.msg_id, on_update);
 
-        tracing::debug!("SEND {}", msg);
-        if let Err(e) = (self.send)(msg).await {
+        if let Err(e) = self.send_after_handshake(handshake, msg).await {
             self.subscriptions_once.write().await.remove(&msg.msg_id);
             Err(ClientError::Unknown(e.to_string()))
         } else {
@@ -525,13 +780,13 @@ impl Client {
         U: Future<Output = Result<(), ClientError>> + Send + 'static,
     {
         self.check_open()?;
+        let handshake = self.precede_with_handshake(msg).await?;
         self.subscriptions
             .write()
             .await
             .insert(msg.msg_id, Arc::new(move |x| Box::pin(on_update(x))));
 
-        tracing::debug!("SEND {}", msg);
-        if let Err(e) = (self.send)(msg).await {
+        if let Err(e) = self.send_after_handshake(handshake, msg).await {
             self.subscriptions.write().await.remove(&msg.msg_id);
             Err(ClientError::Unknown(e.to_string()))
         } else {
@@ -554,26 +809,19 @@ impl Client {
     }
 
     pub(crate) async fn get_features(&self) -> ClientResult<Features> {
-        let mut guard = self.features.lock().await;
-        let features = if let Some(features) = &*guard {
-            features.clone()
-        } else {
-            let msg = Request {
-                msg_id: self.gen_id(),
-                entity_id: "".to_owned(),
-                client_req: Some(ClientReq::GetFeaturesReq(GetFeaturesReq {})),
-            };
+        let (handshake, state) = self.begin_handshake().await?;
+        if let Some(req) = handshake {
+            tracing::debug!("SEND {}", req);
+            if let Err(e) = (self.send)(&req).await {
+                self.abandon_handshake(&req).await;
+                return Err(ClientError::Unknown(e.to_string()));
+            }
+        }
 
-            let features = Features(Arc::new(match self.oneshot(&msg).await? {
-                ClientResp::GetFeaturesResp(features) => Ok(features),
-                resp => Err(resp),
-            }?));
-
-            *guard = Some(features.clone());
-            features
-        };
-
-        Ok(features)
+        match state {
+            Ok(result) => result,
+            Err(pending) => pending.await.unwrap_or(Err(ClientError::ResponseAborted)),
+        }
     }
 
     /// Creates a new [`Table`] from either a _schema_ or _data_.
@@ -644,11 +892,12 @@ impl Client {
             options.index = Some(index.normalize()?);
         }
 
-        let entity_id = match options.name.clone() {
-            Some(x) => x.to_owned(),
-            None => randid(),
-        };
+        options.metadata = options.metadata.take().and_then(normalize_metadata);
+        if options.metadata.is_some() && !self.get_features().await?.metadata {
+            return Err(ClientError::MetadataNotSupported);
+        }
 
+        let name = options.name.clone();
         if let TableData::View(view) = &input {
             let request_options: TableOptions = options.clone().into();
             let mut options = options;
@@ -677,8 +926,7 @@ impl Client {
 
             if view.client() == self {
                 let data = TableData::View(view.clone());
-                self.crate_table_inner(data, request_options, entity_id.clone())
-                    .await?;
+                let table = self.crate_table_inner(data, request_options, name).await?;
 
                 let has_keys = options
                     .schema
@@ -690,7 +938,11 @@ impl Client {
                     options.limit = None;
                 }
 
-                return Ok(Table::new(entity_id, self.clone(), options.into()));
+                return Ok(Table::new(
+                    table.get_name().to_owned(),
+                    self.clone(),
+                    options.into(),
+                ));
             }
 
             if options.schema.is_some() {
@@ -705,7 +957,7 @@ impl Client {
             let window = ViewWindow::default();
             let arrow = view.to_arrow(window).await?;
             let mut table = self
-                .crate_table_inner(UpdateData::Arrow(arrow).into(), options.into(), entity_id)
+                .crate_table_inner(UpdateData::Arrow(arrow).into(), options.into(), name)
                 .await?;
 
             let table_ = table.clone();
@@ -750,8 +1002,7 @@ impl Client {
 
             Ok(table)
         } else {
-            self.crate_table_inner(input, options.into(), entity_id)
-                .await
+            self.crate_table_inner(input, options.into(), name).await
         }
     }
 
@@ -759,21 +1010,71 @@ impl Client {
         &self,
         input: TableData,
         options: TableOptions,
-        entity_id: String,
+        name: Option<String>,
     ) -> ClientResult<Table> {
-        let msg = Request {
-            msg_id: self.gen_id(),
-            entity_id: entity_id.clone(),
-            client_req: Some(ClientReq::MakeTableReq(MakeTableReq {
-                data: Some(input.into()),
-                options: Some(options.clone().try_into()?),
-            })),
-        };
+        let client_req = ClientReq::MakeTableReq(MakeTableReq {
+            data: Some(input.into()),
+            options: Some(options.clone().try_into()?),
+        });
 
         let client = self.clone();
-        match self.oneshot(&msg).await? {
-            ClientResp::MakeTableResp(_) => Ok(Table::new(entity_id, client, options)),
-            resp => Err(resp.into()),
+        match self.create_hosted(client_req, name).await? {
+            (entity_id, ClientResp::MakeTableResp(_)) => Ok(Table::new(entity_id, client, options)),
+            (_, resp) => Err(self.blame(resp)),
+        }
+    }
+
+    /// The first `untitled-{n}` name this [`Client`] has not yet issued which
+    /// the server does not host.
+    async fn untitled_name(&self) -> ClientResult<String> {
+        let taken = self.request_hosted_tables(false).await?;
+        loop {
+            let n = self
+                .untitled
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+            let name = format!("untitled-{n}");
+            if !taken.iter().any(|x| x.entity_id == name) {
+                return Ok(name);
+            }
+        }
+    }
+
+    /// Send `client_req`, which creates a hosted [`Table`] named `name` (or
+    /// an `untitled-{n}` name), renaming and resending a generated name which
+    /// another [`Client`] took first.
+    async fn create_hosted(
+        &self,
+        client_req: ClientReq,
+        name: Option<String>,
+    ) -> ClientResult<(String, ClientResp)> {
+        const MAX_RENAMES: usize = 8;
+        let generated = name.is_none();
+        let mut msg = Request {
+            msg_id: self.gen_id(),
+            entity_id: match name {
+                Some(name) => name,
+                None => self.untitled_name().await?,
+            },
+            client_req: Some(client_req),
+        };
+
+        let mut renames = 0;
+        loop {
+            let resp = self.oneshot_changing_hosted(&msg).await?;
+            let failed = matches!(resp, ClientResp::ServerError(_));
+            if !generated || !failed || renames == MAX_RENAMES {
+                return Ok((msg.entity_id, resp));
+            }
+
+            let taken = self.request_hosted_tables(false).await?;
+            if !taken.iter().any(|x| x.entity_id == msg.entity_id) {
+                return Ok((msg.entity_id, resp));
+            }
+
+            msg.entity_id = self.untitled_name().await?;
+            msg.msg_id = self.gen_id();
+            renames += 1;
         }
     }
 
@@ -795,49 +1096,88 @@ impl Client {
         on: &str,
         options: JoinOptions,
     ) -> ClientResult<Table> {
-        let entity_id = options.name.unwrap_or_else(randid);
         let join_type: JoinType = options.join_type.unwrap_or_default();
         let right_on_column = options.right_on.unwrap_or_default();
-        let msg = Request {
-            msg_id: self.gen_id(),
-            entity_id: entity_id.clone(),
-            client_req: Some(ClientReq::MakeJoinTableReq(MakeJoinTableReq {
-                left_table_id: left.table_name().to_owned(),
-                right_table_id: right.table_name().to_owned(),
-                on_column: on.to_owned(),
-                join_type: join_type.into(),
-                right_on_column,
-            })),
-        };
+        let client_req = ClientReq::MakeJoinTableReq(MakeJoinTableReq {
+            left_table_id: left.table_name().to_owned(),
+            right_table_id: right.table_name().to_owned(),
+            on_column: on.to_owned(),
+            join_type: join_type.into(),
+            right_on_column,
+        });
 
         let client = self.clone();
-        match self.oneshot(&msg).await? {
-            ClientResp::MakeJoinTableResp(_) => Ok(Table::new(entity_id, client, TableOptions {
-                index: Some(TableIndex::Column(on.to_owned())),
-                limit: None,
-                page_to_disk: None,
-                list_flatten: None,
-                struct_flatten: None,
-                map_flatten: None,
-                schema: None,
-            })),
-            resp => Err(resp.into()),
+        match self.create_hosted(client_req, options.name).await? {
+            (entity_id, ClientResp::MakeJoinTableResp(_)) => {
+                Ok(Table::new(entity_id, client, TableOptions {
+                    index: Some(TableIndex::Column(on.to_owned())),
+                    limit: None,
+                    page_to_disk: None,
+                    list_flatten: None,
+                    struct_flatten: None,
+                    map_flatten: None,
+                    schema: None,
+                    metadata: None,
+                }))
+            },
+            (_, resp) => Err(self.blame(resp)),
         }
     }
 
-    async fn get_table_infos(&self) -> ClientResult<Vec<HostedTable>> {
+    /// Send `msg`, which creates or deletes a hosted [`Table`], discarding
+    /// the hosted-table snapshot before it is sent and after it is answered.
+    pub(crate) async fn oneshot_changing_hosted(&self, msg: &Request) -> ClientResult<ClientResp> {
+        self.hosted.set(None);
+        let resp = self.oneshot(msg).await;
+        self.hosted.set(None);
+        resp
+    }
+
+    async fn request_hosted_tables(&self, metadata: bool) -> ClientResult<Vec<HostedTable>> {
         let msg = Request {
             msg_id: self.gen_id(),
             entity_id: "".to_owned(),
             client_req: Some(ClientReq::GetHostedTablesReq(GetHostedTablesReq {
                 subscribe: false,
+                metadata,
             })),
         };
 
         match self.oneshot(&msg).await? {
             ClientResp::GetHostedTablesResp(GetHostedTablesResp { table_infos }) => Ok(table_infos),
-            resp => Err(resp.into()),
+            resp => Err(self.blame(resp)),
         }
+    }
+
+    /// List the hosted [`Table`]s, requesting their metadata only when there
+    /// is no snapshot or the listed names differ from the snapshot's.
+    async fn listing(&self) -> ClientResult<Arc<Vec<HostedTable>>> {
+        let _refresh = self.hosted.refresh.lock().await;
+        if let Some(snapshot) = self.hosted.get() {
+            let tables = self.request_hosted_tables(false).await?;
+            if same_names(&tables, &snapshot) {
+                return Ok(snapshot);
+            }
+        }
+
+        let snapshot = Arc::new(self.request_hosted_tables(true).await?);
+        self.hosted.set(Some(snapshot.clone()));
+        Ok(snapshot)
+    }
+
+    /// The [`HostedTable`] named `name`, from the snapshot when it lists
+    /// `name`.
+    pub(crate) async fn hosted_table(&self, name: &str) -> ClientResult<HostedTable> {
+        let snapshot = match self.hosted.get() {
+            Some(snapshot) if snapshot.iter().any(|x| x.entity_id == name) => snapshot,
+            _ => self.listing().await?,
+        };
+
+        snapshot
+            .iter()
+            .find(|x| x.entity_id == name)
+            .cloned()
+            .ok_or_else(|| ClientError::Unknown(format!("Unknown table \"{}\"", name)))
     }
 
     /// Opens a [`Table`] that is hosted on the `perspective_server::Server`
@@ -857,18 +1197,19 @@ impl Client {
     /// # Ok(()) }
     /// ```
     pub async fn open_table(&self, entity_id: String) -> ClientResult<Table> {
-        let infos = self.get_table_infos().await?;
+        let infos = self.listing().await?;
 
         // TODO fix this - name is repeated 2x
-        if let Some(info) = infos.into_iter().find(|i| i.entity_id == entity_id) {
+        if let Some(info) = infos.iter().find(|i| i.entity_id == entity_id) {
             let options = TableOptions {
-                index: TableIndex::from_columns(info.index),
+                index: TableIndex::from_columns(info.index.clone()),
                 limit: info.limit,
                 page_to_disk: None,
                 list_flatten: None,
                 struct_flatten: None,
                 map_flatten: None,
                 schema: None,
+                metadata: None,
             };
 
             let client = self.clone();
@@ -898,34 +1239,71 @@ impl Client {
     /// # Ok(()) }
     /// ```
     pub async fn get_hosted_table_names(&self) -> ClientResult<Vec<String>> {
-        let msg = Request {
-            msg_id: self.gen_id(),
-            entity_id: "".to_owned(),
-            client_req: Some(ClientReq::GetHostedTablesReq(GetHostedTablesReq {
-                subscribe: false,
-            })),
+        Ok(self
+            .listing()
+            .await?
+            .iter()
+            .map(|i| i.entity_id.clone())
+            .collect())
+    }
+
+    /// Retrieves the [`TableMetadata`] of each hosted [`Table`] which has any,
+    /// by name.
+    ///
+    /// This is answered from this [`Client`]'s cache of the last listing when
+    /// there is one (see [`Table::metadata`]), so it may omit a [`Table`]
+    /// created since that listing.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use perspective_client::Client;
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let client: Client = todo!();
+    /// let metadata = client.get_hosted_table_metadata().await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn get_hosted_table_metadata(&self) -> ClientResult<HashMap<String, TableMetadata>> {
+        let snapshot = match self.hosted.get() {
+            Some(snapshot) => snapshot,
+            None => self.listing().await?,
         };
 
-        match self.oneshot(&msg).await? {
-            ClientResp::GetHostedTablesResp(GetHostedTablesResp { table_infos }) => {
-                Ok(table_infos.into_iter().map(|i| i.entity_id).collect())
-            },
-            resp => Err(resp.into()),
-        }
+        Ok(snapshot
+            .iter()
+            .filter_map(|x| Some((x.entity_id.clone(), x.metadata.clone()?)))
+            .collect())
     }
 
     /// Register a callback which is invoked whenever [`Client::table`] (on this
     /// [`Client`]) or [`Table::delete`] (on a [`Table`] belinging to this
     /// [`Client`]) are called.
-    pub async fn on_hosted_tables_update<T, U>(&self, on_update: T) -> ClientResult<u32>
+    ///
+    /// With `options.metadata`, each notification also refreshes this
+    /// [`Client`]'s cache of hosted [`Table`] metadata, before `on_update` is
+    /// called.
+    pub async fn on_hosted_tables_update<T, U>(
+        &self,
+        on_update: T,
+        options: HostedTablesUpdateOptions,
+    ) -> ClientResult<u32>
     where
         T: Fn() -> U + Send + Sync + 'static,
         U: Future<Output = ()> + Send + 'static,
     {
         let on_update = Arc::new(on_update);
-        let callback = asyncfn!(on_update, async move |resp: Response| {
+        let hosted = self.hosted.clone();
+        let callback = asyncfn!(on_update, hosted, async move |resp: Response| {
             match resp.client_resp {
-                Some(ClientResp::GetHostedTablesResp(_)) | None => {
+                Some(ClientResp::GetHostedTablesResp(GetHostedTablesResp { table_infos })) => {
+                    if options.metadata {
+                        hosted.set(Some(Arc::new(table_infos)));
+                    }
+
+                    on_update().await;
+                    Ok(())
+                },
+                None => {
                     on_update().await;
                     Ok(())
                 },
@@ -938,6 +1316,7 @@ impl Client {
             entity_id: "".to_owned(),
             client_req: Some(ClientReq::GetHostedTablesReq(GetHostedTablesReq {
                 subscribe: true,
+                metadata: options.metadata,
             })),
         };
 
@@ -959,7 +1338,7 @@ impl Client {
         self.unsubscribe(update_id).await?;
         match self.oneshot(&msg).await? {
             ClientResp::RemoveHostedTablesUpdateResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.blame(resp)),
         }
     }
 
@@ -997,7 +1376,7 @@ impl Client {
 
                 Ok(info)
             },
-            resp => Err(resp.into()),
+            resp => Err(self.blame(resp)),
         }
     }
 }
@@ -1012,7 +1391,7 @@ mod tests {
 
     fn counting_client() -> (Client, Arc<AtomicUsize>) {
         let sent = Arc::new(AtomicUsize::new(0));
-        let client = Client::new_with_callback(None, {
+        let client = Client::new_with_callback(ClientInitOptions::default(), {
             clone!(sent);
             move |_| {
                 sent.fetch_add(1, Ordering::SeqCst);

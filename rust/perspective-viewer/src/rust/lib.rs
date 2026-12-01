@@ -65,6 +65,7 @@ use crate::utils::define_web_component;
 #[wasm_bindgen(typescript_custom_section)]
 const TS_APPEND_CONTENT: &'static str = r#"
 import type {
+    ClientMetadata,
     ColumnType,
     ColumnWindow,
     DeleteOptions,
@@ -74,8 +75,11 @@ import type {
     OnUpdateData,
     OnUpdateOptions,
     Scalar,
+    ServerInitOptions,
+    ServerMetadata,
     SystemInfo,
     TableInitOptions,
+    TableMetadata,
     TypedArrayWindow,
     UpdateOptions,
     ViewConfig,

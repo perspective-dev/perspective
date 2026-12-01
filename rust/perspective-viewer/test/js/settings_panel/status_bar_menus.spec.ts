@@ -33,15 +33,15 @@ test.describe("Status bar export and copy menus", () => {
         await viewer.locator("#status_bar #export").click();
         const menu = page.locator("perspective-export-menu");
         await expect(menu).toBeVisible();
-        await expect(menu.locator("input")).toHaveValue("untitled");
+        await expect(menu.locator("input")).toHaveValue("untitled-1");
         const items = await menu.locator("code").allTextContents();
         expect(items).toEqual(
             expect.arrayContaining([
-                "untitled.arrow",
-                "untitled.lz4.arrow",
-                "untitled.zstd.arrow",
-                "untitled.all.lz4.arrow",
-                "untitled.all.zstd.arrow",
+                "untitled-1.arrow",
+                "untitled-1.lz4.arrow",
+                "untitled-1.zstd.arrow",
+                "untitled-1.all.lz4.arrow",
+                "untitled-1.all.zstd.arrow",
             ]),
         );
 

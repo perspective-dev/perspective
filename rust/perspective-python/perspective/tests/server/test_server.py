@@ -1013,4 +1013,4 @@ class TestServer(object):
         assert table.view().to_columns() == {"a": [1, 2, 3, 4, 5, 6]}
 
         table.update({"a": [7, 8, 9]})
-        assert s.get() == 7
+        assert s.get() == 8

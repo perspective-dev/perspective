@@ -26,7 +26,11 @@ pub struct CppResponseBatch {
 unsafe extern "C" {
     fn psp_alloc(size: usize) -> *mut u8;
     fn psp_free(ptr: *const u8);
-    fn psp_new_server(realtime_mode: bool) -> *const u8;
+    fn psp_new_server(
+        realtime_mode: bool,
+        identity_ptr: *const u8,
+        identity_len: usize,
+    ) -> *const u8;
     fn psp_new_session(server: *const u8) -> u32;
     fn psp_delete_server(server: *const u8);
     fn psp_handle_request(
@@ -128,8 +132,10 @@ impl Drop for Request {
 pub struct Server(*const u8);
 
 impl Server {
-    pub fn new(realtime_mode: bool) -> Self {
-        Server(unsafe { psp_new_server(realtime_mode) })
+    /// `identity` is a serialized `GetFeaturesResp` of this server's
+    /// handshake fields.
+    pub fn new(realtime_mode: bool, identity: &[u8]) -> Self {
+        Server(unsafe { psp_new_server(realtime_mode, identity.as_ptr(), identity.len()) })
     }
 
     pub fn new_session(&self) -> u32 {

@@ -90,6 +90,15 @@ async function loadUnderscoreData(db) {
             ('west_coast', 'bay_area', 3, 300.75),
             ('west_coast', 'la_metro', 4, 400.0);
     `);
+
+    await db.query(`
+        COMMENT ON COLUMN underscore_test.total_sales
+        IS 'Total **sales**, it''s in USD';
+    `);
+
+    await db.query(`
+        COMMENT ON TABLE underscore_test IS 'Sales by region';
+    `);
 }
 
 // Column names AND `split_by` values contain double quotes, which SQL

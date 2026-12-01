@@ -261,6 +261,19 @@ message GetFeaturesResp {
     // Whether `Table::update` is supported for `Table`s of this server.
     bool update = 14;
 
+    // Whether `Table`s of this server report `TableMetadata`, and accept it
+    // at construction where this server constructs `Table`s.
+    bool metadata = 15;
+
+    // The release of the server which encoded this response.
+    string version = 16;
+
+    // The server's display name, fixed at construction.
+    optional string server_name = 17;
+
+    // The server's metadata, fixed at construction.
+    optional ServerMetadata server_metadata = 18;
+
     message WindowAggregateOptions {
         repeated WindowAggregateArgs options = 1;
     }
@@ -290,6 +303,10 @@ message WindowAggregateArgs {
 // `Client::get_hosted_tables`
 message GetHostedTablesReq {
     bool subscribe = 1;
+
+    // Whether each `HostedTable` (and, for a subscription, each push) carries
+    // its `TableMetadata`.
+    bool metadata = 2;
 }
 
 message GetHostedTablesResp {
@@ -300,6 +317,23 @@ message HostedTable {
     string entity_id = 1;
     repeated string index = 2;
     optional uint32 limit = 3;
+    optional TableMetadata metadata = 4;
+}
+
+// The metadata of a `Server`, whose `description` is markdown.
+message ServerMetadata {
+    optional string description = 1;
+}
+
+// The metadata of one `Table` column, whose `description` is markdown.
+message ColumnMetadata {
+    optional string description = 1;
+}
+
+// The metadata of one `Table`, whose `description` is markdown.
+message TableMetadata {
+    optional string description = 1;
+    map<string, ColumnMetadata> columns = 2;
 }
 
 message RemoveHostedTablesUpdateReq {
@@ -413,6 +447,9 @@ message MakeTableReq {
         // The columns of a `Table` made from a `View`, in place of the ones
         // inferred from it. Only valid with `MakeTableData.from_view`.
         optional Schema view_schema = 5;
+
+        // This `Table`'s immutable metadata.
+        optional TableMetadata metadata = 9;
     }
 }
 

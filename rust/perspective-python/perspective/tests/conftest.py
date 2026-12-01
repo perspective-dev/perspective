@@ -33,7 +33,8 @@ import json
 
 
 os.environ["TZ"] = "UTC"
-time.tzset()
+if hasattr(time, "tzset"):
+    time.tzset()
 
 
 def new_encoder(self, obj):

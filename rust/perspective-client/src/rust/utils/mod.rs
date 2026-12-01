@@ -67,6 +67,19 @@ pub enum ClientError {
     #[error("Can't use both `limit` and `index` arguments")]
     BadTableOptions,
 
+    #[error("This server does not support `Table` `metadata`")]
+    MetadataNotSupported,
+
+    #[error(
+        "{error} (this client is {client} and the server is {server}; their major.minor releases \
+         differ)"
+    )]
+    VersionMismatch {
+        client: String,
+        server: String,
+        error: Box<ClientError>,
+    },
+
     #[error("External error: {0}")]
     ExternalError(Arc<Box<dyn std::error::Error + Send + Sync>>),
 

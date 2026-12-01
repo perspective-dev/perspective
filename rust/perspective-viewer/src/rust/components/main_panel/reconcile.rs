@@ -113,7 +113,10 @@ impl MainPanel {
 
             let plugin = panel.renderer.active_plugin()?;
             let frame = layout_el
-                .query_selector(&format!("regular-layout-frame[name=\"{name}\"]"))
+                .query_selector(&format!(
+                    "regular-layout-frame[name={}]",
+                    crate::utils::css_string(name)
+                ))
                 .ok()??;
 
             crate::tasks::plugin_chrome(&frame, plugin.unchecked_ref())

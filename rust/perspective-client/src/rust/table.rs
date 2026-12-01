@@ -197,6 +197,12 @@ pub struct TableInitOptions {
     #[serde(default)]
     #[ts(optional)]
     pub schema: Option<IndexMap<String, ColumnType>>,
+
+    /// Markdown descriptions of this [`Table`] and its columns, fixed for the
+    /// life of the [`Table`] (see [`Table::metadata`]).
+    #[serde(default)]
+    #[ts(optional)]
+    pub metadata: Option<TableMetadata>,
 }
 
 impl TableInitOptions {
@@ -229,6 +235,7 @@ impl TryFrom<TableOptions> for MakeTableOptions {
             struct_flatten,
             map_flatten,
             view_schema,
+            metadata: value.metadata.clone(),
             make_table_type: match value {
                 TableOptions {
                     index: Some(_),
@@ -263,6 +270,7 @@ pub(crate) struct TableOptions {
     pub struct_flatten: Option<crate::proto::StructFlatten>,
     pub map_flatten: Option<crate::proto::MapFlatten>,
     pub schema: Option<IndexMap<String, ColumnType>>,
+    pub metadata: Option<TableMetadata>,
 }
 
 /// The source [`View`] of a replica [`Table`] built by [`Client::table`],
@@ -284,8 +292,25 @@ impl From<TableInitOptions> for TableOptions {
             struct_flatten: value.struct_flatten,
             map_flatten: value.map_flatten,
             schema: value.schema,
+            metadata: value.metadata,
         }
     }
+}
+
+/// `metadata` without empty descriptions or undescribed columns, or [`None`]
+/// when nothing remains.
+pub(crate) fn normalize_metadata(metadata: TableMetadata) -> Option<TableMetadata> {
+    let description = metadata.description.filter(|x| !x.is_empty());
+    let columns = metadata
+        .columns
+        .into_iter()
+        .filter(|(_, column)| column.description.as_deref().is_some_and(|x| !x.is_empty()))
+        .collect::<HashMap<_, _>>();
+
+    (description.is_some() || !columns.is_empty()).then_some(TableMetadata {
+        description,
+        columns,
+    })
 }
 
 /// Options for [`Client::join`].
@@ -602,9 +627,9 @@ impl Table {
             is_immediate: !options.lazy,
         }));
 
-        match self.client.oneshot(&msg).await? {
+        match self.client.oneshot_changing_hosted(&msg).await? {
             ClientResp::TableDeleteResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -626,7 +651,7 @@ impl Table {
             ClientResp::TableSchemaResp(TableSchemaResp { schema }) => Ok(schema
                 .map(|x| x.schema.into_iter().map(|x| x.name.to_owned()).collect())
                 .unwrap()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -635,7 +660,7 @@ impl Table {
         let msg = self.client_message(ClientReq::TableSizeReq(TableSizeReq {}));
         match self.client.oneshot(&msg).await? {
             ClientResp::TableSizeResp(TableSizeResp { size }) => Ok(size as usize),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -668,8 +693,38 @@ impl Table {
                         .collect()
                 })
                 .unwrap()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
+    }
+
+    /// Returns the [`TableMetadata`] this [`Table`] was created with, empty
+    /// when it has none.
+    ///
+    /// Metadata is fixed when a [`Table`] is created, via
+    /// [`TableInitOptions::metadata`], and a [`Client`] caches it by [`Table`]
+    /// name: the metadata of a name is assumed fixed for the life of the
+    /// [`Client`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use perspective_client::Table;
+    /// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let table: Table = todo!();
+    /// let metadata = table.metadata().await?;
+    /// let sales = metadata
+    ///     .columns
+    ///     .get("Sales")
+    ///     .and_then(|x| x.description.as_deref());
+    /// # Ok(()) }
+    /// ```
+    pub async fn metadata(&self) -> ClientResult<TableMetadata> {
+        Ok(self
+            .client
+            .hosted_table(&self.name)
+            .await?
+            .metadata
+            .unwrap_or_default())
     }
 
     /// Create a unique channel ID on this [`Table`], which allows
@@ -714,7 +769,7 @@ impl Table {
 
         match self.client.oneshot(&msg).await? {
             ClientResp::TableRemoveDeleteResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -744,7 +799,7 @@ impl Table {
 
         match self.client.oneshot(&msg).await? {
             ClientResp::TableRemoveResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -776,7 +831,7 @@ impl Table {
 
         match self.client.oneshot(&msg).await? {
             ClientResp::TableReplaceResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -815,7 +870,7 @@ impl Table {
 
         match self.client.oneshot(&msg).await? {
             ClientResp::TableUpdateResp(_) => Ok(()),
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 
@@ -939,7 +994,7 @@ impl Table {
                     },
                 ))
             },
-            resp => Err(resp.into()),
+            resp => Err(self.client.blame(resp)),
         }
     }
 }

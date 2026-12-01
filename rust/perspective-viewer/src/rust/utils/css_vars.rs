@@ -15,6 +15,44 @@ use web_sys::{Element, HtmlElement};
 const PAGE_SCHEME_VAR: &str = "--psp-page-color-scheme";
 const UNSET_COLOR: &str = "rgba(0, 0, 0, 0)";
 
+/// Format `s` as a double-quoted CSS string literal.
+pub fn css_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            },
+            '\0' => out.push('\u{FFFD}'),
+            c if c.is_ascii_control() => out.push_str(&format!("\\{:x} ", c as u32)),
+            c => out.push(c),
+        }
+    }
+
+    out.push('"');
+    out
+}
+
+/// Escape `s` for use inside a CSS identifier, such as a custom property name.
+pub fn css_ident(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\0' => out.push('\u{FFFD}'),
+            c if c.is_ascii_control() => out.push_str(&format!("\\{:x} ", c as u32)),
+            c if c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii() => out.push(c),
+            c => {
+                out.push('\\');
+                out.push(c);
+            },
+        }
+    }
+
+    out
+}
+
 /// The computed value of custom property `name` on `elem`, trimmed, or
 /// `None` when undefined, empty, or the unset value of a registered color.
 pub fn read_custom_property(elem: &Element, name: &str) -> Option<String> {

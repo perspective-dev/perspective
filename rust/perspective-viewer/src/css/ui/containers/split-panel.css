@@ -24,9 +24,9 @@
 
     #workspace_drawer.split-panel
         > .split-panel-child:not(:last-child):not(.is-width-override) {
-        width: 300px;
-        min-width: 300px;
-        max-width: 300px;
+        width: 240px;
+        min-width: 240px;
+        max-width: 240px;
     }
 
     .split-panel {

@@ -73,6 +73,17 @@ await conn.query(`CREATE SECRET (TYPE s3, KEY_ID '...', SECRET '...', REGION 'us
 await conn.query(`CREATE TABLE trades AS SELECT * FROM read_parquet('s3://bucket/trades/*.parquet')`);
 ```
 
+## Comments
+
+DuckDB table, view and column comments are the
+[metadata](../../../explanation/table/metadata.md) of the hosted `Table`s, which
+`<perspective-viewer>` shows as Markdown:
+
+```javascript
+await conn.query(`COMMENT ON TABLE my_table IS 'Trades, one row per fill'`);
+await conn.query(`COMMENT ON COLUMN my_table.price IS 'Last trade, in **USD**'`);
+```
+
 ## Examples
 
 - [Browser DuckDB example](https://github.com/perspective-dev/perspective/tree/master/examples/esbuild-duckdb-virtual)

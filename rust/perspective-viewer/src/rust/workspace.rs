@@ -276,11 +276,28 @@ pub struct JoinTable {
     pub table: perspective_client::Table,
 }
 
+/// One successful listing of a [`Client`]'s hosted `Table`s.
+struct ListedTables {
+    tables: Vec<String>,
+    metadata: BTreeMap<String, perspective_client::TableMetadata>,
+    server_name: Option<String>,
+    server_description: Option<String>,
+}
+
 /// The last answer a [`Client`] gave for its hosted `Table` names.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClientListing {
     /// The names last listed, kept through a later failure.
     pub tables: Option<Vec<String>>,
+
+    /// The metadata of each listed `Table` which has any.
+    pub metadata: BTreeMap<String, perspective_client::TableMetadata>,
+
+    /// The server's display name, from the `Client`'s handshake.
+    pub server_name: Option<String>,
+
+    /// The server's description, from the `Client`'s handshake.
+    pub server_description: Option<String>,
 
     /// Why the latest listing failed.
     pub error: Option<String>,
@@ -373,9 +390,6 @@ struct WorkspaceData {
     /// The session-only join `Table`s this workspace created, by name.
     joins: BTreeMap<String, JoinTable>,
 
-    /// Monotonic counter backing [`Workspace::generate_id`].
-    next_id: usize,
-
     /// The `load()` reservation slot (see [`Reservation`]).
     reservation: Reservation,
 
@@ -434,7 +448,6 @@ impl Workspace {
             clients: ClientRegistry::default(),
             derived: DerivedRegistry::default(),
             joins: BTreeMap::new(),
-            next_id: 0,
             reservation: Reservation::Idle,
             pending_layout: None,
             effects: EffectLedger::default(),
@@ -730,19 +743,30 @@ impl Workspace {
         }
     }
 
-    /// Generate a fresh [`PanelId`], unique within this workspace — skipping
-    /// any taken by a placed panel (a restored config may carry saved
-    /// generated ids).
-    pub fn generate_id(&self) -> PanelId {
-        let mut data = self.0.borrow_mut();
-        loop {
-            let n = data.next_id;
-            data.next_id += 1;
-            let id = PanelId(format!("PERSPECTIVE_GENERATED_ID_{n}"));
-            if !data.panels.iter().any(|p| p.panel.id == id) {
-                return id;
-            }
-        }
+    /// Generate a fresh [`PanelId`] named for `table` (`name`, `name-2`, …),
+    /// or `untitled-{n}` without one, skipping any id a placed, staged,
+    /// reserved or closing panel holds.
+    pub fn generate_id(&self, table: Option<&str>) -> PanelId {
+        let data = self.0.borrow();
+        let taken = |id: &str| {
+            data.panels.iter().any(|p| p.panel.id.as_str() == id)
+                || data.closing.iter().any(|p| p.id.as_str() == id)
+                || matches!(&data.reservation, Reservation::Pending(p) if p.id.as_str() == id)
+        };
+
+        let mut candidates: Box<dyn Iterator<Item = String>> = match table
+            .filter(|name| !name.is_empty())
+        {
+            Some(name) => Box::new(
+                std::iter::once(name.to_owned()).chain((2..).map(move |n| format!("{name}-{n}"))),
+            ),
+            None => Box::new((1..).map(|n| format!("untitled-{n}"))),
+        };
+
+        candidates
+            .find(|id| !taken(id))
+            .map(PanelId)
+            .expect("unbounded candidates")
     }
 
     /// The id of the active panel, or `None` with zero panels.
@@ -1232,21 +1256,29 @@ impl Workspace {
             .collect()
     }
 
-    fn record_listing(&self, name: &str, result: Result<Vec<String>, String>) {
+    fn record_listing(&self, name: &str, result: Result<ListedTables, String>) {
         let is_changed = {
             let mut data = self.0.borrow_mut();
             let listing = data.clients.listings.entry(name.to_owned()).or_default();
             let next = match result {
-                Ok(mut tables) => {
+                Ok(ListedTables {
+                    mut tables,
+                    metadata,
+                    server_name,
+                    server_description,
+                }) => {
                     tables.sort_unstable();
                     ClientListing {
                         tables: Some(tables),
+                        metadata,
+                        server_name,
+                        server_description,
                         error: None,
                     }
                 },
                 Err(error) => ClientListing {
-                    tables: listing.tables.clone(),
                     error: Some(error),
+                    ..listing.clone()
                 },
             };
 
@@ -1262,10 +1294,26 @@ impl Workspace {
 
     /// Ask `client` for its hosted `Table` names and record the answer.
     pub async fn list_tables(&self, client: &Client) -> Option<Vec<String>> {
-        let result = client.get_hosted_table_names().await;
-        self.record_listing(client.get_name(), result.clone().map_err(|x| x.to_string()));
+        let result = match client.get_hosted_table_names().await {
+            Ok(tables) => match client.get_hosted_table_metadata().await {
+                Ok(metadata) => Ok(ListedTables {
+                    tables,
+                    metadata: metadata.into_iter().collect(),
+                    server_name: client.get_server_name().await.ok().flatten(),
+                    server_description: client
+                        .get_server_metadata()
+                        .await
+                        .ok()
+                        .and_then(|x| x.description),
+                }),
+                Err(err) => Err(err),
+            },
+            Err(err) => Err(err),
+        };
 
-        result.ok()
+        let tables = result.as_ref().ok().map(|x| x.tables.clone());
+        self.record_listing(client.get_name(), result.map_err(|x| x.to_string()));
+        tables
     }
 
     /// The loaded [`Client`]s whose connection is open, in registration

@@ -34,9 +34,11 @@ Use the same version of every Perspective package in an application. Within a
   Perspective's `init()` functions throw when a release of another `major.minor`
   has registered on the same page.
 - **Client and server.** A client and a server of the same `major.minor`
-  interoperate over a WebSocket, whatever their patch versions. The protocol has
-  no version handshake, so a mismatch across minor releases is not detected up
-  front: it surfaces as a decode error or as missing fields.
+  interoperate over a WebSocket, whatever their patch versions. A `Client` asks
+  its server's release once per connection, ahead of its first request and
+  without waiting for the answer. A server of another `major.minor` (or one that
+  does not report its release) is still used, and the `Client` logs one warning.
+  If a request then fails, its error names both releases as the likely cause.
 - **Python and Jupyter.** `PerspectiveWidget` loads the
   `@perspective-dev/viewer` release matching the installed `perspective-python`,
   and treats `version` stamps of the same `major.minor` as equal.

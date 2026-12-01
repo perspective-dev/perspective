@@ -48,7 +48,8 @@ impl ClientHandler for LocalClientState {
 impl LocalClientState {
     fn get_client(&self) -> &Client {
         self.client
-            .get_or_init(|| Client::new(None, self.clone()).unwrap())
+            .get()
+            .expect("LocalClient constructed without a Client")
     }
 
     async fn get_session(&self) -> RwLockReadGuard<'_, Option<LocalSession>> {
@@ -91,14 +92,15 @@ impl Drop for LocalClient {
 
 impl LocalClient {
     /// Create a new [`LocalClient`] instance for a [`Server`].
-    pub fn new(server: &Server) -> Self {
+    pub fn new(server: &Server, options: ClientInitOptions) -> utils::ClientResult<Self> {
         let state = LocalClientState {
             server: server.clone(),
             client: Arc::default(),
             session: Arc::default(),
         };
 
-        LocalClient(Some(state))
+        let _ = state.client.set(Client::new(options, state.clone())?);
+        Ok(LocalClient(Some(state)))
     }
 
     pub fn take(mut self) -> Result<Client, &'static str> {

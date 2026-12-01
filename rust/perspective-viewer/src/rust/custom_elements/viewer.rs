@@ -477,11 +477,16 @@ impl PerspectiveViewerElement {
                 }
 
                 let panel = self.workspace.reserved_panel().unwrap_or_else(|| {
+                    let id = try_from_js_option::<perspective_js::Table>(table.clone())
+                        .ok()
+                        .flatten()
+                        .map(|x| self.workspace.generate_id(Some(x.get_table().get_name())));
+
                     create_panel_model(
                         &self.elem,
                         &self.presentation,
                         &self.workspace,
-                        None,
+                        id,
                         ViewerConfigUpdate::default(),
                         None,
                         Placement::Reserved,
@@ -1403,8 +1408,14 @@ impl PerspectiveViewerElement {
             )
             .await?;
             let is_chart = panel.renderer.is_chart();
+            let name = panel
+                .session
+                .get_title()
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| panel.id.to_string());
+
             download(
-                format!("untitled{}", method.as_filename(is_chart)).as_ref(),
+                format!("{name}{}", method.as_filename(is_chart)).as_ref(),
                 &blob,
             )
         })

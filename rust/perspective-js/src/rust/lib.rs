@@ -47,32 +47,12 @@ pub use crate::virtual_server::*;
 #[cfg(feature = "export-init")]
 #[wasm_bindgen(typescript_custom_section)]
 const TS_APPEND_CONTENT: &'static str = r#"
-export type * from "../ts-rs/ViewWindow.d.ts";
-export type * from "../ts-rs/ColumnType.d.ts";
-export type * from "../ts-rs/ColumnWindow.d.ts";
-export type * from "../ts-rs/TableInitOptions.d.ts";
-export type * from "../ts-rs/ViewConfigUpdate.d.ts";
-export type * from "../ts-rs/ViewOnUpdateResp.d.ts";
-export type * from "../ts-rs/RemoveCause.d.ts";
-export type * from "../ts-rs/OnRemoveData.d.ts";
-export type * from "../ts-rs/OnUpdateData.d.ts";
-export type * from "../ts-rs/OnUpdateOptions.d.ts";
-export type * from "../ts-rs/UpdateOptions.d.ts";
-export type * from "../ts-rs/DeleteOptions.d.ts";
-export type * from "../ts-rs/Scalar.d.ts";
-export type * from "../ts-rs/SystemInfo.d.ts";
-export type * from "../ts-rs/SortDir.d.ts";
-export type * from "../ts-rs/Filter.d.ts";
-export type * from "../ts-rs/ViewConfig.d.ts";
-export type * from "../ts-rs/JoinOptions.d.ts";
-export type * from "../ts-rs/JoinType.d.ts";
-export type * from "../ts-rs/TypedArrayWindow.d.ts";
-export type * from "../ts-rs/Features.d.ts";
-export type * from "../ts-rs/AggSpec.d.ts";
-export type * from "../ts-rs/WindowAggSpec.d.ts";
-
 import type {ColumnWindow} from "../ts-rs/ColumnWindow.d.ts";
 import type {ColumnType} from "../ts-rs/ColumnType.d.ts";
+import type {TableMetadata} from "../ts-rs/TableMetadata.d.ts";
+import type {ClientMetadata} from "../ts-rs/ClientMetadata.d.ts";
+import type {ServerMetadata} from "../ts-rs/ServerMetadata.d.ts";
+import type {ServerInitOptions} from "../ts-rs/ServerInitOptions.d.ts";
 import type {ViewWindow} from "../ts-rs/ViewWindow.d.ts";
 import type {TypedArrayWindow} from "../ts-rs/TypedArrayWindow.d.ts";
 import type {TableInitOptions} from "../ts-rs/TableInitOptions.d.ts";

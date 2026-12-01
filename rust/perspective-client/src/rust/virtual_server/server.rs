@@ -69,12 +69,16 @@ pub struct VirtualServer<T: VirtualServerHandler> {
     /// Per-view `table_describe` answers, computed LAZILY on the first
     /// `ViewExpressionSchemaReq` for that view — never on view creation.
     view_descriptions: IndexMap<String, Description>,
+
+    /// This server's release, name and metadata, reported by every handshake.
+    identity: GetFeaturesResp,
 }
 
 impl<T: VirtualServerHandler> VirtualServer<T> {
     /// Creates a new virtual server with the given handler.
-    pub fn new(handler: T) -> Self {
+    pub fn new(handler: T, options: crate::ServerInitOptions) -> Self {
         Self {
+            identity: options.features_template(),
             handler,
             view_configs: IndexMap::default(),
             view_to_table: IndexMap::default(),
@@ -228,16 +232,36 @@ impl<T: VirtualServerHandler> VirtualServer<T> {
         let resp = match msg.client_req.unwrap() {
             GetFeaturesReq(_) => {
                 let features = self.handler.get_features().await?;
-                respond!(msg, GetFeaturesResp { ..features.into() })
+                respond!(msg, GetFeaturesResp {
+                    version: self.identity.version.clone(),
+                    server_name: self.identity.server_name.clone(),
+                    server_metadata: self.identity.server_metadata.clone(),
+                    ..features.into()
+                })
             },
-            GetHostedTablesReq(_) => {
+            GetHostedTablesReq(req) => {
                 let mut table_infos = self.handler.get_hosted_tables().await?;
+                if req.metadata && !table_infos.is_empty() {
+                    let names = table_infos
+                        .iter()
+                        .map(|x| x.entity_id.clone())
+                        .collect::<Vec<_>>();
+
+                    let mut metadata = self.handler.table_metadata(&names).await?;
+                    for info in table_infos.iter_mut() {
+                        info.metadata = metadata
+                            .swap_remove(&info.entity_id)
+                            .and_then(crate::table::normalize_metadata);
+                    }
+                }
+
                 for name in &self.view_tables {
                     if !table_infos.iter().any(|x| &x.entity_id == name) {
                         table_infos.push(HostedTable {
                             entity_id: name.clone(),
                             index: Vec::new(),
                             limit: None,
+                            metadata: None,
                         });
                     }
                 }

@@ -19,7 +19,7 @@ use super::data::VirtualDataSlice;
 use super::features::Features;
 use super::generic_sql_model::column_path_source;
 use crate::config::{ViewConfig, ViewConfigUpdate};
-use crate::proto::{ColumnType, HostedTable, TableMakePortReq, ViewPort};
+use crate::proto::{ColumnType, HostedTable, TableMakePortReq, TableMetadata, ViewPort};
 use crate::table::{DescribeError, Description};
 
 #[cfg(feature = "sendable")]
@@ -125,6 +125,17 @@ pub trait VirtualServerHandler {
         _config: &ViewConfig,
     ) -> VirtualServerFuture<'_, Result<IndexMap<String, ColumnType>, Self::Error>> {
         Box::pin(self.table_schema(view_id))
+    }
+
+    /// Returns the [`TableMetadata`] of each table of `names` which has any,
+    /// by table name, called only when a client asks for metadata.
+    ///
+    /// Default implementation returns no metadata.
+    fn table_metadata(
+        &self,
+        _names: &[String],
+    ) -> VirtualServerFuture<'_, Result<IndexMap<String, TableMetadata>, Self::Error>> {
+        Box::pin(async { Ok(IndexMap::default()) })
     }
 
     /// Returns the features supported by this handler.

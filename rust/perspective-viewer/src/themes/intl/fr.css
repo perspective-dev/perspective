@@ -122,6 +122,7 @@ perspective-viewer {
     --psp-label--style-tab--content: "Style";
     --psp-label--attributes-tab--content: "Expression";
     --psp-label--window-tab--content: "Fenêtre";
+    --psp-label--info-tab--content: "Infos";
     --psp-label--window-source--content: "Colonne";
     --psp-label--window-order-by--content: "Trier par";
     --psp-label--window-partition-by--content: "Partitionner par";

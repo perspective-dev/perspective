@@ -17,7 +17,8 @@ use futures::Future;
 use prost::Message;
 
 use crate::proto::request::ClientReq;
-use crate::proto::{Request, Response};
+use crate::proto::response::ClientResp;
+use crate::proto::{GetFeaturesResp, Request, Response};
 use crate::{Client, ClientError, asyncfn};
 #[cfg(doc)]
 use crate::{Table, View};
@@ -84,6 +85,20 @@ impl Session<ClientError> for ProxySession {
     async fn handle_request(&self, request: &[u8]) -> Result<(), ClientError> {
         let req = Request::decode(request)?;
         let callback = self.callback.clone();
+        if let Some(ClientReq::GetFeaturesReq(_)) = req.client_req.as_ref() {
+            let features = self.parent.get_features().await?;
+            let response = Response {
+                msg_id: req.msg_id,
+                entity_id: req.entity_id,
+                client_resp: Some(ClientResp::GetFeaturesResp(GetFeaturesResp {
+                    version: crate::handshake::VERSION.to_owned(),
+                    ..(*features).clone()
+                })),
+            };
+
+            return encode(response, callback);
+        }
+
         match req.client_req.as_ref() {
             Some(ClientReq::ViewOnUpdateReq(_)) | Some(ClientReq::ViewOnRemoveReq(_)) => {
                 let on_update =

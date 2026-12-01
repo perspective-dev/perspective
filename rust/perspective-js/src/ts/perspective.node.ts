@@ -34,6 +34,10 @@ import * as url from "node:url";
 import { createRequire } from "node:module";
 
 import * as perspective_client from "../../dist/wasm/perspective-js.js";
+import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
+import type { JoinOptions } from "../../dist/ts-rs/JoinOptions.d.ts";
+import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
+import type { TableInitOptions } from "../../dist/ts-rs/TableInitOptions.d.ts";
 import { load_wasm_stage_0 } from "./wasm/decompress.ts";
 import { host_supports_memory64 } from "./wasm/features.ts";
 import * as engine from "./wasm/engine.ts";
@@ -297,7 +301,11 @@ const SYNC_MODULE = await load_server_module();
 
 let SYNC_CLIENT: perspective_client.Client;
 
-const SYNC_SERVER = new engine.PerspectiveServer(SYNC_MODULE);
+const DEFAULT_SERVER_NAME = "Perspective Node.js";
+
+const SYNC_SERVER = new engine.PerspectiveServer(SYNC_MODULE, {
+    name: DEFAULT_SERVER_NAME,
+});
 
 // const SYNC_SERVER = new engine.PerspectiveServer(SYNC_MODULE, {
 //     on_poll_request: () => SYNC_POLL_HANDLE.on_poll_request(),
@@ -316,7 +324,7 @@ SYNC_CLIENT = new perspective_client.Client(async (req: Uint8Array) => {
 
 export class PerspectiveServer extends engine.PerspectiveServer {
     constructor(options?: engine.PerspectiveServerOptions) {
-        super(SYNC_MODULE, options);
+        super(SYNC_MODULE, { name: DEFAULT_SERVER_NAME, ...options });
     }
 }
 
@@ -328,8 +336,9 @@ export const make_session = async (
 export function make_client(
     send_request: (buffer: Uint8Array) => Promise<void>,
     close?: Function,
+    options?: ClientInitOptions,
 ) {
-    return new perspective_client.Client(send_request, close);
+    return new perspective_client.Client(send_request, close, options);
 }
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -504,8 +513,15 @@ export function get_hosted_table_names() {
     return SYNC_CLIENT.get_hosted_table_names();
 }
 
-export function on_hosted_tables_update(cb: () => void) {
-    return SYNC_CLIENT.on_hosted_tables_update(cb);
+export function get_hosted_table_metadata() {
+    return SYNC_CLIENT.get_hosted_table_metadata();
+}
+
+export function on_hosted_tables_update(
+    cb: () => void,
+    options?: { metadata?: boolean },
+) {
+    return SYNC_CLIENT.on_hosted_tables_update(cb, options);
 }
 
 export function remove_hosted_tables_update(id: number) {
@@ -532,7 +548,7 @@ export function join(
     left: perspective_client.Table | string,
     right: perspective_client.Table | string,
     on: string,
-    options?: perspective_client.JoinOptions,
+    options?: JoinOptions,
 ) {
     return SYNC_CLIENT.join(left as any, right as any, on, options);
 }
@@ -545,11 +561,8 @@ export function join(
  */
 export function table(
     init_data:
-        | string
-        | ArrayBuffer
-        | Record<string, any>
-        | Record<string, unknown>[],
-    options?: perspective_client.TableInitOptions,
+        string | ArrayBuffer | Record<string, any> | Record<string, unknown>[],
+    options?: TableInitOptions,
 ) {
     return SYNC_CLIENT.table(init_data, options);
 }
@@ -563,15 +576,21 @@ export function table(
  */
 export async function websocket(
     url: string,
+    options?: ClientInitOptions,
 ): Promise<perspective_client.Client> {
     return await psp_websocket.websocket(
         WebSocket as unknown as typeof window.WebSocket,
         perspective_client.Client,
         url,
+        undefined,
+        options,
     );
 }
 
-export async function worker(worker: Promise<MessagePort>) {
+export async function worker(
+    worker: Promise<MessagePort>,
+    options?: ClientInitOptions,
+) {
     const port = await worker;
     const client = new perspective_client.Client(
         async (proto: Uint8Array) => {
@@ -583,6 +602,7 @@ export async function worker(worker: Promise<MessagePort>) {
             port.close();
             await client.handle_error("Worker terminated");
         },
+        options,
     );
 
     const { promise, resolve, reject } = Promise.withResolvers();
@@ -609,8 +629,13 @@ export async function worker(worker: Promise<MessagePort>) {
 
 export function createMessageHandler(
     handler: virtual_server.VirtualServerHandler,
+    options?: ServerInitOptions,
 ) {
-    return virtual_server.createMessageHandler(perspective_client, handler);
+    return virtual_server.createMessageHandler(
+        perspective_client,
+        handler,
+        options,
+    );
 }
 
 /**
@@ -629,6 +654,7 @@ export default {
     validate,
     host_supports_memory64,
     get_hosted_table_names,
+    get_hosted_table_metadata,
     on_hosted_tables_update,
     remove_hosted_tables_update,
     on_error,

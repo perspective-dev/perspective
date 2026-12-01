@@ -20,7 +20,8 @@ use js_sys::{Function, Uint8Array};
 #[cfg(doc)]
 use perspective_client::SystemInfo;
 use perspective_client::{
-    ClientError, ReconnectCallback, Session, TableData, TableInitOptions, TableRef, asyncfn,
+    ClientError, ClientInitOptions, HostedTablesUpdateOptions, ReconnectCallback, Session,
+    TableData, TableInitOptions, TableRef, asyncfn,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_derive::TryFromJsValue;
@@ -222,7 +223,17 @@ impl Client {
 #[wasm_bindgen]
 impl Client {
     #[wasm_bindgen(constructor)]
-    pub fn new(send_request: Function, close: Option<Function>) -> ApiResult<Self> {
+    pub fn new(
+        send_request: Function,
+        close: Option<Function>,
+        options: Option<JsValue>,
+    ) -> ApiResult<Self> {
+        let options = options
+            .filter(|x| !x.is_undefined() && !x.is_null())
+            .map(|x| x.into_serde_ext::<ClientInitOptions>())
+            .transpose()?
+            .unwrap_or_default();
+
         let send_request = JsReconnect::from(move |mut v: Vec<u8>| {
             let buff2 = unsafe { js_sys::Uint8Array::view_mut_raw(v.as_mut_ptr(), v.len()) };
             send_request
@@ -231,7 +242,7 @@ impl Client {
                 .unchecked_into::<js_sys::Promise>()
         });
 
-        let client = perspective_client::Client::new_with_callback(None, move |msg| {
+        let client = perspective_client::Client::new_with_callback(options, move |msg| {
             send_request.run_all(msg)
         })?;
 
@@ -459,10 +470,40 @@ impl Client {
         ))
     }
 
+    /// The name of this [`Client`], unique among this page's live
+    /// [`Client`]s.
+    #[wasm_bindgen]
+    pub fn get_name(&self) -> String {
+        self.client.get_name().to_owned()
+    }
+
+    /// The metadata this [`Client`] was created with.
+    #[wasm_bindgen(unchecked_return_type = "ClientMetadata")]
+    pub fn get_metadata(&self) -> ApiResult<JsValue> {
+        Ok(JsValue::from_serde_ext(self.client.get_metadata())?)
+    }
+
+    /// The display name of the server this [`Client`] is connected to, from
+    /// its handshake.
+    #[wasm_bindgen]
+    pub async fn get_server_name(&self) -> ApiResult<Option<String>> {
+        Ok(self.client.get_server_name().await?)
+    }
+
+    /// The metadata of the server this [`Client`] is connected to, from its
+    /// handshake.
+    #[wasm_bindgen(unchecked_return_type = "ServerMetadata")]
+    pub async fn get_server_metadata(&self) -> ApiResult<JsValue> {
+        let metadata = self.client.get_server_metadata().await?;
+        Ok(JsValue::from_serde_ext(&metadata)?)
+    }
+
     /// Terminates this [`Client`], cleaning up any [`crate::View`] handles the
-    /// [`Client`] has open as well as its callbacks.
+    /// [`Client`] has open as well as its callbacks, and freeing its name for
+    /// a new [`Client`].
     #[wasm_bindgen]
     pub fn terminate(&self) -> ApiResult<JsValue> {
+        self.client.release_name();
         if let Some(f) = self.close.clone() {
             Ok(f.call0(&JsValue::UNDEFINED)?)
         } else {
@@ -534,14 +575,49 @@ impl Client {
         Ok(self.client.get_hosted_table_names().await?)
     }
 
+    /// Retrieves the metadata of each hosted [`Table`] which has any, by name,
+    /// from this [`Client`]'s cache of its last listing when there is one.
+    ///
+    /// # JavaScript Examples
+    ///
+    /// ```javascript
+    /// const metadata = await client.get_hosted_table_metadata();
+    /// console.log(metadata["superstore"]?.description);
+    /// ```
+    #[wasm_bindgen(unchecked_return_type = "Record<string, TableMetadata>")]
+    pub async fn get_hosted_table_metadata(&self) -> ApiResult<JsValue> {
+        let metadata = self.client.get_hosted_table_metadata().await?;
+        Ok(JsValue::from_serde_ext(&metadata)?)
+    }
+
     /// Register a callback which is invoked whenever [`Client::table`] (on this
     /// [`Client`]) or [`Table::delete`] (on a [`Table`] belinging to this
     /// [`Client`]) are called.
+    ///
+    /// # Arguments
+    ///
+    /// - `on_update_js` - The callback.
+    /// - `options` - `{ metadata: true }` makes each notification also refresh
+    ///   this [`Client`]'s cache of hosted [`Table`] metadata.
     #[wasm_bindgen]
-    pub async fn on_hosted_tables_update(&self, on_update_js: Function) -> ApiResult<u32> {
+    pub async fn on_hosted_tables_update(
+        &self,
+        on_update_js: Function,
+        options: Option<JsValue>,
+    ) -> ApiResult<u32> {
+        let options = options
+            .filter(|x| !x.is_undefined() && !x.is_null())
+            .map(|x| x.into_serde_ext::<HostedTablesUpdateOptions>())
+            .transpose()?
+            .unwrap_or_default();
+
         let poll_loop = LocalPollLoop::new(move |_| on_update_js.call0(&JsValue::UNDEFINED));
         let on_update = Box::new(move || poll_loop.poll(()));
-        let id = self.client.on_hosted_tables_update(on_update).await?;
+        let id = self
+            .client
+            .on_hosted_tables_update(on_update, options)
+            .await?;
+
         Ok(id)
     }
 

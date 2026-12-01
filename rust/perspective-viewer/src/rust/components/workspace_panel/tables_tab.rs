@@ -10,23 +10,23 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::collections::BTreeSet;
+
 use perspective_client::JoinType;
 use perspective_js::utils::*;
+use wasm_bindgen::JsCast;
 use yew::prelude::*;
 
-use super::ViewLabels;
 use super::join_form::{JoinField, JoinForm, input_value, join_type_name};
 use super::table_rows::{TableKind, table_rows};
 use crate::components::error_dialog::ErrorDialog;
-use crate::components::viewer::PerspectiveViewerMsg;
-use crate::config::ViewerConfigInitial;
+use crate::components::view_label::ViewLabels;
 use crate::queries::{ClientStatus, StatusState, WorkspaceStatus};
-use crate::session::MissingTable;
 use crate::tasks::{
-    WorkspaceHost, create_join, create_panel, delete_derived, delete_join, reconnect_client,
+    WorkspaceHost, create_join, create_table_panel, delete_derived, delete_join, reconnect_client,
     refresh_listings,
 };
-use crate::ui::{ControlGroup, intl_content_style};
+use crate::ui::{ControlGroup, intl_content_style, render_markdown};
 use crate::utils::*;
 
 #[derive(Clone, Properties)]
@@ -34,12 +34,17 @@ pub struct TablesTabProps {
     pub host: WorkspaceHost,
     pub status: WorkspaceStatus,
     pub panels: ViewLabels,
+    pub active_panel: Option<String>,
     pub on_derive_panel: Callback<String>,
+    pub on_close_panel: Callback<String>,
+    pub on_activate_panel: Callback<String>,
 }
 
 impl PartialEq for TablesTabProps {
     fn eq(&self, rhs: &Self) -> bool {
-        self.status == rhs.status && self.panels == rhs.panels
+        self.status == rhs.status
+            && self.panels == rhs.panels
+            && self.active_panel == rhs.active_panel
     }
 }
 
@@ -51,11 +56,18 @@ pub enum TablesTabMsg {
     ClientRegistered,
     Reconnect(String),
 
-    /// List the named `Client`'s tables again.
-    Retry(String),
-
     /// Create a panel for the `Table` (second) of the `Client` (first).
     NewPanel(String, String),
+
+    /// Show or hide the description of the `Table` (second) of the `Client`
+    /// (first).
+    ToggleInfo(String, String),
+
+    /// Show or hide the descriptions of the named `Client` and its server.
+    ToggleClientInfo(String),
+
+    /// Show the descriptions of the named `Client` and its server.
+    ShowClientInfo(String),
     Delete(String),
     Failed(String),
     OpenJoin(String),
@@ -73,6 +85,12 @@ pub enum TablesTabMsg {
 pub struct TablesTab {
     join: Option<JoinForm>,
     error: Option<String>,
+
+    /// The (`Client`, `Table`) names whose descriptions are shown.
+    expanded: BTreeSet<(String, String)>,
+
+    /// The `Client` names whose (and whose server's) descriptions are shown.
+    expanded_clients: BTreeSet<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -229,25 +247,60 @@ impl TablesTab {
                         .callback(move |_: MouseEvent| TablesTabMsg::Delete(name.clone()))
                 });
 
-                if on_new.is_some() || on_delete.is_some() {
-                    class.push("has-actions");
+                let description = listing
+                    .metadata
+                    .get(&row.name)
+                    .and_then(|x| x.description.as_deref());
+
+                let key = (client.name.clone(), row.name.clone());
+                let is_expanded = description.is_some() && self.expanded.contains(&key);
+                let on_info = description.is_some().then(|| {
+                    ctx.link().callback(move |_: MouseEvent| {
+                        TablesTabMsg::ToggleInfo(key.0.clone(), key.1.clone())
+                    })
+                });
+
+                if on_info.is_some() {
+                    class.push("has-info");
                 }
 
-                let style = format!("padding-left:{}px", 8 + 12 * row.depth);
+                if is_expanded {
+                    class.push("is-expanded");
+                }
+
+                let padding = 8 + 12 * row.depth;
+                let style = format!("padding-left:{padding}px");
                 html! {
-                    <div {class} data-table={row.name.clone()} {style}>
-                        if let Some(onclick) = on_new {
-                            <span class="ws-table-new" title="New panel" {onclick} />
+                    <>
+                        <div {class} data-table={row.name.clone()} {style}>
+                            if let Some(onclick) = on_new {
+                                <span class="ws-table-new" title="New panel" {onclick} />
+                            } else {
+                                <span class="ws-table-spacer" />
+                            }
+                            <span class="ws-table-name" title={row.name.clone()}>
+                                { &row.name }
+                            </span>
+                            if consumers > 0 {
+                                <span class="ws-table-consumers">{ consumers }</span>
+                            }
+                            if let Some(onclick) = on_info {
+                                <span class="ws-table-info" title="Description" {onclick} />
+                            }
+                            if let Some(onclick) = on_delete {
+                                <span class="ws-table-delete" title="Delete this table" {onclick} />
+                            }
+                        </div>
+                        if let Some(description) = description.filter(|_| is_expanded) {
+                            <div
+                                class="ws-table-description"
+                                data-table={row.name.clone()}
+                                style={format!("margin-left:{padding}px")}
+                            >
+                                { render_markdown(description) }
+                            </div>
                         }
-                        <span
-                            class="ws-table-spacer"
-                        />
-                        <span class="ws-table-name" title={row.name.clone()}>{ &row.name }</span>
-                        if consumers > 0 { <span class="ws-table-consumers">{ consumers }</span> }
-                        if let Some(onclick) = on_delete {
-                            <span class="ws-table-delete" title="Delete this table" {onclick} />
-                        }
-                    </div>
+                    </>
                 }
             })
             .collect::<Html>();
@@ -279,10 +332,29 @@ impl TablesTab {
                         .reform(move |_: MouseEvent| id.clone())
                 });
 
-                let mut class = classes!("ws-view", "has-actions");
+                let mut class = classes!("ws-view");
                 if on_derive.is_none() {
                     class.push("is-disabled");
                 }
+
+                let is_active = ctx.props().active_panel.as_deref() == Some(view.id.as_str());
+                if is_active {
+                    class.push("is-active");
+                }
+
+                let on_close = {
+                    let id = view.id.clone();
+                    ctx.props()
+                        .on_close_panel
+                        .reform(move |_: MouseEvent| id.clone())
+                };
+
+                let on_activate = {
+                    let id = view.id.clone();
+                    ctx.props()
+                        .on_activate_panel
+                        .reform(move |_: MouseEvent| id.clone())
+                };
 
                 let text = view.title.clone().unwrap_or_else(|| view.id.clone());
                 html! {
@@ -292,18 +364,15 @@ impl TablesTab {
                             title="Derive a table from this view"
                             onclick={on_derive}
                         />
-                        <span class="ws-table-spacer" />
-                        <span class="ws-table-name" title={text.clone()}>{ text }</span>
+                        if is_active { <span class="ws-view-active" /> }
+                        <span class="ws-table-name" title={text.clone()} onclick={on_activate}>
+                            { text }
+                        </span>
+                        <span class="ws-view-close" title="Close this panel" onclick={on_close} />
                     </div>
                 }
             })
             .collect::<Vec<_>>();
-
-        let on_retry = (client.is_open && listing.error.is_some()).then(|| {
-            let name = client.name.clone();
-            ctx.link()
-                .callback(move |_: MouseEvent| TablesTabMsg::Retry(name.clone()))
-        });
 
         let _on_join = {
             let name = client.name.clone();
@@ -319,10 +388,52 @@ impl TablesTab {
             class.push("is-lost");
         }
 
+        let descriptions = [
+            client.description.as_deref(),
+            listing.server_description.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+
+        let is_client_expanded =
+            !descriptions.is_empty() && self.expanded_clients.contains(&client.name);
+
+        let on_client_info = (!descriptions.is_empty()).then(|| {
+            let name = client.name.clone();
+            ctx.link().callback(move |event: MouseEvent| {
+                event.prevent_default();
+                event.stop_propagation();
+                let closed = event
+                    .target()
+                    .and_then(|x| x.dyn_into::<web_sys::Element>().ok())
+                    .and_then(|x| x.closest("details").ok().flatten())
+                    .filter(|x| !x.has_attribute("open"));
+
+                match closed {
+                    Some(details) => {
+                        let _ = details.set_attribute("open", "");
+                        TablesTabMsg::ShowClientInfo(name.clone())
+                    },
+                    None => TablesTabMsg::ToggleClientInfo(name.clone()),
+                }
+            })
+        });
+
         let summary = html! {
             <>
                 <span class={classes!("ws-client-status", status_class)} />
                 <span class="ws-client-name" title={client.name.clone()}>{ &client.name }</span>
+                if let Some(server) = &listing.server_name {
+                    <span class="ws-client-server" title={server.clone()}>{ server }</span>
+                }
+                if let Some(onclick) = on_client_info {
+                    <span
+                        class={classes!("ws-client-info", is_client_expanded.then_some("is-expanded"))}
+                        title="Description"
+                        {onclick}
+                    />
+                }
                 if client.is_default {
                     <span class="ws-client-default ws-label" style={label("client-default")} />
                 }
@@ -340,32 +451,45 @@ impl TablesTab {
                 open=true
                 {summary}
             >
+                if is_client_expanded {
+                    <div class="ws-client-description">
+                        { for descriptions.iter().map(|x| render_markdown(x)) }
+                    </div>
+                }
                 if let Some(error) = &client.error {
                     <ErrorDialog class="ws-client-error" error={error.clone()} {on_reconnect} />
                 }
                 if let Some(error) = listing_error {
                     <div class="ws-client-listing-error error">{ error }</div>
                 }
-                <div class="sidebar-controls">
-                    if let Some(onclick) = on_retry {
-                        <button
-                            class="ws-client-retry ws-label"
-                            style={label("client-retry")}
-                            {onclick}
-                        />
-                    }
-                    // <button
-                    //     class="ws-client-join ws-label"
-                    //     style={label("join-open")}
-                    //     disabled={!has_actions || form.is_some() || tables.is_empty()}
-                    //     onclick={on_join}
-                    // />
-                </div>
+                // <div
+                //     class="sidebar-controls"
+                // >
+                //     if let Some(onclick) = on_retry {
+                //         <button
+                //             class="ws-client-retry ws-label"
+                //             style={label("client-retry")}
+                //             {onclick}
+                //         />
+                //     }
+                //     // <button
+                //     //     class="ws-client-join ws-label"
+                //     //     style={label("join-open")}
+                //     //     disabled={!has_actions || form.is_some() || tables.is_empty()}
+                //     //     onclick={on_join}
+                //     // />
+                // </div>
                 if is_loading {
                     <span
                         class="ws-client-loading no-results ws-label"
                         style={label("tables-loading")}
                     />
+                }
+                if !views.is_empty() {
+                    <div class="ws-views">
+                        <span class="ws-section-label ws-label" style={label("views")} />
+                        { views }
+                    </div>
                 }
                 if !rows_is_empty {
                     <div class="ws-tables">
@@ -375,15 +499,7 @@ impl TablesTab {
                 } else {
                     <span class="ws-section-label ws-label" style={label("no-table")} />
                 }
-                if !views.is_empty() {
-                    <div class="ws-views">
-                        <span class="ws-section-label ws-label" style={label("views")} />
-                        { views }
-                    </div>
-                }
-                if let Some(form) = form {
-                    { self.view_join(ctx, form, has_actions) }
-                }
+                if let Some(form) = form { { self.view_join(ctx, form, has_actions) } }
             </ControlGroup>
         }
     }
@@ -411,27 +527,52 @@ impl Component for TablesTab {
         Self {
             join: None,
             error: None,
+            expanded: BTreeSet::new(),
+            expanded_clients: BTreeSet::new(),
             _subs: subs,
         }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
-            TablesTabMsg::Changed => true,
+            TablesTabMsg::Changed => {
+                let workspace = &ctx.props().host.workspace;
+                self.expanded.retain(|(client, table)| {
+                    workspace
+                        .client_listing(client)
+                        .metadata
+                        .get(table)
+                        .is_some_and(|x| x.description.is_some())
+                });
+
+                self.expanded_clients.retain(|name| {
+                    workspace.client(name).is_some_and(|client| {
+                        client.get_metadata().description.is_some()
+                            || workspace.client_listing(name).server_description.is_some()
+                    })
+                });
+
+                true
+            },
+            TablesTabMsg::ToggleClientInfo(client) => {
+                if !self.expanded_clients.remove(&client) {
+                    self.expanded_clients.insert(client);
+                }
+
+                true
+            },
+            TablesTabMsg::ShowClientInfo(client) => self.expanded_clients.insert(client),
+            TablesTabMsg::ToggleInfo(client, table) => {
+                let key = (client, table);
+                if !self.expanded.remove(&key) {
+                    self.expanded.insert(key);
+                }
+
+                true
+            },
             TablesTabMsg::ClientRegistered => {
                 refresh_listings(&ctx.props().host.workspace);
                 true
-            },
-            TablesTabMsg::Retry(client) => {
-                let workspace = ctx.props().host.workspace.clone();
-                if let Some(client) = workspace.client(&client) {
-                    ApiFuture::spawn(async move {
-                        workspace.list_tables(&client).await;
-                        Ok(())
-                    });
-                }
-
-                false
             },
             TablesTabMsg::NewPanel(client, table) => {
                 self.error = None;
@@ -449,27 +590,8 @@ impl Component for TablesTab {
                 let effect = host.workspace.effects().guard();
                 ApiFuture::spawn(async move {
                     let _effect = effect;
-                    let notify = host
-                        .dispatch
-                        .reform(|()| PerspectiveViewerMsg::LayoutChanged);
-
-                    let created = create_panel(
-                        &host.elem,
-                        &host.presentation,
-                        &host.workspace,
-                        &notify,
-                        None,
-                        ViewerConfigInitial::new(table),
-                        Some(client),
-                        MissingTable::Error,
-                    )
-                    .await;
-
-                    match created {
-                        Ok(id) => host
-                            .dispatch
-                            .emit(PerspectiveViewerMsg::SetActivePanel(id.to_string(), None)),
-                        Err(err) => link.send_message(TablesTabMsg::Failed(format!("{err}"))),
+                    if let Err(err) = create_table_panel(&host, client, table).await {
+                        link.send_message(TablesTabMsg::Failed(format!("{err}")));
                     }
 
                     Ok(())

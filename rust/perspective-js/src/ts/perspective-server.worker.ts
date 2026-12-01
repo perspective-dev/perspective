@@ -30,6 +30,7 @@ async function handleMessage(this: MessagePort, msg: MessageEvent) {
 
             GLOBAL_SERVER = new PerspectiveServer(module, {
                 on_poll_request: () => POLL_THREAD.on_poll_request(),
+                name: "Perspective Web Worker",
             });
 
             POLL_THREAD = new PerspectivePollThread(GLOBAL_SERVER);

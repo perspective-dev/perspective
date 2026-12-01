@@ -218,6 +218,21 @@ impl Table {
         Ok(JsValue::from_serde_ext(&columns)?)
     }
 
+    /// Returns the metadata this [`Table`] was created with (its
+    /// `TableInitOptions.metadata`), empty when it has none.
+    ///
+    /// # JavaScript Examples
+    ///
+    /// ```javascript
+    /// const metadata = await table.metadata();
+    /// console.log(metadata.description, metadata.columns?.["Sales"]?.description);
+    /// ```
+    #[wasm_bindgen(unchecked_return_type = "TableMetadata")]
+    pub async fn metadata(&self) -> ApiResult<JsValue> {
+        let metadata = self.0.metadata().await?;
+        Ok(JsValue::from_serde_ext(&metadata)?)
+    }
+
     /// Create a unique channel ID on this [`Table`], which allows
     /// `View::on_update` callback calls to be associated with the
     /// `Table::update` which caused them.

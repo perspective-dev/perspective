@@ -78,8 +78,12 @@ extern "C" {
 
 PERSPECTIVE_EXPORT
 ProtoServer*
-psp_new_server(bool realtime_mode) {
-    return new ProtoServer(realtime_mode);
+psp_new_server(
+    bool realtime_mode, const char* identity_ptr, std::size_t identity_len
+) {
+    return new ProtoServer(
+        realtime_mode, std::string(identity_ptr, identity_len)
+    );
 }
 
 PERSPECTIVE_EXPORT

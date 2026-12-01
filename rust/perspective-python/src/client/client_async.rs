@@ -20,9 +20,10 @@ use indexmap::IndexMap;
 use perspective_client::config::{ColumnType, ViewConfigUpdate};
 use perspective_client::proto::{ListFlatten, MapFlatten, StructFlatten};
 use perspective_client::{
-    Client, ColumnWindow, DeleteOptions, DescribeVerdict, OnRemoveData, OnUpdateData, OnUpdateMode,
-    OnUpdateOptions, Table, TableData, TableIndex, TableInitOptions, TableReadFormat, TableRef,
-    UpdateData, UpdateOptions, View, ViewWindow, assert_table_api, assert_view_api, asyncfn,
+    Client, ClientInitOptions, ColumnWindow, DeleteOptions, DescribeVerdict,
+    HostedTablesUpdateOptions, OnRemoveData, OnUpdateData, OnUpdateMode, OnUpdateOptions, Table,
+    TableData, TableIndex, TableInitOptions, TableReadFormat, TableRef, UpdateData, UpdateOptions,
+    View, ViewWindow, assert_table_api, assert_view_api, asyncfn,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -194,6 +195,21 @@ pub struct AsyncClient {
     close_cb: Arc<Option<Py<PyAny>>>,
 }
 
+/// The [`ClientInitOptions`] of a Python `name` and `metadata` dict.
+pub(crate) fn client_init_options(
+    py: Python<'_>,
+    name: Option<String>,
+    metadata: Option<Py<PyAny>>,
+) -> PyResult<ClientInitOptions> {
+    Ok(ClientInitOptions {
+        name,
+        metadata: metadata
+            .filter(|x| !x.is_none(py))
+            .map(|x| depythonize(x.bind(py)))
+            .transpose()?,
+    })
+}
+
 impl AsyncClient {
     pub fn new_from_client(client: Client) -> Self {
         AsyncClient {
@@ -206,15 +222,18 @@ impl AsyncClient {
 #[pymethods]
 impl AsyncClient {
     #[new]
-    #[pyo3(signature=(handle_request, handle_close=None, name=None))]
+    #[pyo3(signature=(handle_request, handle_close=None, name=None, metadata=None))]
     pub fn new(
+        py: Python<'_>,
         handle_request: Py<PyAny>,
         handle_close: Option<Py<PyAny>>,
         name: Option<String>,
+        metadata: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
+        let options = client_init_options(py, name, metadata)?;
         let handle_request = Arc::new(handle_request);
         let client = Client::new_with_callback(
-            name.as_deref(),
+            options,
             asyncfn!(handle_request, async move |msg| {
                 if let Some(fut) = Python::attach(move |py| -> PyResult<_> {
                     let ret = handle_request.call1(py, (PyBytes::new(py, &msg),))?;
@@ -300,6 +319,9 @@ impl AsyncClient {
     ///       on-disk (memory-mapped) storage backend instead of memory.
     ///     - `schema` - The columns of a [`Table`] derived from a `View`, in
     ///       place of the ones inferred from it.
+    ///     - `metadata` - Markdown descriptions of this [`Table`] and its
+    ///       columns, `{"description": ..., "columns": {name: {"description":
+    ///       ...}}}`, fixed for the life of the [`Table`].
     ///
     /// # Python Examples
     ///
@@ -309,7 +331,7 @@ impl AsyncClient {
     /// table = await client.table("x,y\n1,2\n3,4")
     /// ```
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature=(input, limit=None, index=None, name=None, format=None, page_to_disk=None, list_flatten=None, struct_flatten=None, map_flatten=None, schema=None))]
+    #[pyo3(signature=(input, limit=None, index=None, name=None, format=None, page_to_disk=None, list_flatten=None, struct_flatten=None, map_flatten=None, schema=None, metadata=None))]
     pub async fn table(
         &self,
         input: Py<PyAny>,
@@ -322,6 +344,7 @@ impl AsyncClient {
         struct_flatten: Option<Py<PyString>>,
         map_flatten: Option<Py<PyString>>,
         schema: Option<Py<PyDict>>,
+        metadata: Option<Py<PyAny>>,
     ) -> PyResult<AsyncTable> {
         let client = self.client.clone();
         let py_client = Python::attach(|_| self.clone());
@@ -333,6 +356,10 @@ impl AsyncClient {
                 struct_flatten: parse_struct_flatten(struct_flatten.map(|x| x.to_string()))?,
                 map_flatten: parse_map_flatten(map_flatten.map(|x| x.to_string()))?,
                 schema: schema.map(|x| parse_schema(py, x.bind(py))).transpose()?,
+                metadata: metadata
+                    .filter(|x| !x.is_none(py))
+                    .map(|x| depythonize(x.bind(py)))
+                    .transpose()?,
                 ..TableInitOptions::default()
             };
 
@@ -453,10 +480,31 @@ impl AsyncClient {
         self.client.get_hosted_table_names().await.into_pyerr()
     }
 
+    /// Retrieves the metadata of each hosted [`Table`] which has any, by name,
+    /// from this [`Client`]'s cache of its last listing when there is one.
+    ///
+    /// # Python Examples
+    ///
+    /// ```python
+    /// metadata = await client.get_hosted_table_metadata()
+    /// ```
+    pub async fn get_hosted_table_metadata(&self) -> PyResult<Py<PyAny>> {
+        let metadata = self.client.get_hosted_table_metadata().await.into_pyerr()?;
+        Python::attach(|py| Ok(pythonize::pythonize(py, &metadata)?.unbind()))
+    }
+
     /// Register a callback which is invoked whenever [`Client::table`] (on this
     /// [`Client`]) or [`Table::delete`] (on a [`Table`] belinging to this
     /// [`Client`]) are called.
-    pub async fn on_hosted_tables_update(&self, callback_py: Py<PyAny>) -> PyResult<u32> {
+    ///
+    /// With `metadata=True`, each notification also refreshes this
+    /// [`Client`]'s cache of hosted [`Table`] metadata.
+    #[pyo3(signature = (callback_py, metadata=false))]
+    pub async fn on_hosted_tables_update(
+        &self,
+        callback_py: Py<PyAny>,
+        metadata: bool,
+    ) -> PyResult<u32> {
         let callback = Box::new(move || {
             let callback = Python::attach(|py| Py::clone_ref(&callback_py, py));
             async move {
@@ -479,7 +527,7 @@ impl AsyncClient {
 
         let callback_id = self
             .client
-            .on_hosted_tables_update(callback)
+            .on_hosted_tables_update(callback, HostedTablesUpdateOptions { metadata })
             .await
             .into_pyerr()?;
         Ok(callback_id)
@@ -503,13 +551,39 @@ impl AsyncClient {
     }
 
     /// Terminates this [`Client`], cleaning up any [`crate::View`] handles the
-    /// [`Client`] has open as well as its callbacks.
+    /// [`Client`] has open as well as its callbacks, and freeing its name for
+    /// a new [`Client`].
     pub fn terminate(&self, py: Python<'_>) -> PyResult<()> {
+        self.client.release_name();
         if let Some(cb) = &*self.close_cb {
             cb.call0(py)?;
         }
 
         Ok(())
+    }
+
+    /// The name of this [`Client`], unique among this process's live
+    /// [`Client`]s.
+    pub fn get_name(&self) -> String {
+        self.client.get_name().to_owned()
+    }
+
+    /// The metadata this [`Client`] was created with, as a `dict`.
+    pub fn get_metadata(&self) -> PyResult<Py<PyAny>> {
+        Python::attach(|py| Ok(pythonize::pythonize(py, self.client.get_metadata())?.unbind()))
+    }
+
+    /// The display name of the server this [`Client`] is connected to, from
+    /// its handshake.
+    pub async fn get_server_name(&self) -> PyResult<Option<String>> {
+        self.client.get_server_name().await.into_pyerr()
+    }
+
+    /// The metadata of the server this [`Client`] is connected to, from its
+    /// handshake, as a `dict`.
+    pub async fn get_server_metadata(&self) -> PyResult<Py<PyAny>> {
+        let metadata = self.client.get_server_metadata().await.into_pyerr()?;
+        Python::attach(|py| Ok(pythonize::pythonize(py, &metadata)?.unbind()))
     }
 }
 
@@ -796,6 +870,20 @@ impl AsyncTable {
 
         let verdict: DescribeVerdict = self.table.describe(config).await.into_pyerr()?.into();
         Python::attach(|py| Ok(pythonize::pythonize(py, &verdict)?.unbind()))
+    }
+
+    /// Returns the metadata this [`Table`] was created with (its `metadata`
+    /// argument), as a `dict` with `description` and `columns` keys when set.
+    ///
+    /// # Examples
+    ///
+    /// ```python
+    /// metadata = table.metadata()
+    /// print(metadata["columns"]["Sales"]["description"])
+    /// ```
+    pub async fn metadata(&self) -> PyResult<Py<PyAny>> {
+        let metadata = self.table.metadata().await.into_pyerr()?;
+        Python::attach(|py| Ok(pythonize::pythonize(py, &metadata)?.unbind()))
     }
 
     /// Validates the given expressions.

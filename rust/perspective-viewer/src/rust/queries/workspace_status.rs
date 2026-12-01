@@ -56,6 +56,9 @@ pub struct StatusError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClientStatus {
     pub name: String,
+
+    /// The `Client`'s own description, from its construction.
+    pub description: Option<String>,
     pub is_default: bool,
 
     /// Whether the connection is up and the viewer has recovered from any
@@ -183,6 +186,7 @@ pub fn workspace_status(workspace: &Workspace) -> WorkspaceStatus {
             };
 
             ClientStatus {
+                description: client.get_metadata().description.clone(),
                 is_default: default.as_deref() == Some(name.as_str()),
                 is_open: lost.is_none(),
                 can_reconnect,

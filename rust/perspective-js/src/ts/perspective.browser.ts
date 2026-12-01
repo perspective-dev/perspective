@@ -16,6 +16,8 @@ export type * from "./virtual_server.ts";
 import * as psp_virtual from "./virtual_server.ts";
 import * as wasm_module from "../../dist/wasm/perspective-js.js";
 import * as api from "./wasm/browser.ts";
+import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
+import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
 import { host_supports_memory64 } from "./wasm/features.ts";
 import type { MigrateKind, MigrateResult, Validator } from "./wasm/migrate.ts";
 import {
@@ -103,8 +105,13 @@ function client_glue(): Promise<typeof psp> {
 
 export async function createMessageHandler(
     handler: psp_virtual.VirtualServerHandler,
+    options?: ServerInitOptions,
 ) {
-    return psp_virtual.createMessageHandler(await client_glue(), handler);
+    return psp_virtual.createMessageHandler(
+        await client_glue(),
+        handler,
+        options,
+    );
 }
 
 function is_wasm_source(
@@ -296,9 +303,10 @@ export function init_client(wasm: PerspectiveWasm, disable_stage_0 = false) {
 export async function make_client(
     send_request: (buffer: Uint8Array) => Promise<void>,
     close?: Function,
+    options?: ClientInitOptions,
 ) {
     const { Client } = await client_glue();
-    return new Client(send_request, close);
+    return new Client(send_request, close, options);
 }
 
 /**
@@ -339,18 +347,22 @@ async function get_worker(): Promise<Worker | MessagePort> {
     });
 }
 
-export async function websocket(url: string | URL) {
-    return await api.websocket(client_glue(), url);
+export async function websocket(
+    url: string | URL,
+    options?: ClientInitOptions,
+) {
+    return await api.websocket(client_glue(), url, options);
 }
 
 export async function worker(
     worker?: Promise<SharedWorker | Worker | MessagePort>,
+    options?: ClientInitOptions,
 ) {
     if (typeof worker === "undefined") {
         worker = get_worker();
     }
 
-    return await api.worker(client_glue(), resolve_server(), worker);
+    return await api.worker(client_glue(), resolve_server(), worker, options);
 }
 
 export default {

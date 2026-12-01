@@ -30,7 +30,7 @@ async fn process_message_loop(
     handler: impl VirtualServerHandler,
 ) -> Result<(), PerspectiveWSError> {
     use Message::*;
-    let mut processor = VirtualServer::new(handler);
+    let mut processor = VirtualServer::new(handler, Default::default());
     loop {
         match socket.recv().await {
             Some(Ok(Binary(msg))) => {

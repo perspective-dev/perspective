@@ -22,6 +22,7 @@
 
 import type * as perspective from "@perspective-dev/client";
 import { client_runtime } from "../wasm/registry.ts";
+import type { TableMetadata } from "../../../dist/ts-rs/TableMetadata.d.ts";
 import type { ColumnType } from "../../../dist/ts-rs/ColumnType.d.ts";
 import type { ViewConfig } from "../../../dist/ts-rs/ViewConfig.d.ts";
 import type {
@@ -206,18 +207,16 @@ function duckdbTypeToPsp(name: string): ColumnType {
     // Everything else renders as text: `varchar`, `enum(...)` (which
     // arrives dictionary-encoded), `json`, `uuid`, `blob`, `interval`,
     // and the nested types.
-    if (
-        !(
-            name.startsWith("varchar") ||
-            name === "utf8" ||
-            name.startsWith("enum") ||
-            ["json", "uuid", "blob", "bit", "interval"].includes(name) ||
-            name.startsWith("struct") ||
-            name.startsWith("map") ||
-            name.startsWith("union") ||
-            name.endsWith("[]")
-        )
-    ) {
+    if (!(
+        name.startsWith("varchar") ||
+        name === "utf8" ||
+        name.startsWith("enum") ||
+        ["json", "uuid", "blob", "bit", "interval"].includes(name) ||
+        name.startsWith("struct") ||
+        name.startsWith("map") ||
+        name.startsWith("union") ||
+        name.endsWith("[]")
+    )) {
         // Unknown, not fatal - the column still renders, as text.
         console.warn(`Unknown type '${name}'`);
     }
@@ -269,12 +268,12 @@ async function runQuery(
  * An implementation of Perspective's Virtual Server for `@duckdb/duckdb-wasm`.
  */
 export class DuckDBHandler implements perspective.VirtualServerHandler {
+    serverInitOptions = { name: "DuckDB Web Worker" };
     private db: duckdb.AsyncDuckDBConnection;
     private sqlBuilder: perspective.GenericSQLVirtualServerModel;
     constructor(db: duckdb.AsyncDuckDBConnection, mod?: typeof perspective) {
         mod ??= client_runtime()?.glue as unknown as
-            | typeof perspective
-            | undefined;
+            typeof perspective | undefined;
         if (mod === undefined) {
             throw new Error(
                 "perspective-js is not initialized yet: construct a DuckDBHandler once <perspective-viewer> is ready or a Client exists, or pass the wasm module",
@@ -299,6 +298,7 @@ export class DuckDBHandler implements perspective.VirtualServerHandler {
             expressions: true,
             view_derivations: true,
             expand_collapse: true,
+            metadata: true,
             window_aggregates: {
                 // `ema` is recursive and has no SQL window translation.
                 integer: WINDOW_AGGREGATES,
@@ -340,15 +340,20 @@ export class DuckDBHandler implements perspective.VirtualServerHandler {
         return results
             .map((row) => row.toJSON())
             .filter((json) => !json.temporary)
-            .map((json) => {
-                const database = json.database || "memory";
-                const path =
-                    json.schema && json.schema !== "main"
-                        ? [database, json.schema, json.name]
-                        : [database, json.name];
+            .map((json) =>
+                this.entityId(json.database, json.schema, json.name),
+            );
+    }
 
-                return this.sqlBuilder.tablePath(path);
-            });
+    /** The hosted table id of a relation, as `getHostedTables` names it. */
+    private entityId(database: string, schema: string, name: string) {
+        const catalog = database || "memory";
+        const path =
+            schema && schema !== "main"
+                ? [catalog, schema, name]
+                : [catalog, name];
+
+        return this.sqlBuilder.tablePath(path);
     }
 
     async tableSchema(tableId: string, config?: ViewConfig) {
@@ -366,6 +371,73 @@ export class DuckDBHandler implements perspective.VirtualServerHandler {
         }
 
         return schema;
+    }
+
+    /**
+     * The `COMMENT ON TABLE`, `COMMENT ON VIEW` and `COMMENT ON COLUMN` of
+     * each of `names` which has any.
+     */
+    async tableMetadata(names: string[]) {
+        const wanted = new Set(names);
+        const metadata = {} as Record<string, TableMetadata>;
+        const entry = (row: any) => {
+            const id = this.entityId(
+                row.database_name,
+                row.schema_name,
+                row.table_name,
+            );
+
+            if (!wanted.has(id)) {
+                return undefined;
+            }
+
+            return (metadata[id] ??= {});
+        };
+
+        const tables = await runQuery(
+            this.db,
+            `
+            SELECT database_name, schema_name, table_name, comment
+            FROM duckdb_tables()
+            WHERE comment IS NOT NULL
+            UNION ALL
+            SELECT database_name, schema_name, view_name, comment
+            FROM duckdb_views()
+            WHERE comment IS NOT NULL AND NOT internal
+        `,
+        );
+
+        for (const result of tables) {
+            const row = result.toJSON();
+            const target = entry(row);
+            if (target) {
+                target.description = row.comment;
+            }
+        }
+
+        const columns = await runQuery(
+            this.db,
+            `
+            SELECT database_name, schema_name, table_name, column_name, comment
+            FROM duckdb_columns()
+            WHERE comment IS NOT NULL
+        `,
+        );
+
+        for (const result of columns) {
+            const row = result.toJSON();
+            const target = row.column_name.startsWith("__")
+                ? undefined
+                : entry(row);
+
+            if (target) {
+                (target.columns ??= {})[row.column_name] = {
+                    description: row.comment,
+                };
+            }
+        }
+
+        return metadata;
     }
 
     async viewColumnSize(viewId: string, config: ViewConfig) {

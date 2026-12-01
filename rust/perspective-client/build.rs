@@ -95,6 +95,26 @@ fn prost_build() -> Result<()> {
                 "#[derive(serde::Deserialize)]  #[serde(rename_all = \"snake_case\")]",
             )
             .type_attribute("ExpressionError", "#[derive(serde::Deserialize)]")
+            .type_attribute("ColumnMetadata", "#[derive(serde::Deserialize, ts_rs::TS)]")
+            .field_attribute(
+                "ColumnMetadata.description",
+                "#[serde(default, skip_serializing_if = \"Option::is_none\")] #[ts(optional)]",
+            )
+            .type_attribute("ServerMetadata", "#[derive(serde::Deserialize, ts_rs::TS)]")
+            .field_attribute(
+                "ServerMetadata.description",
+                "#[serde(default, skip_serializing_if = \"Option::is_none\")] #[ts(optional)]",
+            )
+            .type_attribute("TableMetadata", "#[derive(serde::Deserialize, ts_rs::TS)]")
+            .field_attribute(
+                "TableMetadata.description",
+                "#[serde(default, skip_serializing_if = \"Option::is_none\")] #[ts(optional)]",
+            )
+            .field_attribute(
+                "TableMetadata.columns",
+                "#[serde(default, skip_serializing_if = \
+                 \"::std::collections::HashMap::is_empty\")] #[ts(optional, as = \"Option<_>\")]",
+            )
             .compile_protos(&[proto_file], &[include_path])
             .unwrap();
 

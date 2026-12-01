@@ -22,9 +22,9 @@ mod internal {
 
     #[tokio::test]
     async fn test_two_sync_clients_receive_messages_on_update() -> Result<(), Box<dyn Error>> {
-        let server = perspective::server::Server::new(None);
-        let client1 = LocalClient::new(&server);
-        let client2 = LocalClient::new(&server);
+        let server = perspective::server::Server::new(None, Default::default());
+        let client1 = LocalClient::new(&server, Default::default())?;
+        let client2 = LocalClient::new(&server, Default::default())?;
         let table = client1
             .table(
                 UpdateData::Csv("x,y\n1,2\n3,4".to_owned()).into(),
