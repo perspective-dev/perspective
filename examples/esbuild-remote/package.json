@@ -13,7 +13,6 @@
         "@perspective-dev/viewer": "workspace:^",
         "@perspective-dev/viewer-charts": "workspace:^",
         "@perspective-dev/viewer-datagrid": "workspace:^",
-        "superstore-arrow": "catalog:",
         "ws": "catalog:"
     },
     "devDependencies": {

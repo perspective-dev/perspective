@@ -17,7 +17,7 @@ use yew::prelude::*;
 use super::expr_edit_button::*;
 use crate::components::columns::dragdrop_list::*;
 use crate::components::columns::type_icon::TypeIcon;
-use crate::presentation::{ColumnSettingsTarget, Presentation};
+use crate::presentation::{OpenColumnSettings, Presentation};
 use crate::session::*;
 use crate::utils::*;
 
@@ -38,7 +38,7 @@ pub struct PivotColumnProps {
 
     /// Opens this column's settings, when the host offers them.
     #[prop_or_default]
-    pub on_open_expr_panel: Option<Callback<ColumnSettingsTarget>>,
+    pub on_open_expr_panel: Option<Callback<OpenColumnSettings>>,
 
     /// Is this column's settings panel open?
     #[prop_or_default]

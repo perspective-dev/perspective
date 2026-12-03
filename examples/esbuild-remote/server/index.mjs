@@ -10,66 +10,16 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-import { make_client, PerspectiveServer } from "@perspective-dev/client";
+import { make_session } from "@perspective-dev/client";
 import * as securities from "./securities.mjs";
-import { superstore_metadata } from "../shared/metadata.mjs";
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
-import { createRequire } from "node:module";
 import http from "node:http";
 import { WebSocketServer as HttpWebSocketServer } from "ws";
 
-// The server's name and description reach every connecting `Client` in its
-// handshake, and `<perspective-viewer>` shows them in the workspace panel.
-const server = new PerspectiveServer({
-    name: "esbuild-remote server",
-    metadata: {
-        description: [
-            "A Node.js `PerspectiveServer`, shared by every WebSocket client.",
-            "",
-            "Hosts the streaming `securities` table and copies of Superstore.",
-        ].join("\n"),
-    },
-});
-
-// A `Client` in this process, to create the server's tables with.
-const local_session = server.make_session(async (msg) => {
-    await local_client.handle_response(msg);
-});
-
-const local_client = make_client(
-    async (msg) => {
-        await local_session.handle_request(msg);
-    },
-    undefined,
-    { name: "server-local" },
-);
-
 // Don't need this table since it won't be read from node itself, just need
 // to create it so the WebSocket clients can find it.
-const _TABLE = await securities.getTable(local_client);
-
-// How many copies of superstore the server hosts.
-const SERVER_COPIES = 2;
-
-const superstore = await fs.readFile(
-    createRequire(import.meta.url).resolve(
-        "superstore-arrow/superstore.lz4.arrow",
-    ),
-);
-
-for (let i = 0; i < SERVER_COPIES; i++) {
-    await local_client.table(
-        superstore.buffer.slice(
-            superstore.byteOffset,
-            superstore.byteOffset + superstore.length,
-        ),
-        {
-            name: `superstore_server_${i}`,
-            metadata: superstore_metadata("the server"),
-        },
-    );
-}
+const _TABLE = await securities.getTable();
 
 const CONTENT_TYPES = {
     ".js": "text/javascript",
@@ -98,7 +48,7 @@ const app = new HttpWebSocketServer({
 
 app.on("connection", async (ws) => {
     console.log("Connecting websocket ...");
-    const session = server.make_session(async (proto) => {
+    const session = await make_session(async (proto) => {
         ws.send(buffer_to_arraybuffer(proto));
     });
 

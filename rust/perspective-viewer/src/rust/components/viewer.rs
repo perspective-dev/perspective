@@ -192,6 +192,7 @@ impl Component for PerspectiveViewer {
         let presentation_props = ctx.props().presentation.to_props(PtrEqRc::new(vec![]));
         let on_close_column_settings = ctx.link().callback(|_| OpenColumnSettings {
             target: None,
+            tab: None,
             sender: None,
             toggle: false,
         });
@@ -391,9 +392,10 @@ impl Component for PerspectiveViewer {
             SettingsPanelAutoWidth(w) => self.on_settings_panel_auto_width(ctx, w),
             OpenColumnSettings {
                 target,
+                tab,
                 sender,
                 toggle,
-            } => self.on_open_column_settings(ctx, target, sender, toggle),
+            } => self.on_open_column_settings(ctx, target, tab, sender, toggle),
             OpenSettingsWithColumn(target) => self.on_open_settings_with_column(ctx, target),
             ColumnSettingsPanelAutoWidth(w) => self.on_column_settings_panel_auto_width(ctx, w),
             ToggleColumnSettingsPin => self.on_toggle_column_settings_pin(ctx),

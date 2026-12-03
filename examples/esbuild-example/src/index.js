@@ -31,15 +31,8 @@ await perspective_viewer.init({
 const req = fetch(arrow);
 const viewer = document.createElement("perspective-viewer");
 document.body.append(viewer);
-const worker = await perspective.worker(undefined, {
-    name: "primary",
-    metadata: { description: "The first of this page's two Web Workers." },
-});
-
-const worker2 = await perspective.worker(undefined, {
-    name: "secondary",
-    metadata: { description: "The second of this page's two Web Workers." },
-});
+const worker = await perspective.worker();
+const worker2 = await perspective.worker();
 const resp = await req;
 const buffer = await resp.arrayBuffer();
 await worker.table(buffer, { name: "superstore1" });

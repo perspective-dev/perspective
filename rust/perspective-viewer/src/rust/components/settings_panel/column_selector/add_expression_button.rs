@@ -12,13 +12,13 @@
 
 use yew::prelude::*;
 
-use crate::presentation::{ColumnLocator, ColumnSettingsTarget};
+use crate::presentation::{ColumnLocator, ColumnSettingsTarget, OpenColumnSettings};
 use crate::utils::left_click;
 
 #[derive(Clone, PartialEq, Properties)]
 pub struct AddExpressionButtonProps {
     // Fires when this button is clicked.
-    pub on_open_expr_panel: Callback<ColumnSettingsTarget>,
+    pub on_open_expr_panel: Callback<OpenColumnSettings>,
 
     /// The column this butotn will open configuration for.
     pub selected_column: Option<ColumnLocator>,
@@ -30,7 +30,7 @@ pub struct AddExpressionButtonProps {
 pub fn AddExpressionButton(p: &AddExpressionButtonProps) -> Html {
     let onmousedown = left_click(
         p.on_open_expr_panel
-            .reform(|_| ColumnSettingsTarget::NewExpression),
+            .reform(|_| ColumnSettingsTarget::NewExpression.into()),
     );
 
     let class = if matches!(p.selected_column, Some(ColumnLocator::NewExpression)) {

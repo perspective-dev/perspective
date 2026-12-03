@@ -359,14 +359,22 @@ impl TablesTab {
                 let text = view.title.clone().unwrap_or_else(|| view.id.clone());
                 html! {
                     <div {class} key={view.id.clone()} data-panel={view.id.clone()}>
-                        <span
-                            class="ws-view-derive"
-                            title="Derive a table from this view"
-                            onclick={on_derive}
-                        />
-                        if is_active { <span class="ws-view-active" /> }
-                        <span class="ws-table-name" title={text.clone()} onclick={on_activate}>
-                            { text }
+                        // <span
+                        //     class="ws-view-derive"
+                        //     title="Derive a table from this view"
+                        //     onclick={on_derive}
+                        // />
+                        <span class="ws-view-activate" title={text.clone()} onclick={on_activate}>
+                            if is_active {
+                                <span class="ws-view-active" />
+                            } else {
+                                <span class="ws-table-spacer" />
+                            }
+                            <span
+                                class="ws-table-name"
+                            >
+                                { text }
+                            </span>
                         </span>
                         <span class="ws-view-close" title="Close this panel" onclick={on_close} />
                     </div>
