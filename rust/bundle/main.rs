@@ -137,6 +137,10 @@ fn bindgen(outdir: &Path, artifact: &str, profile: Profile) {
         .join(profile.dir())
         .join(format!("{artifact}.wasm"));
 
+    // `reference_types` is deprecated but the internal detection
+    // mechanism that replaces it fails silently with perspective's
+    // copmiler optimziations, namely `strip = true`.
+    #[allow(deprecated)]
     Bindgen::new()
         .web(true)
         .unwrap()
@@ -144,7 +148,7 @@ fn bindgen(outdir: &Path, artifact: &str, profile: Profile) {
         .input_path(input)
         .encode_into(EncodeInto::Always)
         .typescript(true)
-        // .reference_types(true)
+        .reference_types(true)
         .out_name(&format!("{}.wasm", artifact.replace('_', "-")))
         .generate(outdir)
         .unwrap();

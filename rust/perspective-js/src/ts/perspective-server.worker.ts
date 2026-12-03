@@ -28,9 +28,11 @@ async function handleMessage(this: MessagePort, msg: MessageEvent) {
         if (!GLOBAL_SERVER) {
             const module = await compile_perspective(msg.data.args[0]);
 
+            const server = msg.data.args[1];
             GLOBAL_SERVER = new PerspectiveServer(module, {
                 on_poll_request: () => POLL_THREAD.on_poll_request(),
-                name: "Perspective Web Worker",
+                name: server?.name ?? "Perspective Web Worker",
+                metadata: server?.metadata,
             });
 
             POLL_THREAD = new PerspectivePollThread(GLOBAL_SERVER);

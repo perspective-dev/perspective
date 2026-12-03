@@ -255,6 +255,7 @@ pub(super) fn inject_active_callbacks(
 
                 msgs.push(OpenColumnSettings {
                     target: ocs.target.filter(|_| still_open),
+                    tab: None,
                     sender: None,
                     toggle: false,
                 });

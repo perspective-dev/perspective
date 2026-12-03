@@ -26,17 +26,19 @@ impl PerspectiveViewer {
     pub(super) fn column_settings_for(
         &self,
         target: Option<ColumnSettingsTarget>,
+        tab: Option<ColumnSettingsTab>,
     ) -> OpenColumnSettings {
-        let preferred = match &target {
-            Some(ColumnSettingsTarget::NewExpression) => ColumnSettingsTab::Attributes,
-            Some(ColumnSettingsTarget::Column(name)) => {
+        let preferred = match (&target, tab) {
+            (None, _) => return OpenColumnSettings::default(),
+            (_, Some(tab)) => tab,
+            (Some(ColumnSettingsTarget::NewExpression), None) => ColumnSettingsTab::Attributes,
+            (Some(ColumnSettingsTarget::Column(name)), None) => {
                 if self.session_props.is_column_active(name) {
                     ColumnSettingsTab::Style
                 } else {
                     ColumnSettingsTab::Attributes
                 }
             },
-            None => return OpenColumnSettings::default(),
         };
 
         let settings = OpenColumnSettings { target, tab: None };
@@ -74,7 +76,7 @@ impl PerspectiveViewer {
         target: ColumnSettingsTarget,
     ) -> bool {
         if self.settings_open {
-            self.on_open_column_settings(ctx, Some(target), None, false)
+            self.on_open_column_settings(ctx, Some(target), None, None, false)
         } else {
             self.init_toggle_settings_task(ctx, Some(true), true, None, Some(target));
             false
@@ -85,16 +87,19 @@ impl PerspectiveViewer {
         &mut self,
         ctx: &Context<Self>,
         target: Option<ColumnSettingsTarget>,
+        tab: Option<ColumnSettingsTab>,
         sender: Option<Sender<()>>,
         toggle: bool,
     ) -> bool {
         let open_column_settings = ctx.props().presentation.get_open_column_settings();
-        if target == open_column_settings.target {
+        if target == open_column_settings.target
+            && tab.is_none_or(|tab| open_column_settings.tab == Some(tab))
+        {
             if toggle {
                 ctx.props().presentation.set_open_column_settings(None);
             }
         } else {
-            let open_column_settings = self.column_settings_for(target.clone());
+            let open_column_settings = self.column_settings_for(target.clone(), tab);
             ctx.props()
                 .presentation
                 .set_open_column_settings(Some(open_column_settings));

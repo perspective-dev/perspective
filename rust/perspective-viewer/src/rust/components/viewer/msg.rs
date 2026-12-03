@@ -107,6 +107,7 @@ pub enum PerspectiveViewerMsg {
     ColumnSettingsTabChanged(ColumnSettingsTab),
     OpenColumnSettings {
         target: Option<ColumnSettingsTarget>,
+        tab: Option<ColumnSettingsTab>,
         sender: Option<Sender<()>>,
         toggle: bool,
     },

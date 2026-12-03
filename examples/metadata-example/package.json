@@ -1,0 +1,23 @@
+{
+    "name": "metadata-example",
+    "private": true,
+    "version": "5.10.0",
+    "description": "An example app showing table and column metadata in `@perspective-dev/viewer`.",
+    "scripts": {
+        "build": "node build.js",
+        "start": "node build.js && http-server dist"
+    },
+    "keywords": [],
+    "license": "Apache-2.0",
+    "dependencies": {
+        "@perspective-dev/client": "workspace:^",
+        "@perspective-dev/viewer": "workspace:^",
+        "@perspective-dev/viewer-charts": "workspace:^",
+        "@perspective-dev/viewer-datagrid": "workspace:^",
+        "superstore-arrow": "catalog:"
+    },
+    "devDependencies": {
+        "esbuild": "catalog:",
+        "http-server": "catalog:"
+    }
+}

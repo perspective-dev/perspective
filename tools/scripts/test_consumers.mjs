@@ -50,6 +50,7 @@ const CONSUMER = path.join(ROOT, "examples/bundler-test");
 const EXAMPLES = [
     ["bundler-test", "build"],
     ["esbuild-example", "build"],
+    ["metadata-example", "build"],
     ["esbuild-duckdb-virtual", "build"],
     ["esbuild-clickhouse-virtual", "build"],
     ["react-example", "build"],

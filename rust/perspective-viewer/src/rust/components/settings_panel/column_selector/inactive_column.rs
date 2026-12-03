@@ -18,7 +18,7 @@ use yew::prelude::*;
 use crate::components::columns::expr_edit_button::*;
 use crate::components::columns::type_icon::TypeIcon;
 use crate::config::ColumnSelectMode;
-use crate::presentation::{ColumnSettingsTarget, Presentation};
+use crate::presentation::{OpenColumnSettings, Presentation};
 use crate::renderer::*;
 use crate::session::*;
 use crate::tasks::apply_and_render;
@@ -61,7 +61,7 @@ pub struct InactiveColumnProps {
     pub onselect: Callback<()>,
 
     /// Fires when this column's expression/config button is clicked.
-    pub on_open_expr_panel: Callback<ColumnSettingsTarget>,
+    pub on_open_expr_panel: Callback<OpenColumnSettings>,
 
     // State
     pub presentation: Presentation,
