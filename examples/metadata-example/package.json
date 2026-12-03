@@ -1,7 +1,7 @@
 {
     "name": "metadata-example",
     "private": true,
-    "version": "5.10.0",
+    "version": "5.11.0",
     "description": "An example app showing table and column metadata in `@perspective-dev/viewer`.",
     "scripts": {
         "build": "node build.js",

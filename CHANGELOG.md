@@ -1,6 +1,23 @@
+# [v5.11.0](https://github.com/perspective-dev/perspective/releases/tag/v5.11.0)
+
+_3 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.10.0...v5.11.0))
+
+Features
+
+- Column and Table metadata [#3301](https://github.com/perspective-dev/perspective/pull/3301)
+- `Table` and `Client` management for `&lt;perspective-viewer&gt;` [#3299](https://github.com/perspective-dev/perspective/pull/3299)
+
+Fixes
+
+- Generate agent tool schemas via `schemars` [#3300](https://github.com/perspective-dev/perspective/pull/3300)
+
+Misc
+
+- Add `metadata-example` [#3305](https://github.com/perspective-dev/perspective/pull/3305)
+
 # [v5.10.0](https://github.com/perspective-dev/perspective/releases/tag/v5.10.0)
 
-_23 November 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.9.4...v5.10.0))
+_22 November 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.9.4...v5.10.0))
 
 Features
 
