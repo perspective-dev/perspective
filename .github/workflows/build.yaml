@@ -1164,6 +1164,7 @@ jobs:
         needs: [build_python, build_js]
         if: startsWith(github.ref, 'refs/tags/v')
         runs-on: ${{ matrix.os }}
+        timeout-minutes: 60
         strategy:
             fail-fast: false
             matrix:
@@ -1223,6 +1224,7 @@ jobs:
     benchmark_js:
         needs: [build_js]
         if: startsWith(github.ref, 'refs/tags/v')
+        timeout-minutes: 60
         strategy:
             matrix:
                 os: [ubuntu-22.04]
