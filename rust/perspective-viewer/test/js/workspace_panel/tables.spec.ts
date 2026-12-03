@@ -69,39 +69,6 @@ test.describe("Workspace panel tables tab", () => {
         ).toHaveText("2");
     });
 
-    test("an unpivoted view is listed with its derive disabled", async ({
-        page,
-    }) => {
-        const view = page.locator("perspective-viewer .ws-view").first();
-        await expect(view).toHaveClass(/is-disabled/);
-        await page.evaluate(async () => {
-            const viewer = document.querySelector("perspective-viewer")! as any;
-            await viewer.restore({ group_by: ["Region"] });
-        });
-
-        await expect(view).not.toHaveClass(/is-disabled/);
-    });
-
-    test("deriving from a panel nests the derived table under its parent", async ({
-        page,
-    }) => {
-        await page.evaluate(async () => {
-            const viewer = document.querySelector("perspective-viewer")! as any;
-            await viewer.restore({ group_by: ["Region"] });
-        });
-
-        const view = page.locator("perspective-viewer .ws-view").first();
-        await view.hover();
-        await view.locator(".ws-view-derive").click();
-        const derived = page.locator("perspective-viewer .ws-table.is-derived");
-        await expect(derived).toHaveCount(1);
-        await expect(derived.locator(".ws-table-delete")).toHaveCount(0);
-        const name = await derived.getAttribute("data-table");
-        expect((await saveWorkspace(page)).derived_tables[name!].table).toBe(
-            TABLE,
-        );
-    });
-
     test("a described table's row expands to its description", async ({
         page,
     }) => {

@@ -59,7 +59,7 @@ pub struct SettingsPanelProps {
     #[prop_or_default]
     pub can_reconnect: bool,
     pub on_resize: Rc<PubSub<()>>,
-    pub on_select_column: Callback<Option<ColumnSettingsTarget>>,
+    pub on_select_column: Callback<OpenColumnSettings>,
     pub on_debug: Callback<()>,
     pub is_debug: bool,
 
@@ -322,7 +322,7 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
         props.on_select_tab.clone(),
         move |_: PointerEvent, on_select_tab| {
             on_select_tab.emit(SelectedTab::Debug);
-            cb1.emit(None)
+            cb1.emit(OpenColumnSettings::default())
         },
     );
 
@@ -331,7 +331,7 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
         props.on_select_tab.clone(),
         move |_: PointerEvent, on_select_tab| {
             on_select_tab.emit(SelectedTab::Plugin);
-            cb2.emit(None)
+            cb2.emit(OpenColumnSettings::default())
         },
     );
 
@@ -348,9 +348,7 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
         }
     };
 
-    let on_open_expr_panel = use_callback(props.on_select_column.clone(), |c, on_select| {
-        on_select.emit(Some(c))
-    });
+    let on_open_expr_panel = props.on_select_column.clone();
 
     html! {
         <div

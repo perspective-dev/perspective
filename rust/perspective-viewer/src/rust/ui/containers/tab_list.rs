@@ -46,10 +46,10 @@ impl<T: TabItem> Component for TabList<T> {
     type Message = TabListMsg;
     type Properties = TabListProps<T>;
 
-    fn create(_ctx: &yew::Context<Self>) -> Self {
+    fn create(ctx: &yew::Context<Self>) -> Self {
         Self {
             t: std::marker::PhantomData,
-            selected_idx: 0,
+            selected_idx: ctx.props().selected_tab.unwrap_or_default(),
         }
     }
 

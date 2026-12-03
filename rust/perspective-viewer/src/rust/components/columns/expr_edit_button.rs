@@ -12,7 +12,7 @@
 
 use yew::prelude::*;
 
-use crate::presentation::ColumnSettingsTarget;
+use crate::presentation::{ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings};
 use crate::utils::left_click;
 
 #[derive(PartialEq, Clone, Properties)]
@@ -28,7 +28,7 @@ pub struct ExprEditButtonProps {
     pub is_window: bool,
 
     /// Fires when the config/expresison button is clicked.
-    pub on_open_expr_panel: Callback<ColumnSettingsTarget>,
+    pub on_open_expr_panel: Callback<OpenColumnSettings>,
 
     /// Is the expression/config panel open?
     pub is_editing: bool,
@@ -48,7 +48,14 @@ pub struct ExprEditButtonProps {
 pub fn ExprEditButton(p: &ExprEditButtonProps) -> Html {
     let onmousedown = left_click(yew::use_callback(p.clone(), |_, p| {
         p.on_open_expr_panel
-            .emit(ColumnSettingsTarget::Column(p.name.clone()))
+            .emit(ColumnSettingsTarget::Column(p.name.clone()).into())
+    }));
+
+    let on_info_mousedown = left_click(yew::use_callback(p.clone(), |_, p| {
+        p.on_open_expr_panel.emit(OpenColumnSettings {
+            target: Some(ColumnSettingsTarget::Column(p.name.clone())),
+            tab: Some(ColumnSettingsTab::Info),
+        })
     }));
 
     let mut class = classes!("expression-edit-button");
@@ -64,7 +71,7 @@ pub fn ExprEditButton(p: &ExprEditButtonProps) -> Html {
 
     html! {
         <>
-            if p.has_info { <span class="column-info-indicator" /> }
+            if p.has_info { <span class="column-info-indicator" onmousedown={on_info_mousedown} /> }
             <span {onmousedown} {class}><span class="icon" /></span>
         </>
     }

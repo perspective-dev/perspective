@@ -33,6 +33,7 @@ import type { WasmSource } from "./wasm/registry.ts";
 
 export { host_supports_memory64 } from "./wasm/features.ts";
 export { init } from "./wasm/registry.ts";
+export type { WorkerInitOptions } from "./wasm/browser.ts";
 export type {
     InitOptions,
     WasmBinary,
@@ -356,7 +357,7 @@ export async function websocket(
 
 export async function worker(
     worker?: Promise<SharedWorker | Worker | MessagePort>,
-    options?: ClientInitOptions,
+    options?: api.WorkerInitOptions,
 ) {
     if (typeof worker === "undefined") {
         worker = get_worker();

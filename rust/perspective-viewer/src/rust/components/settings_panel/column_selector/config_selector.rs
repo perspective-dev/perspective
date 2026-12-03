@@ -31,7 +31,7 @@ use crate::components::settings_panel::column_selector::config_selector::filter_
     FilterDropDownElement, FilterDropDownPortal,
 };
 use crate::config::PluginStaticConfig;
-use crate::presentation::{ColumnLocator, ColumnSettingsTarget, Presentation};
+use crate::presentation::{ColumnLocator, OpenColumnSettings, Presentation};
 use crate::queries::has_column_settings;
 use crate::renderer::*;
 use crate::session::drag_drop_update::*;
@@ -45,7 +45,7 @@ pub struct ConfigSelectorProps {
     pub onselect: Callback<()>,
 
     /// Opens a pivot column's settings, so its format config is reachable.
-    pub on_open_expr_panel: Callback<ColumnSettingsTarget>,
+    pub on_open_expr_panel: Callback<OpenColumnSettings>,
 
     /// The column whose settings sidebar is open, threaded as a VALUE prop so
     /// closing or retargeting the sidebar clears this pill's open indicator.

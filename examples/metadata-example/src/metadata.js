@@ -10,29 +10,32 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-// Table and column metadata shared by the server and the browser client, which
-// `<perspective-viewer>` shows in the workspace panel and in each column's
-// settings "Info" tab.
-
-export const SECURITIES_METADATA = {
-    description: [
-        "Randomly generated **quotes**, streamed from the server.",
-        "",
-        "The server appends a batch of rows on a timer and keeps the most recent rows only, so this table never stops updating.",
-    ].join("\n"),
-    columns: {
-        name: { description: "The security's ticker symbol." },
-        client: { description: "The (fictional) client who placed the quote." },
-        lastUpdate: { description: "When the server generated this row." },
-        chg: {
-            description: "Percent change, uniformly random in `[-10, 10)`.",
+/** The `ServerInitOptions` of Web Worker `i`'s engine. */
+export function worker_server_options(i) {
+    return {
+        name: `Web Worker ${i}`,
+        metadata: {
+            description: [
+                `The Perspective engine running in **Web Worker ${i}**.`,
+                "",
+                "Each `perspective.worker()` call starts its own engine, private to this page.",
+            ].join("\n"),
         },
-        bid: { description: "Bid price, uniformly random in `[90, 100)`." },
-        ask: { description: "Ask price, uniformly random in `[100, 110)`." },
-        vol: { description: "Volume, uniformly random in `[100, 110)`." },
-    },
-};
+    };
+}
 
+/** The `perspective.worker()` options of Web Worker `i`'s `Client` and engine. */
+export function worker_client_options(i) {
+    return {
+        name: `worker-${i}`,
+        metadata: {
+            description: `A \`Client\` connected to Web Worker **${i}** over \`postMessage\`.`,
+        },
+        server: worker_server_options(i),
+    };
+}
+
+/** The `TableMetadata` of a copy of Superstore, hosted by `host`. */
 export function superstore_metadata(host) {
     return {
         description: `A copy of the **Superstore** sample dataset, hosted by ${host}: one row per order line.`,
@@ -52,7 +55,9 @@ export function superstore_metadata(host) {
                 description:
                     "The kind of customer:\n\n- Consumer\n- Corporate\n- Home Office",
             },
+            Region: { description: "The US Census region of the customer." },
             Sales: { description: "The order line's **sales**, in USD." },
+            Quantity: { description: "How many units were ordered." },
             Profit: {
                 description:
                     "What the store made on this order line, in USD.\n\n> Can be negative.",

@@ -125,7 +125,7 @@ impl PerspectiveViewer {
             SettingsUpdate::Update(force) if force != self.settings_open => {
                 let ocs = column
                     .filter(|_| force)
-                    .map(|target| self.column_settings_for(Some(target)));
+                    .map(|target| self.column_settings_for(Some(target), None));
 
                 if ocs.is_some() {
                     self.settings_geometry.selected_tab = SelectedTab::Query;

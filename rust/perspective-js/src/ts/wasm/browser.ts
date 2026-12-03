@@ -14,6 +14,13 @@ import type * as psp from "../../../dist/wasm/perspective-js.d.ts";
 
 import * as psp_websocket from "../websocket.ts";
 import type { ClientInitOptions } from "../../../dist/ts-rs/ClientInitOptions.d.ts";
+import type { ServerInitOptions } from "../../../dist/ts-rs/ServerInitOptions.d.ts";
+
+/** Options for `worker()`: the `Client`'s, plus the Web Worker server's identity. */
+export interface WorkerInitOptions extends ClientInitOptions {
+    /** The Web Worker server's name and metadata; a `SharedWorker` keeps its first. */
+    server?: ServerInitOptions;
+}
 
 function invert_promise<T>(): [
     (t: T) => void,
@@ -36,6 +43,7 @@ function invert_promise<T>(): [
 async function _init(
     ws: MessagePort | Worker,
     wasm: WebAssembly.Module | undefined,
+    server: ServerInitOptions | undefined,
 ) {
     const [sender, receiver] = invert_promise();
     ws.addEventListener("message", function listener(resp) {
@@ -50,7 +58,7 @@ async function _init(
 
     ws.onmessageerror = console.error;
     ws.postMessage(
-        { cmd: "init", args: [wasm] },
+        { cmd: "init", args: [wasm, server] },
         {
             transfer:
                 wasm === undefined || wasm instanceof WebAssembly.Module
@@ -72,8 +80,9 @@ export async function worker(
     module: Promise<typeof psp>,
     server_wasm: Promise<WebAssembly.Module> | undefined,
     perspective_wasm_worker: Promise<SharedWorker | Worker | MessagePort>,
-    options?: ClientInitOptions,
+    options?: WorkerInitOptions,
 ) {
+    const { server, ...client_options } = options ?? {};
     const [wasm, webworker]: [
         WebAssembly.Module | undefined,
         SharedWorker | Worker | MessagePort,
@@ -109,10 +118,10 @@ export async function worker(
             close();
             await client.handle_error("Worker terminated");
         },
-        options,
+        client_options,
     );
 
-    await _init(port, wasm);
+    await _init(port, wasm, server);
     port.onmessage = (json: MessageEvent<Uint8Array>) => {
         client.handle_response(json.data);
     };

@@ -30,7 +30,7 @@ use self::derived_control::DerivedControl;
 use self::inactive_column::*;
 use crate::components::columns::column_dropdown::{ColumnDropDownElement, ColumnDropDownPortal};
 use crate::config::PluginStaticConfig;
-use crate::presentation::{ColumnLocator, ColumnSettingsTarget, DragDropContainer, Presentation};
+use crate::presentation::{ColumnLocator, DragDropContainer, OpenColumnSettings, Presentation};
 use crate::queries::{ActiveColumnState, ActiveColumnStateData, ColumnsIteratorSet};
 use crate::renderer::*;
 use crate::session::drag_drop_update::*;
@@ -43,7 +43,7 @@ use crate::workspace::Workspace;
 #[derive(Properties)]
 pub struct ColumnSelectorProps {
     /// Fires when the expression/config column is open.
-    pub on_open_expr_panel: Callback<ColumnSettingsTarget>,
+    pub on_open_expr_panel: Callback<OpenColumnSettings>,
 
     /// This is passed to the add_expression_button for styling.
     pub selected_column: Option<ColumnLocator>,

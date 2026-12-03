@@ -816,15 +816,32 @@ export async function waitPinnedTooltip(
     }, timeoutMs);
 }
 
+export interface PinnedTooltipHit {
+    x: number;
+    y: number;
+    cells: string[];
+}
+
+export interface SweepOptions {
+    step?: { x: number; y: number };
+    minDistinct?: number;
+    settleMs?: number;
+}
+
 /** Click a grid over the plot and collect distinct pinned tooltips, stopping once `minDistinct` are found. */
 export async function sweepPinnedTooltips(
     page: Page,
-    options: {
-        step?: { x: number; y: number };
-        minDistinct?: number;
-        settleMs?: number;
-    } = {},
+    options: SweepOptions = {},
 ): Promise<string[][]> {
+    const hits = await sweepPinnedTooltipHits(page, options);
+    return hits.map((hit) => hit.cells);
+}
+
+/** As `sweepPinnedTooltips`, keeping the page coordinates each tooltip was first pinned at. */
+export async function sweepPinnedTooltipHits(
+    page: Page,
+    options: SweepOptions = {},
+): Promise<PinnedTooltipHit[]> {
     const step = options.step ?? { x: 0.02, y: 0.05 };
     const minDistinct = options.minDistinct ?? 8;
     const settleMs = options.settleMs ?? 100;
@@ -845,14 +862,20 @@ export async function sweepPinnedTooltips(
         return [];
     }
 
-    const seen = new Map<string, string[]>();
+    const seen = new Map<string, PinnedTooltipHit>();
     for (let fx = 0.05; fx <= 0.96; fx += step.x) {
         for (let fy = 0.05; fy <= 0.96; fy += step.y) {
-            await page.mouse.move(box.x + box.w * fx, box.y + box.h * fy);
-            await page.mouse.click(box.x + box.w * fx, box.y + box.h * fy);
+            const x = box.x + box.w * fx;
+            const y = box.y + box.h * fy;
+            await page.mouse.move(x, y);
+            await page.mouse.click(x, y);
             const cells = await waitPinnedTooltip(page, settleMs);
             if (cells && cells.length > 0) {
-                seen.set(JSON.stringify(cells), cells);
+                const key = JSON.stringify(cells);
+                if (!seen.has(key)) {
+                    seen.set(key, { x, y, cells });
+                }
+
                 if (seen.size >= minDistinct) {
                     return [...seen.values()];
                 }
@@ -861,6 +884,55 @@ export async function sweepPinnedTooltips(
     }
 
     return [...seen.values()];
+}
+
+/** Poll until no tooltip is pinned, for up to `timeoutMs`. */
+export async function waitTooltipDismissed(
+    page: Page,
+    timeoutMs: number,
+): Promise<boolean> {
+    return await page.evaluate(async (timeoutMs) => {
+        const deadline = performance.now() + timeoutMs;
+        for (;;) {
+            const host = document.querySelector(
+                'perspective-viewer > [slot]:not([slot^="tab-"])',
+            );
+
+            if (!host?.shadowRoot?.querySelector(".webgl-tooltip")) {
+                return true;
+            }
+
+            if (performance.now() >= deadline) {
+                return false;
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+    }, timeoutMs);
+}
+
+/** Click each of `points` again and collect the tooltip it pins now, dismissing the prior pin first. */
+export async function repinTooltips(
+    page: Page,
+    points: { x: number; y: number }[],
+    settleMs = 100,
+): Promise<string[][]> {
+    const out: string[][] = [];
+    for (const { x, y } of points) {
+        await page.mouse.move(x, y);
+        if ((await readPinnedTooltip(page)) !== null) {
+            await page.mouse.click(x, y);
+            await waitTooltipDismissed(page, 1000);
+        }
+
+        await page.mouse.click(x, y);
+        const cells = await waitPinnedTooltip(page, settleMs);
+        if (cells && cells.length > 0) {
+            out.push(cells);
+        }
+    }
+
+    return out;
 }
 
 export async function viewYearRange(

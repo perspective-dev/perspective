@@ -113,4 +113,13 @@ impl OpenColumnSettings {
     }
 }
 
+impl From<ColumnSettingsTarget> for OpenColumnSettings {
+    fn from(target: ColumnSettingsTarget) -> Self {
+        Self {
+            target: Some(target),
+            tab: None,
+        }
+    }
+}
+
 impl TabItem for ColumnSettingsTab {}

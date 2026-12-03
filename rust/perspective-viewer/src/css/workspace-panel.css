@@ -101,7 +101,7 @@
 
             > summary {
                 gap: 0px 8px;
-                padding: 8px 6px 8px 8px;
+                padding: 8px 8px 8px 8px;
                 display: grid;
                 grid-template-rows: auto auto;
                 grid-template-columns: 8px 0fr 1fr 0fr 0fr;
@@ -210,6 +210,11 @@
             text-overflow: ellipsis;
         }
 
+        .ws-client-panels,
+        .ws-table-consumers {
+            width: 13px;
+        }
+
         .ws-client-default,
         .ws-client-panels,
         .ws-table-consumers {
@@ -254,11 +259,14 @@
 
         .ws-table,
         .ws-view {
-            min-height: 20px;
+            min-height: 24px;
+            max-height: 24px;
+            height: 24px;
         }
 
         .ws-view-active {
             flex: 0 0 12px;
+            margin: 0 4px;
             width: 12px;
             height: 12px;
             pointer-events: none;
@@ -273,21 +281,27 @@
             mask-position: center;
         }
 
-        .ws-view .ws-table-name {
+        .ws-view-activate {
             flex: 1 1 auto;
+            min-width: 0;
             border-radius: 2px;
             cursor: pointer;
             display: inline-flex;
             align-self: stretch;
             align-items: center;
+            gap: 4px;
 
             &:hover {
                 color: var(--psp--background-color);
                 background-color: var(--psp--color);
+
+                .ws-table-spacer {
+                    border-color: transparent;
+                }
             }
         }
 
-        .ws-view.is-active .ws-table-name {
+        .ws-view.is-active .ws-view-activate {
             cursor: default;
 
             &:hover {
@@ -428,7 +442,7 @@
             font-size: 0.9em;
         }
 
-        .ws-view.is-disabled {
+        /* .ws-view.is-disabled {
             .ws-table-name {
                 color: var(--psp-inactive--color);
             }
@@ -438,7 +452,7 @@
                 cursor: not-allowed;
                 opacity: 0.2;
             }
-        }
+        } */
 
         .ws-views {
             padding-top: 6px;

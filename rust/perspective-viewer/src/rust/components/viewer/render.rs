@@ -82,11 +82,14 @@ impl PerspectiveViewer {
             class.push("titled");
         }
 
-        let on_open_expr_panel = ctx.link().callback(|c| OpenColumnSettings {
-            target: c,
-            sender: None,
-            toggle: true,
-        });
+        let on_open_expr_panel = ctx.link().callback(
+            |c: crate::presentation::OpenColumnSettings| OpenColumnSettings {
+                toggle: c.tab.is_none(),
+                target: c.target,
+                tab: c.tab,
+                sender: None,
+            },
+        );
 
         let on_close_settings = ctx
             .link()

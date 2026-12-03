@@ -12,11 +12,11 @@
 
 import type { ViewerConfigUpdate } from "@perspective-dev/viewer";
 import { expect, test } from "@perspective-dev/test";
-import type { Page } from "@playwright/test";
 import {
     gotoBasic,
+    repinTooltips,
     restoreChart,
-    sweepPinnedTooltips,
+    sweepPinnedTooltipHits,
     tooltipValue,
 } from "./helpers";
 
@@ -28,9 +28,9 @@ const DATETIME_X: ViewerConfigUpdate = {
     sort: [["Order Date", "asc"]],
 } as ViewerConfigUpdate;
 
-async function datesBySales(page: Page): Promise<Map<string, string>> {
+function datesBySales(tooltips: string[][]): Map<string, string> {
     const out = new Map<string, string>();
-    for (const cells of await sweepPinnedTooltips(page)) {
+    for (const cells of tooltips) {
         const sales = tooltipValue(cells, "Sales");
         const date = tooltipValue(cells, "Order Date");
         if (sales !== undefined && date !== undefined) {
@@ -49,7 +49,8 @@ test.describe("Charts under config defaults", () => {
     test("tooltips follow a timezone default", async ({ page }) => {
         test.setTimeout(120_000);
         await restoreChart(page, DATETIME_X);
-        const before = await datesBySales(page);
+        const hits = await sweepPinnedTooltipHits(page, { minDistinct: 3 });
+        const before = datesBySales(hits.map((hit) => hit.cells));
         await page.evaluate(async () => {
             const Viewer = customElements.get("perspective-viewer") as any;
             Viewer.setColumnConfigDefaults(
@@ -60,7 +61,7 @@ test.describe("Charts under config defaults", () => {
             await document.querySelector("perspective-viewer")!.flush();
         });
 
-        const after = await datesBySales(page);
+        const after = datesBySales(await repinTooltips(page, hits));
         const shared = [...after.keys()].filter((sales) => before.has(sales));
         expect(shared.length).toBeGreaterThan(0);
         for (const sales of shared) {

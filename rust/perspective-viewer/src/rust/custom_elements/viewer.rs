@@ -2340,6 +2340,7 @@ impl PerspectiveViewerElement {
             this.root.borrow().as_ref().into_apierror()?.send_message(
                 PerspectiveViewerMsg::OpenColumnSettings {
                     target,
+                    tab: None,
                     sender: Some(sender),
                     toggle: was_active,
                 },

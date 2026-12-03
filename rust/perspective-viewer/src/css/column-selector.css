@@ -222,12 +222,17 @@
     span.column-info-indicator {
         flex: 0 0 auto;
         margin-left: auto;
+        margin-right: 2px;
         padding: 0 3px;
-        color: var(--psp--color);
+        color: var(--psp-inactive--color);
         font-size: 10px;
         font-weight: bold;
         line-height: 1;
-        pointer-events: none;
+        cursor: pointer;
+
+        &:hover {
+            color: var(--psp--color);
+        }
 
         &:before {
             content: "?";
