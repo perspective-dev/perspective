@@ -173,7 +173,16 @@ async function benchmark_node_version(version, benchmarks_table) {
         },
     });
 
-    let cont;
+    let cont, fail;
+    worker.on("exit", (code, signal) => {
+        fail(
+            new Error(
+                `Benchmark process for ${version.path} exited before finishing (code ${code}, signal ${signal})`,
+            ),
+        );
+    });
+
+    worker.on("error", (error) => fail(error));
     worker.on("message", (details) => {
         if (details.finished) {
             cont();
@@ -194,10 +203,12 @@ async function benchmark_node_version(version, benchmarks_table) {
         stats,
     });
 
-    await new Promise((r) => {
-        cont = r;
+    await new Promise((resolve, reject) => {
+        cont = resolve;
+        fail = reject;
     });
 
+    worker.removeAllListeners("exit");
     worker.kill();
     return { stats };
 }
@@ -341,28 +352,37 @@ export async function suite(
                 s = await start_server_callback(versions[i], i);
             }
 
-            await Promise.all([
-                benchmark_node_version(
-                    { path: versions[i], i },
-                    benchmarks_table,
-                ),
-                // benchmark_puppeteer_version(
-                //     { path: versions[i], i },
-                //     benchmarks_table
-                // ),
-                // benchmark_version({ path: versions[i], i }, benchmarks_table),
-                // benchmark_version({ path: versions[i], i }, benchmarks_table),
-                // benchmark_version({ path: versions[i], i }, benchmarks_table),
-            ]);
+            try {
+                await Promise.all([
+                    benchmark_node_version(
+                        { path: versions[i], i },
+                        benchmarks_table,
+                    ),
+                    // benchmark_puppeteer_version(
+                    //     { path: versions[i], i },
+                    //     benchmarks_table
+                    // ),
+                    // benchmark_version({ path: versions[i], i }, benchmarks_table),
+                    // benchmark_version({ path: versions[i], i }, benchmarks_table),
+                    // benchmark_version({ path: versions[i], i }, benchmarks_table),
+                ]);
 
-            await persist_to_arrow(benchmarks_table, out_path);
+                await persist_to_arrow(benchmarks_table, out_path);
+            } catch (error) {
+                console.error(error);
+                process.exitCode = 1;
+            } finally {
+                if (stop_server_callback) {
+                    await stop_server_callback(s, versions[i], i);
+                }
+            }
 
-            if (stop_server_callback) {
-                await stop_server_callback(s, versions[i], i);
+            if (process.exitCode) {
+                break;
             }
         }
 
         await app.close();
-        process.exit(0);
+        process.exit(process.exitCode ?? 0);
     }
 }
