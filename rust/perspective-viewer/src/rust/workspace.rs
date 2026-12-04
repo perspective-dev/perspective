@@ -19,7 +19,7 @@ use std::rc::Rc;
 use perspective_client::config::Filter;
 use perspective_client::{Client, ClientError};
 
-use crate::config::{DerivedTableConfig, TableRef, UnknownKeys};
+use crate::config::{DerivedTableConfig, TableRef, UnknownKeys, ViewerConfig};
 use crate::derived::{DerivedRegistry, DerivedTable};
 use crate::renderer::Renderer;
 use crate::session::{OverlayClause, Session};
@@ -1351,14 +1351,73 @@ impl Workspace {
         std::mem::take(&mut self.0.borrow_mut().clients.table_subs)
     }
 
+    /// The names of the registered [`Client`]s whose last listing includes
+    /// `table_name`, in registration order.
+    pub fn hosts_of(&self, table_name: &str) -> Vec<String> {
+        self.clients()
+            .iter()
+            .map(|client| client.get_name().to_owned())
+            .filter(|name| {
+                self.client_listing(name)
+                    .tables
+                    .is_some_and(|tables| tables.iter().any(|x| x == table_name))
+            })
+            .collect()
+    }
+
+    /// Whether more than one registered [`Client`] lists `table_name`, so a
+    /// config naming it must also name its `client`.
+    pub fn is_ambiguous(&self, table_name: &str) -> bool {
+        self.hosts_of(table_name).len() > 1
+    }
+
+    /// Reject `name` for a `Table` the viewer creates when any registered
+    /// [`Client`] already lists it, since derived and join names are unique
+    /// across clients.
+    pub fn ensure_unhosted(&self, name: &str) -> Result<(), String> {
+        match self.hosts_of(name).first() {
+            Some(client) => Err(format!(
+                "`Table` \"{name}\" is already hosted by client \"{client}\""
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// `client` when it names a registered [`Client`], warning and returning
+    /// `None` (resolve `table_name` by name) when it does not.
+    pub fn registered_client(&self, client: Option<&str>, table_name: &str) -> Option<String> {
+        let client = client?;
+        if self.clients().iter().any(|x| x.get_name() == client) {
+            Some(client.to_owned())
+        } else {
+            tracing::warn!(
+                "`client` \"{client}\" is not loaded, resolving `Table` \"{table_name}\" by name"
+            );
+
+            None
+        }
+    }
+
     /// Resolve which loaded [`Client`] a panel should bind to serve the `Table`
-    /// named `table_name`, given its `current` binding (if any).
+    /// named `table_name` on the `client` named, if any, given its `current`
+    /// binding (if any).
     pub async fn resolve_client_for_table(
         &self,
         table_name: &str,
+        client: Option<&str>,
         current: Option<&Client>,
     ) -> Option<Client> {
         let clients = self.clients();
+        let rebind = |client: Client| {
+            (current.map(|c| c.get_name()) != Some(client.get_name())).then_some(client)
+        };
+
+        if let Some(client) = self.registered_client(client, table_name) {
+            return clients
+                .into_iter()
+                .find(|x| x.get_name() == client)
+                .and_then(rebind);
+        }
 
         // A single bound client is already correct — no probe, no rebind.
         if current.is_some() && clients.len() <= 1 {
@@ -1375,9 +1434,19 @@ impl Workspace {
             }
         }
 
+        if let Some(host) = &host
+            && self.is_ambiguous(table_name)
+        {
+            let hosts = self.hosts_of(table_name).join("\", \"");
+            tracing::warn!(
+                "`Table` \"{table_name}\" is hosted by clients \"{hosts}\", using \"{}\"; pass \
+                 `client` to choose one",
+                host.get_name()
+            );
+        }
+
         match host {
-            Some(host) if current.map(|c| c.get_name()) != Some(host.get_name()) => Some(host),
-            Some(_) => None,
+            Some(host) => rebind(host),
             // No host: seed an unbound session with the default client; leave a
             // bound session as-is.
             None => current.is_none().then(|| self.default_client()).flatten(),
@@ -1407,6 +1476,28 @@ impl Workspace {
         self.0.borrow().derived.find_structural(config)
     }
 
+    /// `config` in the single-panel format, with a derived `table` inlined and
+    /// its `client` named when the inlined chain's root `Table` is ambiguous.
+    pub fn inline_viewer_config(
+        &self,
+        config: ViewerConfig<String, String>,
+    ) -> ViewerConfig<String, TableRef> {
+        let root = self.derived_ancestors(&config.table).pop();
+        let client = match root {
+            Some(root) if config.client.is_none() && self.is_ambiguous(&root) => self
+                .0
+                .borrow()
+                .derived
+                .get(&config.table)
+                .map(|x| x.table().get_client().get_name().to_owned()),
+            _ => config.client.clone(),
+        };
+
+        let mut config = config.map_table(|name| self.inline_table_ref(&name));
+        config.panel.client = client;
+        config
+    }
+
     /// `name`'s definition as a self-contained [`TableRef`], recursively
     /// inlining each derived ancestor down to a concrete table name.
     pub fn inline_table_ref(&self, name: &str) -> TableRef {
@@ -1425,6 +1516,7 @@ impl Workspace {
                 Some(config) => {
                     out = TableRef::Derived(Box::new(DerivedTableConfig {
                         table: out,
+                        client: None,
                         view_config: config.view_config,
                         unknown: UnknownKeys,
                     }));

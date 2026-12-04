@@ -28,8 +28,12 @@ use crate::workspace::Workspace;
 /// parents-first, deferring any whose parent is not yet hosted.
 pub async fn apply_derived_tables(
     workspace: &Workspace,
-    configs: BTreeMap<String, DerivedTableConfig>,
+    mut configs: BTreeMap<String, DerivedTableConfig>,
 ) -> ApiResult<()> {
+    for config in configs.values_mut() {
+        config.client = workspace.registered_client(config.client.as_deref(), &config.table);
+    }
+
     let order = topo_order(&configs).map_err(ApiError::new)?;
     let reuse = workspace.derived_reusable(&order, &configs);
 
@@ -67,12 +71,24 @@ pub async fn apply_derived_tables(
         }
 
         let Some(client) = workspace
-            .resolve_client_for_table(&config.table, None)
+            .resolve_client_for_table(&config.table, config.client.as_deref(), None)
             .await
         else {
             deferred.insert(name.clone(), config.clone());
             continue;
         };
+
+        if let Some(other) = workspace
+            .hosts_of(name)
+            .into_iter()
+            .find(|x| x != client.get_name())
+        {
+            return Err(ApiError::new(format!(
+                "Derived `Table` \"{name}\" on client \"{}\" is already hosted by client \
+                 \"{other}\"",
+                client.get_name()
+            )));
+        }
 
         if !build_derived(&client, workspace, name, &config.table, &config.view_config).await? {
             deferred.insert(name.clone(), config.clone());
@@ -168,6 +184,7 @@ pub async fn purge_derived(workspace: &Workspace, presentation: &Presentation) -
 
         let update = ViewerConfigUpdate {
             table: OptionalUpdate::Update(root_of(&bound).into()),
+            client: panel.session.get_client().map(|x| x.get_name().to_owned()),
             ..ViewerConfigUpdate::default()
         };
 

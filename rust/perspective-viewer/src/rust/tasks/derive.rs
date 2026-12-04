@@ -65,15 +65,19 @@ pub async fn resolve_table_ref(
 
     let mut levels = vec![];
     let mut cursor = table_ref;
+    let mut client = update.client.clone();
     let base = loop {
         match cursor {
             TableRef::Name(name) => break name,
             TableRef::Derived(config) => {
                 levels.push(config.view_config);
+                client = config.client.or(client);
                 cursor = config.table;
             },
         }
     };
+
+    let client = workspace.registered_client(client.as_deref(), &base);
 
     let mut pending = workspace.derived_pending();
     let mut taken = workspace.probe_table_names().await;
@@ -83,6 +87,7 @@ pub async fn resolve_table_ref(
     for view_config in levels.into_iter().rev() {
         let config = DerivedTableConfig {
             table: parent.clone(),
+            client: client.clone(),
             view_config,
             unknown: UnknownKeys,
         };
@@ -105,7 +110,7 @@ pub async fn resolve_table_ref(
 
         taken.insert(name.clone());
         let built = match workspace
-            .resolve_client_for_table(&config.table, None)
+            .resolve_client_for_table(&config.table, client.as_deref(), None)
             .await
         {
             Some(client) => {
@@ -134,6 +139,7 @@ pub async fn resolve_table_ref(
 
     workspace.set_derived_pending(pending);
     update.table = OptionalUpdate::Update(TableRef::Name(parent));
+    update.client = client;
     Ok(())
 }
 
@@ -201,6 +207,7 @@ pub async fn create_derived(
 
     let client = session.get_client().ok_or("`load()` has not been called")?;
     let table = session.get_table().ok_or("`load()` has not been called")?;
+    workspace.ensure_unhosted(&name)?;
     let parent = table.get_name().to_owned();
     let plugin = renderer.metadata().name.clone();
     let sub = session
@@ -238,6 +245,7 @@ pub async fn create_derived(
 
     let update = ViewerConfigUpdate {
         table: OptionalUpdate::Update(name.clone().into()),
+        client: Some(client.get_name().to_owned()),
         plugin: OptionalUpdate::Update(plugin),
         ..ViewerConfigUpdate::default()
     };
@@ -281,6 +289,7 @@ pub async fn release_derived(
 
     let update = ViewerConfigUpdate {
         table: OptionalUpdate::Update(config.table.clone().into()),
+        client: config.client,
         view_config: config.view_config.into(),
         ..ViewerConfigUpdate::default()
     };

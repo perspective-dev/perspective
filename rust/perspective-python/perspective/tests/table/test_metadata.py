@@ -41,3 +41,10 @@ class TestTableMetadata(object):
         tbl = Table(DATA, metadata=METADATA)
         assert len(updates) > 0
         assert other.get_hosted_table_metadata()[tbl.get_name()] == METADATA
+
+    def test_replica_inherits_column_descriptions(self):
+        source = Table(DATA, metadata=METADATA)
+        view = source.view(columns=["sales"])
+        replica_client = psp.Server().new_local_client()
+        replica = replica_client.table(view)
+        assert replica.metadata() == {"columns": {"sales": SALES}}

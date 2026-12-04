@@ -53,11 +53,12 @@ async fn probe(
     session: &Session,
     workspace: &Workspace,
     name: &str,
+    client: Option<&str>,
     missing: MissingTable,
 ) -> ApiResult<Probed> {
     let current = session.get_client();
     let resolved = workspace
-        .resolve_client_for_table(name, current.as_ref())
+        .resolve_client_for_table(name, client, current.as_ref())
         .await;
 
     let client = resolved.or(current).into_apierror()?;
@@ -86,6 +87,7 @@ async fn plan_binding(
     renderer: &Renderer,
     workspace: &Workspace,
     table: &TableUpdate,
+    client: Option<&str>,
     fresh: bool,
     rebind: Rebind,
     missing: MissingTable,
@@ -95,13 +97,17 @@ async fn plan_binding(
     };
 
     let name = table.name().map_err(ApiError::new)?;
-    let same = session.get_table().is_some_and(|t| t.get_name() == name);
+    let client = workspace.registered_client(client, name);
+    let same = session.get_table().is_some_and(|t| t.get_name() == name)
+        && client
+            .as_deref()
+            .is_none_or(|client| session.get_client().is_some_and(|x| x.get_name() == client));
 
     if same && !session.is_errored() && renderer.failure().is_none() {
         return Ok(Some(BindPlan::Keep));
     }
 
-    let (client, table) = probe(session, workspace, name, missing).await?;
+    let (client, table) = probe(session, workspace, name, client.as_deref(), missing).await?;
     if !fresh && ctx.is_superseded() {
         return Ok(None);
     }
@@ -219,6 +225,7 @@ pub(crate) async fn restore_panel_step(
         renderer,
         workspace,
         &update.table,
+        update.client.as_deref(),
         fresh,
         rebind,
         missing,

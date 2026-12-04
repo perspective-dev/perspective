@@ -71,10 +71,12 @@ impl DerivedTable {
         &self.table
     }
 
-    /// The persisted definition of this derivation.
+    /// The persisted definition of this derivation, naming the `Client`
+    /// hosting it and its parent.
     pub fn config(&self) -> DerivedTableConfig {
         DerivedTableConfig {
             table: self.parent.clone(),
+            client: Some(self.table.get_client().get_name().to_owned()),
             view_config: self.view_config.clone(),
             unknown: UnknownKeys,
         }
@@ -82,7 +84,12 @@ impl DerivedTable {
 
     /// Whether this derivation was built from `config`, and so may be reused.
     pub fn matches(&self, config: &DerivedTableConfig) -> bool {
-        self.parent == config.table && self.view_config == config.view_config
+        self.parent == config.table
+            && self.view_config == config.view_config
+            && config
+                .client
+                .as_deref()
+                .is_none_or(|client| client == self.table.get_client().get_name())
     }
 
     /// Delete the `Table` before the `View` it reads, which the engine

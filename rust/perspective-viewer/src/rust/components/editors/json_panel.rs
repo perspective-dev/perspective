@@ -108,9 +108,10 @@ impl JsonSource {
                 session,
                 workspace,
             } => {
-                let config = crate::queries::get_viewer_config(session, renderer, presentation)
-                    .await?
-                    .map_table(|name| workspace.inline_table_ref(&name));
+                let config = workspace.inline_viewer_config(
+                    crate::queries::get_viewer_config(session, renderer, presentation, workspace)
+                        .await?,
+                );
 
                 stringify(&config, formatted)
             },

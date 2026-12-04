@@ -14,6 +14,7 @@ use crate::config::*;
 use crate::presentation::Presentation;
 use crate::renderer::Renderer;
 use crate::session::Session;
+use crate::workspace::Workspace;
 use crate::*;
 
 /// Compose the current [`ViewerConfig`] from across the engine handles.
@@ -26,6 +27,7 @@ pub async fn get_viewer_config(
     session: &Session,
     renderer: &Renderer,
     presentation: &Presentation,
+    workspace: &Workspace,
 ) -> ApiResult<ViewerConfig<String, String>> {
     let version = config::API_VERSION.to_string();
     let mut view_config = if let Some(rendered) = session.get_rendered_view_config() {
@@ -56,6 +58,11 @@ pub async fn get_viewer_config(
         .map(|x| x.get_name().to_owned())
         .or_else(|| session.pending_table())
         .ok_or_else(|| ApiError::from("Panel has no `table`"))?;
+    let client = session
+        .get_client()
+        .filter(|_| workspace.is_ambiguous(&table))
+        .map(|x| x.get_name().to_owned());
+
     let columns_config = renderer.all_columns_configs();
     Ok(ViewerConfig {
         settings,
@@ -66,6 +73,7 @@ pub async fn get_viewer_config(
             plugin_config,
             columns_config,
             table,
+            client,
             view_config,
             theme,
             unknown: UnknownKeys,

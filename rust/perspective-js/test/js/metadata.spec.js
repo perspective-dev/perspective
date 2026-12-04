@@ -208,3 +208,65 @@ test.describe("Table metadata cache", function () {
         expect(await second.metadata()).toEqual({ description: "Second" });
     });
 });
+
+function own_server_client() {
+    const server = new PerspectiveServer();
+    let client;
+    const session = server.make_session(async (msg) => {
+        await client.handle_response(msg);
+    });
+
+    client = make_client(async (msg) => {
+        await session.handle_request(msg.slice());
+    });
+
+    return client;
+}
+
+test.describe("Replica metadata", function () {
+    test("a replica of another client's view inherits column descriptions only", async function () {
+        const source = own_server_client();
+        const replica_client = own_server_client();
+        const table = await source.table(DATA, { metadata: METADATA });
+        const view = await table.view({ columns: ["id", "sales"] });
+        const replica = await replica_client.table(view);
+        expect(await replica.metadata()).toEqual({
+            columns: { sales: SALES },
+        });
+
+        await replica.delete();
+        await view.delete();
+        await table.delete();
+    });
+
+    test("explicit metadata on a replica replaces inheritance", async function () {
+        const source = own_server_client();
+        const replica_client = own_server_client();
+        const table = await source.table(DATA, { metadata: METADATA });
+        const view = await table.view();
+        const replica = await replica_client.table(view, {
+            metadata: { description: "Mirror" },
+        });
+
+        expect(await replica.metadata()).toEqual({ description: "Mirror" });
+        await replica.delete();
+        await view.delete();
+        await table.delete();
+    });
+
+    test("a replica of a split_by view inherits nothing", async function () {
+        const source = own_server_client();
+        const replica_client = own_server_client();
+        const table = await source.table(DATA, { metadata: METADATA });
+        const view = await table.view({
+            columns: ["sales"],
+            split_by: ["region"],
+        });
+
+        const replica = await replica_client.table(view);
+        expect(await replica.metadata()).toEqual({});
+        await replica.delete();
+        await view.delete();
+        await table.delete();
+    });
+});

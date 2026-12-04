@@ -199,7 +199,9 @@ pub struct TableInitOptions {
     pub schema: Option<IndexMap<String, ColumnType>>,
 
     /// Markdown descriptions of this [`Table`] and its columns, fixed for the
-    /// life of the [`Table`] (see [`Table::metadata`]).
+    /// life of the [`Table`] (see [`Table::metadata`]); without it, a
+    /// [`Table`] made from a [`View`] inherits the descriptions of its source's
+    /// same-named columns.
     #[serde(default)]
     #[ts(optional)]
     pub metadata: Option<TableMetadata>,
@@ -990,6 +992,7 @@ impl Table {
                     view_name,
                     self.client.clone(),
                     ViewSource {
+                        table: self.name.clone(),
                         options: self.options.clone(),
                     },
                 ))

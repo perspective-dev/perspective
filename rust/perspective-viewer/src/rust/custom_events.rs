@@ -175,11 +175,14 @@ fn dispatch_config_update(
     let elem = elem.clone();
     let tracker = session.clone();
     tracker.track_dispatch(async move {
-        let viewer_config = renderer
-            .clone()
-            .with_lock(async { get_viewer_config(&session, &renderer, &presentation).await })
-            .await?
-            .map_table(|name| workspace.inline_table_ref(&name));
+        let viewer_config = workspace.inline_viewer_config(
+            renderer
+                .clone()
+                .with_lock(async {
+                    get_viewer_config(&session, &renderer, &presentation, &workspace).await
+                })
+                .await?,
+        );
 
         if viewer_config.view_config != Default::default()
             && Some(&viewer_config) != session.last_dispatched_config.borrow().as_deref()

@@ -34,9 +34,23 @@ pub async fn create_join(workspace: &Workspace, client: &str, spec: JoinSpec) ->
         .find(|x| x.get_name() == client)
         .ok_or_else(|| format!("No client named \"{client}\""))?;
 
+    let name = match spec.name {
+        Some(name) => {
+            workspace.ensure_unhosted(&name)?;
+            name
+        },
+        None => {
+            let taken = workspace.probe_table_names().await;
+            (1..)
+                .map(|n| format!("untitled-{n}"))
+                .find(|name| !taken.contains(name))
+                .expect("unbounded")
+        },
+    };
+
     let options = JoinOptions {
         join_type: spec.join_type,
-        name: spec.name,
+        name: Some(name),
         right_on: spec.right_on,
     };
 

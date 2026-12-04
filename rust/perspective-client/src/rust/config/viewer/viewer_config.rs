@@ -98,6 +98,12 @@ pub struct PanelViewerConfig<V: TS = String, T: TS = TableRef> {
     /// derived-table definition — in the single-panel `save()` format.
     pub table: T,
 
+    /// The name of the `Client` hosting `table`, present only when another
+    /// loaded `Client` hosts a `Table` of the same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub client: Option<String>,
+
     /// Selected theme NAME (e.g. `"Pro Dark"`) — not a CSS value. Valid
     /// names are the Perspective themes loaded on the page, which
     /// `resetThemes()` re-scans. `None` selects the first available.
@@ -134,6 +140,7 @@ impl<V: TS, T: TS> PanelViewerConfig<V, T> {
             plugin: self.plugin,
             plugin_config: self.plugin_config,
             table: f(self.table),
+            client: self.client,
             theme: self.theme,
             title: self.title,
             view_config: self.view_config,
@@ -207,6 +214,12 @@ pub struct ViewerConfigUpdate {
     #[ts(optional)]
     pub table: TableUpdate,
 
+    /// The name of the `Client` hosting `table`, which qualifies only a
+    /// `table` in the same update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub client: Option<String>,
+
     /// Theme NAME (e.g. `"Pro Dark"`) — not a CSS value. Valid names are
     /// the Perspective themes loaded on the page, re-scanned by
     /// `resetThemes()`. `null` selects the default.
@@ -269,6 +282,12 @@ pub struct ViewerConfigInitial {
     /// permanently blank.
     pub table: String,
 
+    /// The name of the `Client` hosting `table`, present only when another
+    /// loaded `Client` hosts a `Table` of the same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub client: Option<String>,
+
     /// The `@perspective-dev/viewer` version a saved config was written
     /// by. Omit it when creating a panel.
     #[ts(optional)]
@@ -322,6 +341,7 @@ impl ViewerConfigInitial {
     pub fn new(table: impl Into<String>) -> Self {
         Self {
             table: table.into(),
+            client: None,
             version: None,
             plugin: None,
             title: None,
@@ -348,6 +368,7 @@ impl From<ViewerConfigInitial> for ViewerConfigUpdate {
             plugin: up(value.plugin),
             title: up(value.title),
             table: OptionalUpdate::Update(value.table.into()),
+            client: value.client,
             theme: up(value.theme),
             settings: OptionalUpdate::Missing,
             plugin_config: up(value.plugin_config),
@@ -374,6 +395,7 @@ impl TryFrom<ViewerConfigUpdate> for ViewerConfigInitial {
             plugin,
             title,
             table,
+            client,
             theme,
             settings: _settings,
             plugin_config,
@@ -390,6 +412,7 @@ impl TryFrom<ViewerConfigUpdate> for ViewerConfigInitial {
 
         Ok(Self {
             table,
+            client,
             version: down(version),
             plugin: down(plugin),
             title: down(title),
