@@ -1270,7 +1270,13 @@ impl PerspectiveViewerElement {
     async fn tool_get_view_config(&self, _ctx: &ToolCtx, args: Value) -> Result<Value, ToolError> {
         let args: PanelArgs = serde_json::from_value(args)?;
         let panel = self.agent_panel(args.panel.as_deref())?;
-        let config = get_viewer_config(&panel.session, &panel.renderer, &self.presentation).await?;
+        let config = get_viewer_config(
+            &panel.session,
+            &panel.renderer,
+            &self.presentation,
+            &self.workspace,
+        )
+        .await?;
         Ok(serde_json::to_value(&config)?)
     }
 
@@ -1284,7 +1290,13 @@ impl PerspectiveViewerElement {
         }
 
         let panel = self.agent_panel(target)?;
-        let config = get_viewer_config(&panel.session, &panel.renderer, &self.presentation).await?;
+        let config = get_viewer_config(
+            &panel.session,
+            &panel.renderer,
+            &self.presentation,
+            &self.workspace,
+        )
+        .await?;
         let mut result = serde_json::to_value(&config)?;
         let retyped = retyped_columns(&panel.session, &config);
         if !retyped.is_empty() {
@@ -1457,7 +1469,13 @@ impl PerspectiveViewerElement {
         };
 
         let panel = self.agent_panel(Some(&id))?;
-        let config = get_viewer_config(&panel.session, &panel.renderer, &self.presentation).await?;
+        let config = get_viewer_config(
+            &panel.session,
+            &panel.renderer,
+            &self.presentation,
+            &self.workspace,
+        )
+        .await?;
         let mut result = json!({
             "panel": id,
             "config": serde_json::to_value(&config)?,
@@ -1673,8 +1691,13 @@ impl PerspectiveViewerElement {
     async fn tool_get_style_schema(&self, _ctx: &ToolCtx, args: Value) -> Result<Value, ToolError> {
         let args: StyleSchemaArgs = serde_json::from_value(args)?;
         let panel = self.agent_panel(args.panel.as_deref())?;
-        let viewer_config =
-            get_viewer_config(&panel.session, &panel.renderer, &self.presentation).await?;
+        let viewer_config = get_viewer_config(
+            &panel.session,
+            &panel.renderer,
+            &self.presentation,
+            &self.workspace,
+        )
+        .await?;
 
         let columns_config = serde_json::to_value(&viewer_config.columns_config)?;
         let plugin_schema = {

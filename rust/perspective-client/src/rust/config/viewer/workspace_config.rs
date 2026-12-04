@@ -31,6 +31,12 @@ pub struct DerivedTableConfig<T: ts_rs::TS = String> {
     /// derived `Table`.
     pub table: T,
 
+    /// The name of the `Client` hosting `table`, present only when another
+    /// loaded `Client` hosts a `Table` of the same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub client: Option<String>,
+
     /// The source `View`'s config.
     #[serde(flatten)]
     pub view_config: ViewConfig,

@@ -326,10 +326,12 @@ pub struct View {
     pub(crate) source: Option<Arc<ViewSource>>,
 }
 
-/// The options of the [`Table`] a [`View`] was created from, as known to the
-/// [`Client`] which created it; a [`View`] opened by name alone has no source.
+/// The name and options of the [`Table`] a [`View`] was created from, as known
+/// to the [`Client`] which created it; a [`View`] opened by name alone has no
+/// source.
 #[derive(Clone, Debug)]
 pub(crate) struct ViewSource {
+    pub table: String,
     pub options: crate::table::TableOptions,
 }
 

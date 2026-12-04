@@ -45,8 +45,9 @@ pub async fn html_as_jsvalue(
     session: &Session,
     renderer: &Renderer,
     presentation: &Presentation,
+    workspace: &Workspace,
 ) -> ApiResult<JsValue> {
-    let view_config = get_viewer_config(session, renderer, presentation);
+    let view_config = get_viewer_config(session, renderer, presentation, workspace);
     let plugins = renderer
         .get_all_plugins()
         .iter()
@@ -62,6 +63,7 @@ pub async fn html_as_jsvalue(
     let arrow = arrow?;
     let mut config = config?;
     config.settings = false;
+    config.panel.client = None;
     let js_config = serde_json::to_string(&config)?;
     let html = export_app::render(&BASE64_STANDARD.encode(arrow), &js_config, &plugins);
     Ok(js_sys::JsString::from(html.trim()).into())
@@ -237,15 +239,16 @@ async fn export_selection_to_blob(
                 .await?
                 .as_blob()
         },
-        ExportMethod::Html => html_as_jsvalue(session, renderer, presentation)
+        ExportMethod::Html => html_as_jsvalue(session, renderer, presentation, workspace)
             .await?
             .as_blob(),
         ExportMethod::Plugin if renderer.is_chart() => png_as_jsvalue(session, renderer).await,
         ExportMethod::Plugin => txt_as_jsvalue(session, renderer, viewport).await,
         ExportMethod::JsonConfig => js_sys::JSON::stringify(
-            &get_viewer_config(session, renderer, presentation)
-                .await?
-                .map_table(|name| workspace.inline_table_ref(&name))
+            &workspace
+                .inline_viewer_config(
+                    get_viewer_config(session, renderer, presentation, workspace).await?,
+                )
                 .encode()?,
         )?
         .as_blob(),
@@ -329,14 +332,15 @@ pub async fn export_method_to_jsvalue(
                 .await?
                 .into()
         },
-        ExportMethod::Html => html_as_jsvalue(session, renderer, presentation).await?,
+        ExportMethod::Html => html_as_jsvalue(session, renderer, presentation, workspace).await?,
         ExportMethod::Plugin if renderer.is_chart() => {
             png_as_jsvalue(session, renderer).await?.into()
         },
         ExportMethod::Plugin => txt_as_jsvalue(session, renderer, viewport).await?.into(),
-        ExportMethod::JsonConfig => get_viewer_config(session, renderer, presentation)
-            .await?
-            .map_table(|name| workspace.inline_table_ref(&name))
+        ExportMethod::JsonConfig => workspace
+            .inline_viewer_config(
+                get_viewer_config(session, renderer, presentation, workspace).await?,
+            )
             .encode()?,
     })
 }

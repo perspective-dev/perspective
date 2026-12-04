@@ -97,6 +97,11 @@ pub(crate) async fn create_panel(
     client: Option<perspective_client::Client>,
     missing: MissingTable,
 ) -> ApiResult<PanelId> {
+    let mut config = config;
+    if config.client.is_none() {
+        config.client = client.as_ref().map(|x| x.get_name().to_owned());
+    }
+
     let (id, session, renderer, update) = create_panel_model(
         elem,
         presentation,

@@ -251,7 +251,13 @@ impl PerspectiveViewer {
                     .renderer
                     .clone()
                     .with_lock(async {
-                        get_viewer_config(&panel.session, &panel.renderer, &presentation).await
+                        get_viewer_config(
+                            &panel.session,
+                            &panel.renderer,
+                            &presentation,
+                            &workspace,
+                        )
+                        .await
                     })
                     .await?;
 

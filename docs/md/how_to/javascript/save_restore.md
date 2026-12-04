@@ -180,6 +180,23 @@ name. Only the single-panel `restore()` accepts the inline form — in
 
 See [Derived tables](../../explanation/derived_table.md).
 
+### Tables with the same name on different clients
+
+A viewer with several `Client`s loaded can see two tables with the same name,
+one per `Client`. A config then names its `Client` with a `client` field next
+to `table`, which holds the name the `Client` was created with
+(`perspective.worker(undefined, { name: "local" })`):
+
+```javascript
+await elem.restore({ table: "superstore", client: "local" });
+```
+
+`save()`, `saveWorkspace()` and the other config outputs write `client` only
+for a table whose name another loaded `Client` also hosts. A config for an
+unambiguous table stays independent of which `Client` serves it. A
+`derived_tables` entry takes a `client` too, naming the `Client` of its parent
+`table`.
+
 ## Datetime formats
 
 A `date` or `datetime` column's `date_format` is a subset of

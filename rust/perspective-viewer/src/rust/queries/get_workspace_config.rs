@@ -32,7 +32,13 @@ pub async fn get_workspace_config(
             .renderer
             .clone()
             .with_lock(async {
-                get_viewer_config(&panel.session, &panel.renderer, &host.presentation).await
+                get_viewer_config(
+                    &panel.session,
+                    &panel.renderer,
+                    &host.presentation,
+                    &host.workspace,
+                )
+                .await
             })
             .await?;
 
@@ -79,7 +85,18 @@ pub async fn get_workspace_config(
         active,
         layout,
         panels,
-        derived_tables: host.workspace.derived_configs(),
+        derived_tables: host
+            .workspace
+            .derived_configs()
+            .into_iter()
+            .map(|(name, mut config)| {
+                if !host.workspace.is_ambiguous(&config.table) {
+                    config.client = None;
+                }
+
+                (name, config)
+            })
+            .collect(),
         global_filters: host.workspace.global_filters(),
         masters: host
             .workspace

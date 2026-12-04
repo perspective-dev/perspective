@@ -37,7 +37,7 @@ use crate::table::{
 use crate::table_data::{TableData, UpdateData};
 use crate::table_ref::TableRef;
 use crate::utils::*;
-use crate::view::{OnRemoveData, OnUpdateData, ViewWindow};
+use crate::view::{OnRemoveData, OnUpdateData, View, ViewWindow};
 use crate::{OnUpdateMode, OnUpdateOptions, asyncfn, clone};
 
 /// Metadata about the engine runtime (such as total heap utilization).
@@ -873,6 +873,10 @@ impl Client {
     ///       and byte array alternative inputs.
     ///     - `schema` - The columns of a [`Table`] derived from a [`View`], in
     ///       place of the ones inferred from it.
+    ///     - `metadata` - Markdown descriptions of the [`Table`] and its
+    ///       columns; without it, a [`Table`] derived from a [`View`] (of any
+    ///       [`Client`]) inherits the descriptions of its source's same-named
+    ///       columns.
     ///
     /// # Examples
     ///
@@ -949,6 +953,13 @@ impl Client {
                 return Err(ClientError::BadTableOptions);
             }
 
+            if options.metadata.is_none()
+                && config.split_by.is_empty()
+                && let Some(source) = &view.source
+            {
+                options.metadata = self.inherited_metadata(view, &source.table).await?;
+            }
+
             if keyed_by_group {
                 options.index = TableIndex::from_columns(config.group_by.clone());
                 options.limit = None;
@@ -1004,6 +1015,46 @@ impl Client {
         } else {
             self.crate_table_inner(input, options.into(), name).await
         }
+    }
+
+    /// The descriptions of `table`'s columns which `view`, a [`View`] of
+    /// another [`Client`], also has, for this [`Client`]'s replica of `view`.
+    async fn inherited_metadata(
+        &self,
+        view: &View,
+        table: &str,
+    ) -> ClientResult<Option<TableMetadata>> {
+        let source = view.client();
+        let snapshot = match source.hosted.get() {
+            Some(snapshot) if snapshot.iter().any(|x| x.entity_id == table) => snapshot,
+            _ => source.listing().await?,
+        };
+
+        let Some(metadata) = snapshot
+            .iter()
+            .find(|x| x.entity_id == table)
+            .and_then(|x| x.metadata.as_ref())
+            .filter(|x| !x.columns.is_empty())
+        else {
+            return Ok(None);
+        };
+
+        let schema = view.schema().await?;
+        let columns = metadata
+            .columns
+            .iter()
+            .filter(|(name, _)| schema.contains_key(name.as_str()))
+            .map(|(name, column)| (name.clone(), column.clone()))
+            .collect::<HashMap<_, _>>();
+
+        if columns.is_empty() || !self.get_features().await?.metadata {
+            return Ok(None);
+        }
+
+        Ok(Some(TableMetadata {
+            description: None,
+            columns,
+        }))
     }
 
     async fn crate_table_inner(

@@ -372,11 +372,12 @@ fn overwrites((later_view, later): Writes, (earlier_view, earlier): Writes) -> b
         theme,
         title,
         table,
+        client,
         view_config,
         unknown: UnknownKeys,
     } = earlier.unwrap_or(&empty);
 
-    let _ = (version, view_config);
+    let _ = (version, view_config, client);
 
     let ViewConfigUpdate {
         group_by,

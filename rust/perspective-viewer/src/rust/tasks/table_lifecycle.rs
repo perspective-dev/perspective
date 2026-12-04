@@ -225,6 +225,7 @@ async fn bind_pending(
 
                 let update = ViewerConfigUpdate {
                     table: OptionalUpdate::Update(name.into()),
+                    client: session.get_client().map(|x| x.get_name().to_owned()),
                     plugin_config: OptionalUpdate::Update(renderer.committed_plugin_config()),
                     columns_config: OptionalUpdate::Update(renderer.committed_columns_configs()),
                     ..ViewerConfigUpdate::default()

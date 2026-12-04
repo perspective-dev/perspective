@@ -1100,6 +1100,13 @@ impl PerspectiveViewerElement {
             let _effect = effect;
             let id = name.map(PanelId::from);
             let mut update = ViewerConfigUpdate::decode(&update)?;
+            if let Some(client) = &update.client
+                && matches!(update.table, OptionalUpdate::Missing)
+            {
+                tracing::warn!("`client` \"{client}\" has no `table` to qualify, ignoring it");
+                update.client = None;
+            }
+
             let settings = std::mem::replace(&mut update.settings, OptionalUpdate::Missing);
             enum Target {
                 Existing { panel: Panel, active: bool },
@@ -1331,12 +1338,19 @@ impl PerspectiveViewerElement {
                 .renderer
                 .clone()
                 .with_lock(async {
-                    get_viewer_config(&panel.session, &panel.renderer, &this.presentation).await
+                    get_viewer_config(
+                        &panel.session,
+                        &panel.renderer,
+                        &this.presentation,
+                        &this.workspace,
+                    )
+                    .await
                 })
                 .await?;
 
-            Ok(viewer_config
-                .map_table(|name| this.workspace.inline_table_ref(&name))
+            Ok(this
+                .workspace
+                .inline_viewer_config(viewer_config)
                 .encode()?
                 .unchecked_into())
         })
