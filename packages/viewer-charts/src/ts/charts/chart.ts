@@ -581,7 +581,7 @@ export const DEFAULT_PLUGIN_CONFIG: PluginConfig = {
     domain_mode: "expand",
     line_width_px: 2.0,
     point_size_px: 8.0,
-    band_inner_frac: 0.5,
+    band_inner_frac: 0.75,
     bar_inner_pad: 0.1,
     group_pad: 0,
     wick_width_px: 1.0,

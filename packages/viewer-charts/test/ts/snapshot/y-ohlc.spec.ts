@@ -42,4 +42,14 @@ test.describe("Y OHLC", () => {
             split_by: ["Region"],
         });
     });
+
+    test("with split_by in grid mode", async ({ page }) => {
+        await renderAndCapture(page, {
+            plugin: "OHLC",
+            columns: ["Sales", "Profit", "Quantity", "Discount"],
+            group_by: ["Category"],
+            split_by: ["Region"],
+            plugin_config: { facet_mode: "grid" },
+        });
+    });
 });

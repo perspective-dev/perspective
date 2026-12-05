@@ -36,8 +36,20 @@ import {
     calibratePlotBaseline,
     gotoBasic,
     restoreChart,
+    sweepPinnedTooltips,
     waitOneFrame,
 } from "./helpers";
+
+const BAND_CHARTS = [
+    {
+        plugin: "Candlestick",
+        columns: ["Sales", "Profit", "Quantity", "Discount"],
+    },
+    { plugin: "OHLC", columns: ["Sales", "Profit", "Quantity", "Discount"] },
+    { plugin: "Box Plot", columns: ["Sales", "Profit", "Quantity"] },
+];
+
+const REGIONS = ["Central", "East", "South", "West"];
 
 async function schemaFields(
     page: import("@playwright/test").Page,
@@ -82,6 +94,63 @@ async function setFacetMode(
 test.describe("facet_mode", () => {
     test.beforeEach(async ({ page }) => {
         await gotoBasic(page);
+    });
+
+    for (const config of BAND_CHARTS) {
+        test(`${config.plugin} defaults to overlay; grid renders one cell per split`, async ({
+            page,
+        }) => {
+            await restoreChart(page, {
+                ...config,
+                group_by: ["Category"],
+                split_by: ["Region"],
+            } as never);
+            await waitOneFrame(page);
+
+            const facetField = (await schemaFields(page)).find(
+                (f) => f.key === "facet_mode",
+            );
+            expect(facetField).toBeDefined();
+            expect(facetField!.default).toEqual("overlay");
+
+            const overlayPixels = await calibratePlotBaseline(page);
+
+            await setFacetMode(page, "grid");
+            expect(await savedPluginConfig(page)).toEqual({
+                facet_mode: "grid",
+            });
+            expect(await calibratePlotBaseline(page)).not.toEqual(
+                overlayPixels,
+            );
+
+            await setFacetMode(page, "overlay");
+            expect(await calibratePlotBaseline(page)).toEqual(overlayPixels);
+        });
+    }
+
+    test("Candlestick grid mode pins candles in more than one cell", async ({
+        page,
+    }) => {
+        await restoreChart(page, {
+            plugin: "Candlestick",
+            columns: ["Sales", "Profit", "Quantity", "Discount"],
+            group_by: ["Category"],
+            split_by: ["Region"],
+            plugin_config: { facet_mode: "grid" },
+        } as never);
+        await waitOneFrame(page);
+
+        const tooltips = await sweepPinnedTooltips(page, {
+            step: { x: 0.05, y: 0.1 },
+            minDistinct: 6,
+        });
+
+        const regions = new Set(
+            tooltips.flatMap((cells) =>
+                cells.filter((cell) => REGIONS.includes(cell)),
+            ),
+        );
+        expect(regions.size).toBeGreaterThan(1);
     });
 
     test("Y Line defaults to overlay; grid renders small multiples and round-trips", async ({

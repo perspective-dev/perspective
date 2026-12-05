@@ -17,7 +17,11 @@ import type {
 } from "./candlestick.ts";
 import { PlotLayout } from "../../layout/plot-layout.ts";
 import { sampleGradient } from "../../theme/gradient.ts";
-import { renderInPlotFrame } from "../../webgl/plot-frame.ts";
+import {
+    clearAndSetupFrame,
+    renderInPlotFrame,
+    withScissor,
+} from "../../webgl/plot-frame.ts";
 import { renderCanvasTooltip } from "../../interaction/tooltip-controller.ts";
 import { tooltipStyleOf } from "../../interaction/tooltip-grid.ts";
 import {
@@ -25,20 +29,45 @@ import {
     type AxisIndicator,
 } from "../../interaction/axis-indicators.ts";
 import { computeNiceTicks, stepTickFormatter } from "../../layout/ticks.ts";
-import { type AxisDomain } from "../../axis/numeric-axis.ts";
+import {
+    renderOuterXAxis,
+    renderOuterYAxis,
+    type AxisDomain,
+} from "../../axis/numeric-axis.ts";
 import {
     renderBarAxesChrome,
     renderBarGridlines,
+    renderBarGridlinesCell,
     type BarCategoryAxis,
 } from "../../axis/bar-axis.ts";
 import {
     measureCategoricalAxisHeight,
+    renderCategoricalXTicks,
     type CategoricalDomain,
 } from "../../axis/categorical-axis.ts";
+import {
+    bottomRowLayouts,
+    buildFacetGrid,
+    leftColumnLayouts,
+} from "../../layout/facet-grid.ts";
+import { drawFacetTitle } from "../../axis/facet-chrome.ts";
+import { getScaledContext, initCanvas } from "../../axis/canvas.ts";
 import {
     buildCandlestickTooltipLines,
     candleCategoryText,
 } from "./candlestick-interact.ts";
+import { anchorSlot } from "./candlestick-build.ts";
+import { boxSeriesPalette } from "./glyphs/draw-boxes.ts";
+import {
+    legendAutoFit,
+    renderCategoricalLegend,
+    renderCategoricalLegendAt,
+    type LegendPaintView,
+} from "../../axis/legend.ts";
+import {
+    legendRightGutter,
+    resolveLegendMode,
+} from "../../interaction/legend-controller.ts";
 import {
     computeVisibleExtent,
     type VisibleExtent,
@@ -70,8 +99,7 @@ export function ensureUpDownColors(chart: CandlestickChart): void {
  * no-op until the next {@link rebuildGlyphBuffers} call.
  */
 export function invalidateGlyphBuffers(chart: CandlestickChart): void {
-    chart._glyphs.bodyWick.invalidateBuffers(chart);
-    chart._glyphs.ohlc.invalidateBuffers(chart);
+    activeGlyph(chart).invalidateBuffers(chart);
 }
 
 /**
@@ -84,8 +112,42 @@ export function rebuildGlyphBuffers(
     chart: CandlestickChart,
     glManager: WebGLContextManager,
 ): void {
-    chart._glyphs.bodyWick.rebuildBuffers(chart, glManager);
-    chart._glyphs.ohlc.rebuildBuffers(chart, glManager);
+    activeGlyph(chart).rebuildBuffers(chart, glManager);
+}
+
+function activeGlyph(chart: CandlestickChart) {
+    switch (chart._defaultChartType) {
+        case "ohlc":
+            return chart._glyphs.ohlc;
+        case "box":
+            return chart._glyphs.box;
+        default:
+            return chart._glyphs.bodyWick;
+    }
+}
+
+function legendSeriesCount(chart: CandlestickChart): number {
+    return chart._defaultChartType === "box" &&
+        !chart._facetActive &&
+        chart._series.length > 1
+        ? chart._series.length
+        : 0;
+}
+
+/**
+ * The layout candle `i` renders in: its split's facet cell in a faceted frame, the single plot otherwise.
+ */
+export function layoutForCandle(
+    chart: CandlestickChart,
+    i: number,
+): PlotLayout | null {
+    if (chart._facetGrid) {
+        return (
+            chart._facetGrid.cells[chart._candles.splitIdx[i]]?.layout ?? null
+        );
+    }
+
+    return chart._lastLayout;
 }
 
 export function renderCandlestickFrame(
@@ -152,7 +214,21 @@ export function renderCandlestickFrame(
         }
     }
 
+    if (chart._facetActive && chart._splitPrefixes.length > 1) {
+        renderFacetedCandlestickFrame(chart, glManager, vis);
+        return;
+    }
+
+    chart._facetGrid = null;
+
     const hasXLabel = chart._groupBy.length > 0;
+    const legendEntries = legendSeriesCount(chart);
+    const rightExtra = legendRightGutter(
+        chart._pluginConfig,
+        legendEntries > 0,
+        80,
+        legendEntries,
+    );
 
     const provisionalDomain: CategoricalDomain = {
         levels: chart._rowPaths,
@@ -167,10 +243,11 @@ export function renderCandlestickFrame(
             hasYLabel: true,
             hasLegend: false,
             bottomExtra: 24,
+            rightExtra,
         });
     } else {
         const estLeft = 55 + 16;
-        const estRight = 16;
+        const estRight = rightExtra;
         const estPlotWidth = Math.max(1, cssWidth - estLeft - estRight);
         const bottomExtra = measureCategoricalAxisHeight(
             provisionalDomain,
@@ -181,6 +258,7 @@ export function renderCandlestickFrame(
             hasYLabel: true,
             hasLegend: false,
             bottomExtra,
+            rightExtra,
         });
     }
 
@@ -202,7 +280,8 @@ export function renderCandlestickFrame(
     );
 
     const yTicks = computeNiceTicks(vis.yMin, vis.yMax, 6);
-    const yLabel = chart._columnSlots[0] || "";
+    const slots = chart._slots;
+    const yLabel = chart._columnSlots[anchorSlot(slots)] || "";
 
     const xDomain: CategoricalDomain = provisionalDomain;
     const yDomain: AxisDomain = {
@@ -222,11 +301,7 @@ export function renderCandlestickFrame(
     }
 
     renderInPlotFrame(gl, layout, glManager.dpr, () => {
-        if (chart._defaultChartType === "ohlc") {
-            chart._glyphs.ohlc.draw(chart, gl, glManager, projection);
-        } else {
-            chart._glyphs.bodyWick.draw(chart, gl, glManager, projection);
-        }
+        activeGlyph(chart).draw(chart, gl, glManager, projection);
     });
 
     chart._lastXDomain = xDomain;
@@ -241,12 +316,192 @@ export function renderCandlestickFrame(
     chart._defer2D(() => renderCandlestickChromeOverlay(chart));
 }
 
+function renderFacetedCandlestickFrame(
+    chart: CandlestickChart,
+    glManager: WebGLContextManager,
+    vis: { xMin: number; xMax: number; yMin: number; yMax: number },
+): void {
+    const gl = glManager.gl;
+    const dpr = glManager.dpr;
+    const theme = chart._resolveTheme();
+    const numericCat = chart._categoryAxisMode === "numeric";
+    const grid = buildFacetGrid(chart._splitPrefixes, {
+        cssWidth: gl.canvas.width / dpr,
+        cssHeight: gl.canvas.height / dpr,
+        xAxis: numericCat ? "outer" : "cell",
+        yAxis: "outer",
+        hasXLabel: chart._groupBy.length > 0,
+        hasYLabel: true,
+        gap: chart._facetConfig.facet_padding,
+    });
+
+    chart._facetGrid = grid;
+    chart._lastLayout = grid.cells[0]?.layout ?? null;
+    if (!chart._lastLayout) {
+        return;
+    }
+
+    chart.syncFacetZoomLayouts(grid.cells);
+
+    const yTicks = computeNiceTicks(vis.yMin, vis.yMax, 6);
+    const sampleLayout = chart._lastLayout;
+    const gridlineCanvas = chart._gridlineCanvas;
+    if (gridlineCanvas) {
+        chart._defer2D(() => initCanvas(gridlineCanvas, sampleLayout, dpr));
+    }
+
+    clearAndSetupFrame(gl);
+    for (let p = 0; p < grid.cells.length; p++) {
+        const layout = grid.cells[p].layout;
+        const projection = layout.buildProjectionMatrix(
+            vis.xMin,
+            vis.xMax,
+            vis.yMin,
+            vis.yMax,
+            "y",
+            undefined,
+            undefined,
+            chart._categoryOrigin,
+            0,
+        );
+
+        if (gridlineCanvas) {
+            chart._defer2D(() =>
+                renderBarGridlinesCell(
+                    gridlineCanvas,
+                    layout,
+                    yTicks,
+                    theme,
+                    dpr,
+                    false,
+                ),
+            );
+        }
+
+        withScissor(gl, layout, dpr, () => {
+            activeGlyph(chart).draw(chart, gl, glManager, projection, p);
+        });
+    }
+
+    chart._lastXDomain = {
+        levels: chart._rowPaths,
+        numRows: chart._numCategories,
+        levelLabels: chart._groupBy.slice(),
+    };
+    chart._lastYDomain = {
+        min: vis.yMin,
+        max: vis.yMax,
+        label: chart._columnSlots[anchorSlot(chart._slots)] || "",
+    };
+    chart._lastYTicks = yTicks;
+    chart._lastCatTicks = numericCat
+        ? computeNiceTicks(vis.xMin, vis.xMax, 6)
+        : null;
+    chart._defer2D(() => renderCandlestickChromeOverlay(chart));
+}
+
 /**
  * Draw axes chrome + (optional) tooltip onto the overlay canvas.
  */
 export function renderCandlestickChromeOverlay(chart: CandlestickChart): void {
-    paintCandlestickChromeOverlay(chart);
+    if (chart._facetGrid) {
+        paintFacetedChromeOverlay(chart);
+    } else {
+        paintCandlestickChromeOverlay(chart);
+    }
+
     chart.presentOverlay();
+}
+
+function paintFacetedChromeOverlay(chart: CandlestickChart): void {
+    const grid = chart._facetGrid;
+    const canvas = chart._chromeCanvas;
+    const valueDomain = chart._lastYDomain;
+    const valueTicks = chart._lastYTicks;
+    if (!grid || !canvas || !chart._lastLayout || !valueDomain || !valueTicks) {
+        return;
+    }
+
+    const theme = chart._resolveTheme();
+    const dpr = chart._glManager?.dpr ?? 1;
+    if (!initCanvas(canvas, chart._lastLayout, dpr)) {
+        return;
+    }
+
+    const numericDomain = chart._numericCategoryDomain;
+    const catTicks = chart._lastCatTicks;
+    const numericCat =
+        chart._categoryAxisMode === "numeric" &&
+        numericDomain !== null &&
+        catTicks !== null;
+
+    const catDomain = chart._lastXDomain;
+    const hasCatLabel = chart._groupBy.length > 0;
+    for (const cell of grid.cells) {
+        const ctx = getScaledContext(canvas, dpr);
+        if (!ctx) {
+            continue;
+        }
+
+        const plot = cell.layout.plotRect;
+        ctx.strokeStyle = theme.axisLineColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(plot.x, plot.y);
+        ctx.lineTo(plot.x, plot.y + plot.height);
+        ctx.lineTo(plot.x + plot.width, plot.y + plot.height);
+        ctx.stroke();
+
+        if (!numericCat && catDomain) {
+            renderCategoricalXTicks(ctx, cell.layout, catDomain, theme);
+        }
+
+        if (cell.titleRect) {
+            drawFacetTitle(canvas, cell.label, cell.titleRect, theme, dpr);
+        }
+    }
+
+    if (numericCat && grid.outerXAxisRect) {
+        renderOuterXAxis(
+            canvas,
+            grid.outerXAxisRect,
+            {
+                min: numericDomain.min,
+                max: numericDomain.max,
+                isDate: numericDomain.isDate,
+                label: numericDomain.label,
+                dateModifiers: numericDomain.dateModifiers,
+            },
+            catTicks,
+            bottomRowLayouts(grid),
+            theme,
+            hasCatLabel,
+            dpr,
+            chart.getColumnFormatter(chart._groupBy[0], "tick"),
+        );
+    }
+
+    if (grid.outerYAxisRect) {
+        renderOuterYAxis(
+            canvas,
+            grid.outerYAxisRect,
+            valueDomain,
+            valueTicks,
+            leftColumnLayouts(grid),
+            theme,
+            true,
+            dpr,
+            chart.getColumnFormatter(
+                chart._columnSlots[anchorSlot(chart._slots)],
+                "tick",
+            ),
+        );
+    }
+
+    chart._legend.clearPainted();
+    if (chart._hoveredIdx >= 0 && chart._hoveredIdx < chart._candles.count) {
+        renderCandlestickTooltip(chart);
+    }
 }
 
 function paintCandlestickChromeOverlay(chart: CandlestickChart): void {
@@ -286,11 +541,13 @@ function paintCandlestickChromeOverlay(chart: CandlestickChart): void {
     // OHLC value axis: all four price columns share the value axis;
     // pick the first available (Open is always present, the rest can
     // be null per `candlestick-build.ts`).
+    const slots = chart._slots;
     const valueColumn =
-        chart._columnSlots[0] ??
-        chart._columnSlots[1] ??
-        chart._columnSlots[2] ??
-        chart._columnSlots[3];
+        chart._columnSlots[anchorSlot(slots)] ??
+        chart._columnSlots[slots.open] ??
+        chart._columnSlots[slots.close] ??
+        chart._columnSlots[slots.high] ??
+        chart._columnSlots[slots.low];
     const xColumn = chart._groupBy[0];
     renderBarAxesChrome(
         chart._chromeCanvas,
@@ -311,13 +568,55 @@ function paintCandlestickChromeOverlay(chart: CandlestickChart): void {
         },
     );
 
+    paintSeriesLegend(chart);
+
     if (chart._hoveredIdx >= 0 && chart._hoveredIdx < chart._candles.count) {
         renderCandlestickTooltip(chart);
     }
 }
 
+function paintSeriesLegend(chart: CandlestickChart): void {
+    const entries = legendSeriesCount(chart);
+    const mode = resolveLegendMode(chart._pluginConfig, entries);
+    const canvas = chart._chromeCanvas;
+    const layout = chart._lastLayout;
+    if (entries === 0 || mode === "none" || !canvas || !layout) {
+        chart._legend.clearPainted();
+        return;
+    }
+
+    const theme = chart._resolveTheme();
+    const palette = boxSeriesPalette(chart);
+    const title = chart._splitBy.join(" / ") || undefined;
+    const labels = new Map<string, number>();
+    for (const series of chart._series) {
+        labels.set(series.label, series.seriesId);
+    }
+
+    const view: LegendPaintView = {
+        mode,
+        legend: chart._legend,
+        title,
+        opacity: chart._pluginConfig.legend_opacity,
+    };
+
+    if (mode === "floating") {
+        const box = chart._legend.floatingBox(
+            chart._pluginConfig,
+            layout.cssWidth,
+            layout.cssHeight,
+            legendAutoFit(canvas, theme, entries, () => labels.keys(), {
+                title,
+            }),
+        );
+        renderCategoricalLegendAt(canvas, box, labels, palette, theme, view);
+    } else {
+        renderCategoricalLegend(canvas, layout, labels, palette, theme, view);
+    }
+}
+
 function renderCandlestickTooltip(chart: CandlestickChart): void {
-    if (!chart._chromeCanvas || !chart._lastLayout) {
+    if (!chart._chromeCanvas) {
         return;
     }
 
@@ -327,7 +626,11 @@ function renderCandlestickTooltip(chart: CandlestickChart): void {
         return;
     }
 
-    const layout = chart._lastLayout;
+    const layout = layoutForCandle(chart, i);
+    if (!layout) {
+        return;
+    }
+
     const xCenter = candles.xCenter[i];
     const yMid = (candles.high[i] + candles.low[i]) / 2;
     const pos = layout.dataToPixel(xCenter, yMid);
@@ -335,13 +638,17 @@ function renderCandlestickTooltip(chart: CandlestickChart): void {
     const theme = chart._resolveTheme();
     const dpr = chart._glManager?.dpr ?? 1;
 
-    let valueColumn = chart._columnSlots[1];
+    const slots = chart._slots;
+    let valueColumn = chart._columnSlots[slots.close];
     let value = candles.close[i];
-    if (valueColumn == null || !Number.isFinite(value)) {
+    if (slots.mid >= 0) {
+        valueColumn = chart._columnSlots[slots.mid];
+        value = candles.mid[i];
+    } else if (valueColumn == null || !Number.isFinite(value)) {
         valueColumn =
-            chart._columnSlots[0] ??
-            chart._columnSlots[2] ??
-            chart._columnSlots[3];
+            chart._columnSlots[slots.open] ??
+            chart._columnSlots[slots.high] ??
+            chart._columnSlots[slots.low];
         value = candles.open[i];
     }
 
@@ -436,6 +743,7 @@ function computeVisibleCandleExtent(
     const xC = candles.xCenter;
     const lows = candles.low;
     const highs = candles.high;
+    const mids = chart._slots.mid >= 0 ? candles.mid : null;
     for (let j = 0; j < candles.count; j++) {
         const cx = xC[j];
         if (cx < visXMin || cx > visXMax) {
@@ -450,7 +758,18 @@ function computeVisibleCandleExtent(
             hi = highs[j];
         }
 
+        if (mids) {
+            lo = Math.min(lo, mids[j], candles.open[j], candles.close[j]);
+            hi = Math.max(hi, mids[j], candles.open[j], candles.close[j]);
+        }
+
         hasFit = true;
+    }
+
+    if (mids && hasFit && lo === hi) {
+        const pad = Math.max(Math.abs(lo), 1) * 0.05;
+        lo -= pad;
+        hi += pad;
     }
 
     next.min = hasFit ? lo : 0;

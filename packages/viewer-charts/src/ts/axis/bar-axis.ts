@@ -13,7 +13,7 @@
 import type { Canvas2D, Context2D } from "../charts/canvas-types.ts";
 import { PlotLayout } from "../layout/plot-layout.ts";
 import { stepTickFormatter } from "../layout/ticks.ts";
-import { initCanvas } from "./canvas.ts";
+import { getScaledContext, initCanvas } from "./canvas.ts";
 import {
     renderCategoricalXTicks,
     renderCategoricalYTicks,
@@ -352,6 +352,44 @@ export function renderBarGridlines(
     ctx.strokeStyle = theme.gridlineColor;
     ctx.lineWidth = 1;
     if (isHorizontal) {
+        drawGridlinesX(
+            ctx,
+            layout.plotRect,
+            valueTicks,
+            (v) => layout.dataToPixel(v, 0).px,
+        );
+    } else {
+        drawGridlinesY(
+            ctx,
+            layout.plotRect,
+            valueTicks,
+            (v) => layout.dataToPixel(0, v).py,
+        );
+    }
+}
+
+/**
+ * Per-cell value-axis gridlines for the faceted frame. Non-destructive
+ * counterpart to {@link renderBarGridlines} — the shared gridline
+ * canvas is `initCanvas`'d once per frame, then each facet paints into
+ * it via `getScaledContext`.
+ */
+export function renderBarGridlinesCell(
+    canvas: Canvas2D,
+    layout: PlotLayout,
+    valueTicks: number[],
+    theme: Theme,
+    dpr: number,
+    horizontal: boolean,
+): void {
+    const ctx = getScaledContext(canvas, dpr);
+    if (!ctx) {
+        return;
+    }
+
+    ctx.strokeStyle = theme.gridlineColor;
+    ctx.lineWidth = 1;
+    if (horizontal) {
         drawGridlinesX(
             ctx,
             layout.plotRect,
