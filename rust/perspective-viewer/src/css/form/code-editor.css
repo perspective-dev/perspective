@@ -70,11 +70,11 @@
             overflow: hidden;
 
             .comment {
-                color: var(--psp-code-editor--comment--color, orange);
+                color: var(--psp-code-editor--comment--color);
             }
 
             .operator {
-                color: var(--psp-code-editor--operator--color, green);
+                color: var(--psp-code-editor--operator--color);
             }
 
             .unknown {
@@ -82,15 +82,15 @@
             }
 
             .symbol {
-                color: var(--psp-code-editor--symbol--color, #242526);
+                color: var(--psp-code-editor--symbol--color);
             }
 
             .column {
-                color: var(--psp-code-editor--column--color, purple);
+                color: var(--psp-code-editor--column--color);
             }
 
             .literal {
-                color: var(--psp-code-editor--literal--color, blue);
+                color: var(--psp-code-editor--literal--color);
             }
 
             .error_highlight {
@@ -116,7 +116,7 @@
             border: none;
             outline: none;
             color: transparent;
-            caret-color: var(--psp-code-editor--symbol--color, #242526);
+            caret-color: var(--psp-code-editor--symbol--color);
             white-space: pre;
             box-sizing: border-box;
             background-color: transparent;

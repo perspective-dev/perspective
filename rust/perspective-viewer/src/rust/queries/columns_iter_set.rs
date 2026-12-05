@@ -67,6 +67,7 @@ pub struct ColumnsIteratorSet<'a> {
     renderer: &'a Renderer,
     metadata: &'a SessionMetadata,
     is_dragover_column: Option<(usize, String)>,
+    is_dragover_copy: bool,
     named_columns: Vec<String>,
 }
 
@@ -78,12 +79,14 @@ impl<'a> ColumnsIteratorSet<'a> {
         presentation: &Presentation,
     ) -> ColumnsIteratorSet<'a> {
         let is_dragover_column = presentation.is_dragover(DragTarget::Active);
+        let is_dragover_copy = presentation.is_drag_copy_from(DragTarget::Active);
         let named_columns = renderer.metadata().config_column_names.clone();
         ColumnsIteratorSet {
             config,
             renderer,
             metadata,
             is_dragover_column,
+            is_dragover_copy,
             named_columns,
         }
     }
@@ -110,11 +113,13 @@ impl<'a> ColumnsIteratorSet<'a> {
                 let is_to_swap = self.renderer.metadata().is_swap(*to_index);
                 let to_column = self.config.columns.get(*to_index);
                 let is_to_empty = to_column.map(|x| x.is_none()).unwrap_or_default();
-                let from_index = self
-                    .config
-                    .columns
-                    .iter()
-                    .position(|x| x.as_ref() == Some(from_column));
+                let moved = (!self.is_dragover_copy).then_some(from_column);
+                let from_index = moved.and_then(|from_column| {
+                    self.config
+                        .columns
+                        .iter()
+                        .position(|x| x.as_ref() == Some(from_column))
+                });
 
                 let is_from_required = from_index
                     .and_then(|x| self.renderer.metadata().min_config_columns.map(|y| x < y))
@@ -124,12 +129,13 @@ impl<'a> ColumnsIteratorSet<'a> {
                     .map(|x| self.renderer.metadata().is_swap(x))
                     .unwrap_or_default();
 
-                let is_swap_invalid = is_invalid_columns_column(
-                    self.config,
-                    self.renderer.metadata().min_config_columns,
-                    from_column,
-                    *to_index,
-                );
+                let is_swap_invalid = moved.is_some()
+                    && is_invalid_columns_column(
+                        self.config,
+                        self.renderer.metadata().min_config_columns,
+                        from_column,
+                        *to_index,
+                    );
                 let is_dragover_after_last = *to_index == self.config.columns.len();
                 if is_swap_invalid {
                     let all_columns = self.config.columns.iter().map(|x| x.into());
@@ -146,7 +152,7 @@ impl<'a> ColumnsIteratorSet<'a> {
                     ))
                 } else if is_to_swap || is_from_required {
                     let all_columns = self.config.columns.iter().filter_map(move |x| match x {
-                        Some(x) if x == from_column => {
+                        Some(x) if Some(x) == moved => {
                             if is_to_empty && !is_from_swap {
                                 None
                             } else {
@@ -179,7 +185,7 @@ impl<'a> ColumnsIteratorSet<'a> {
                     };
 
                     let all_columns = self.config.columns.iter().filter_map(move |x| match x {
-                        Some(x) if x == from_column => {
+                        Some(x) if Some(x) == moved => {
                             if !is_from_swap {
                                 // this is invalid
                                 None

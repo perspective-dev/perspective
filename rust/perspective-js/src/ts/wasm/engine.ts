@@ -129,6 +129,11 @@ export class PerspectivePollThread {
     }
 }
 
+/** `"wasm64"` or `"wasm32"`, whichever build of the engine `module` is. */
+export function wasm_arch(module: MainModule): string {
+    return module._psp_is_memory64() ? "wasm64" : "wasm32";
+}
+
 export class PerspectiveServer {
     clients: Map<number, (buffer: Uint8Array) => Promise<void>>;
     server: EmscriptenServer;

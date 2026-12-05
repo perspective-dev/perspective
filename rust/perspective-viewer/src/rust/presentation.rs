@@ -646,6 +646,60 @@ impl Presentation {
         }
     }
 
+    /// Whether the drag in progress copies its column out of `origin`.
+    pub fn is_drag_copy_from(&self, origin: DragTarget) -> bool {
+        match *self.drag_state.borrow() {
+            DragState::DragInProgress(DragFrom { effect, .. })
+            | DragState::DragOverInProgress(DragFrom { effect, .. }, _) => {
+                effect == DragEffect::Copy(Some(origin))
+            },
+            _ => false,
+        }
+    }
+
+    /// Make the drag in progress a copy while Shift is held and a move while
+    /// it is not.
+    fn sync_drag_effect(&self, event: &DragEvent) {
+        let mut state = self.drag_state.borrow_mut();
+        let from = match &mut *state {
+            DragState::DragInProgress(from) | DragState::DragOverInProgress(from, _) => from,
+            DragState::NoDrag => return,
+        };
+
+        let origin = match from.effect {
+            DragEffect::Copy(origin) => origin,
+            DragEffect::Move(origin) => Some(origin),
+        };
+
+        if let Some(origin) = origin {
+            from.effect = DragEffect::from_drag(event, origin);
+        }
+    }
+
+    /// Accept a `dragover`, with the copy cursor when the drag in progress
+    /// copies its column.
+    pub fn notify_drag_over(&self, event: &DragEvent) {
+        event.prevent_default();
+        self.sync_drag_effect(event);
+        let is_copy = matches!(
+            *self.drag_state.borrow(),
+            DragState::DragInProgress(DragFrom {
+                effect: DragEffect::Copy(Some(_)),
+                ..
+            }) | DragState::DragOverInProgress(
+                DragFrom {
+                    effect: DragEffect::Copy(Some(_)),
+                    ..
+                },
+                _
+            )
+        );
+
+        if is_copy && let Some(dt) = event.data_transfer() {
+            dt.set_drop_effect("copy");
+        }
+    }
+
     /// Claim a `dragstart` for the column drag machinery, returning `false`
     /// (cancelling the native drag) when it did not originate on a
     /// `draggable="true"` row or installation failed.
@@ -733,7 +787,7 @@ impl Presentation {
     pub fn notify_drop(&self, event: &DragEvent) {
         event.prevent_default();
         event.stop_propagation();
-
+        self.sync_drag_effect(event);
         let action = match &*self.drag_state.borrow() {
             DragState::DragOverInProgress(
                 DragFrom { column, effect },

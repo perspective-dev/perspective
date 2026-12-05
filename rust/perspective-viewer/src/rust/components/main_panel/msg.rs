@@ -24,16 +24,44 @@ pub enum MenuOrigin {
     /// On a panel's tab.
     Tab,
 
-    /// Anywhere else in the element.
-    Chrome,
+    /// On a stage with no panels.
+    Stage,
+
+    /// On viewer chrome, and on the active column row at an index if any.
+    Chrome(ChromeSurface, Option<usize>),
 }
 
-/// A context-menu gesture: where it happened and the panel it targets.
+/// The viewer chrome a context-menu gesture can land on, a sidebar including
+/// its divider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChromeSurface {
+    PanelSettings,
+    WorkspaceSettings,
+    ColumnSettings,
+    StatusBar,
+
+    /// The space between and around the panels.
+    Layout,
+}
+
+/// What a context menu opened on viewer chrome acts on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChromeMenu {
+    pub surface: ChromeSurface,
+
+    /// The active column the gesture landed on, by index and name.
+    pub column: Option<(usize, String)>,
+}
+
+/// A context-menu gesture: where it happened and what it targets.
 #[derive(Debug)]
 pub struct MenuRequest {
     pub x: f64,
     pub y: f64,
+
+    /// The target panel, which for a chrome menu is the active panel.
     pub panel: Option<String>,
+    pub chrome: Option<ChromeMenu>,
 }
 
 #[derive(Debug)]
@@ -80,10 +108,9 @@ pub enum MainPanelMsg {
     /// host — see `_contextmenu_listener` — and by each `PanelTab`.
     /// `Some(id)` activates that panel and opens its
     /// [`PanelMenu`](crate::components::main_panel::panel_menu::PanelMenu) at
-    /// the cursor; `None` (no frame on the composed path — status bar,
-    /// sidebars, the empty stage) resolves to the ACTIVE panel, else to a
-    /// target-less menu offering only "New", whose items create the first
-    /// panel.
+    /// the cursor; `None` (a stage with no panels) opens a target-less menu
+    /// offering only "New", whose items create the first panel. A chrome
+    /// origin opens the chrome menu on the active panel.
     ContextMenu(Option<String>, f64, f64, MenuOrigin),
 
     /// The custom commands for a pending context-menu gesture resolved.

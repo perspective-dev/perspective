@@ -85,7 +85,10 @@ impl Component for PivotColumn {
             let action = ctx.props().action;
             move |event: DragEvent| {
                 if presentation.set_drag_image(&event) {
-                    presentation.notify_drag_start(event_name.to_string(), DragEffect::Move(action))
+                    presentation.notify_drag_start(
+                        event_name.to_string(),
+                        DragEffect::from_drag(&event, action),
+                    )
                 }
             }
         });

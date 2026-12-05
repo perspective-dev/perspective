@@ -301,7 +301,7 @@ const SYNC_MODULE = await load_server_module();
 
 let SYNC_CLIENT: perspective_client.Client;
 
-const DEFAULT_SERVER_NAME = "Perspective Node.js";
+const DEFAULT_SERVER_NAME = `Perspective Node.js (${engine.wasm_arch(SYNC_MODULE)})`;
 
 const SYNC_SERVER = new engine.PerspectiveServer(SYNC_MODULE, {
     name: DEFAULT_SERVER_NAME,

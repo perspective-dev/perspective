@@ -57,6 +57,7 @@ pub fn sync_update_panels(
     } = update;
 
     let _ = version;
+    let layout = layout.map(Layout::from);
 
     let palette = match palette {
         OptionalUpdate::Missing => None,

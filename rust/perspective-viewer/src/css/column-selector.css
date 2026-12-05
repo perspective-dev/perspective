@@ -155,6 +155,22 @@
         }
     }
 
+    [draggable="true"] > .column-selector-column-border,
+    [draggable="true"] > .pivot-column-border {
+        pointer-events: none;
+
+        & > * {
+            pointer-events: auto;
+        }
+
+        & > .drag-handle,
+        & > .type-icon,
+        & > .column_name,
+        & > .column-selector--spacer {
+            pointer-events: none;
+        }
+    }
+
     .column-selector-column-border {
         flex: 1 1 auto;
         overflow: hidden;

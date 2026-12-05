@@ -389,30 +389,56 @@ therefore be constructed as
 <code>"last by index".into()</code>, which silently resolves to
 <code>last</code>.</div>
 
-### Aliases
+### Several aggregates of one column
 
-Several aggregates answer to more than one name. Every name below is accepted
-anywhere an aggregate is, and each group refers to one function:
+`aggregates` holds one aggregate per column name. To aggregate a column more
+than once, give it a second name with an [expression](./expressions.md) whose
+whole body is the column, then aggregate each name separately:
 
-| Canonical | Also accepted |
-| --- | --- |
-| `avg` | `mean` |
-| `distinct count` | `distinct`, `distinctcount`, `distinct_count` |
-| `first` | `first by index` |
-| `last` | `last_value` |
-| `high` | `high_water_mark` |
-| `low` | `low_water_mark` |
-| `var` | `variance` |
-| `stddev` | `standard deviation` |
+<div class="javascript">
 
-Most multi-word aggregates also answer to a snake_case spelling —
-`sum_or_zero`, `sum_abs`, `abs_sum`, `weighted_mean`, `distinct_leaf`,
-`pct_sum_parent`, `pct_sum_total`, `min_by`, `max_by`. Three do not, and are
-only accepted spelled with spaces: `high minus low`, `last minus first` and
-`last by index`.
+```javascript
+const view = await table.view({
+    group_by: ["Region"],
+    expressions: { "Average Sales": '"Sales"' },
+    columns: ["Sales", "Average Sales"],
+    aggregates: { Sales: "sum", "Average Sales": "avg" },
+});
+```
 
-A few names the engine parses are _not implemented_ — `identity`,
-`mean by count`, and `div`/`add`, which have no way to receive their operands
-from a `ViewConfig`. Naming one is rejected exactly as a misspelled aggregate
-is: the `View` fails to construct with an error naming the aggregate and the
-column it was given for, and the `Table` is left untouched.
+</div>
+<div class="python">
+
+```python
+view = table.view(
+    group_by=["Region"],
+    expressions={"Average Sales": '"Sales"'},
+    columns=["Sales", "Average Sales"],
+    aggregates={"Sales": "sum", "Average Sales": "avg"},
+)
+```
+
+</div>
+<div class="rust">
+
+```rust
+let view = table.view(Some(ViewConfigUpdate {
+    group_by: Some(vec!["Region".into()]),
+    expressions: Some(Expressions([
+        ("Average Sales", "\"Sales\"".into())
+    ].into_iter().collect())),
+    columns: Some(vec![Some("Sales".into()), Some("Average Sales".into())]),
+    aggregates: Some(HashMap::from([
+        ("Sales".into(), "sum".into()),
+        ("Average Sales".into(), "avg".into()),
+    ])),
+    ..ViewConfigUpdate::default()
+})).await?;
+```
+
+</div>
+
+Perspective's built-in engine reads such a column directly from the column it
+renames, rather than storing a copy. In `<perspective-viewer>`, right-click a
+column in the active columns list and choose "Duplicate", or hold Shift while
+dragging it within the list, to add one.
