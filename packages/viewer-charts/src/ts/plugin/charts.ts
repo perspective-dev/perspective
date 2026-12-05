@@ -14,7 +14,7 @@ import type { PluginConfig } from "../charts/chart.ts";
 
 export type ChartType = "bar" | "line" | "scatter" | "area";
 
-export type PluginChartType = ChartType | "candlestick" | "ohlc";
+export type PluginChartType = ChartType | "candlestick" | "ohlc" | "box";
 
 /**
  * Subset of `PluginConfig` keys that a chart impl actually consumes.
@@ -32,6 +32,9 @@ export interface ChartTypeConfig {
     initial: {
         count: number;
         names: string[];
+
+        /** The aggregate each named slot suggests for a column placed in it. */
+        aggregates?: (string | null)[];
     };
     max_cells: number;
     max_columns: number;
@@ -192,6 +195,17 @@ const FIN_FIELDS: readonly PluginConfigField[] = [
     ...TOOLTIP_FIELDS,
 ];
 
+const BOX_FIELDS: readonly PluginConfigField[] = [
+    "facet_mode",
+    "series_zoom_mode",
+    "domain_mode",
+    "band_inner_frac",
+    "bar_inner_pad",
+    "wick_width_px",
+    ...LEGEND_FIELDS,
+    ...TOOLTIP_FIELDS,
+];
+
 const TREE_FIELDS: readonly PluginConfigField[] = [
     ...LEGEND_FIELDS,
     ...TOOLTIP_FIELDS,
@@ -271,14 +285,20 @@ function make(
             | "split_by_role"
             | "connects_row_order"
         >
-    >,
+    > & { aggregates?: readonly (string | null)[] },
 ): ChartTypeConfig {
     return {
         name,
         tag,
         category,
         selectMode,
-        initial: { count, names: names as string[] },
+        initial: {
+            count,
+            names: names as string[],
+            ...(overrides?.aggregates
+                ? { aggregates: [...overrides.aggregates] }
+                : {}),
+        },
         max_cells: overrides?.max_cells ?? DEFAULT_MAX_CELLS,
         max_columns: overrides?.max_columns ?? DEFAULT_MAX_COLUMNS,
         applicable_plugin_fields,
@@ -304,7 +324,11 @@ function make(
 }
 
 const FIN_NAMES = ["Open", "Close", "High", "Low", "Tooltip"];
+const BOX_NAMES = ["Median", "Q1", "Q3", "Low", "High", "Tooltip"];
 const HIER_NAMES = ["Size", "Color", "Tooltip"];
+const FIN_AGGREGATES = ["first", "last", "high", "low", null];
+const BOX_AGGREGATES = ["median", "q1", "q3", "min", "max", null];
+const MAP_AGGREGATES = ["avg", "avg"];
 
 const SERIES_Y_ROLES = {
     group_by_role: "X Axis",
@@ -320,7 +344,7 @@ const CART_ROLES = {};
 const HIER_ROLES = { group_by_role: "Hierarchy", split_by_role: "Facets" };
 const HEATMAP_ROLES = { group_by_role: "X Axis", split_by_role: "Y Axis" };
 const FIN_ROLES = { group_by_role: "X Axis", split_by_role: "Series" };
-const MAP_ROLES = {};
+const MAP_ROLES = { aggregates: MAP_AGGREGATES };
 
 const CHARTS: ChartTypeConfig[] = [
     make("X Bar", "x-bar", SERIES, SELECT, 1, X_AXIS, SERIES_FIELDS, {
@@ -389,13 +413,21 @@ const CHARTS: ChartTypeConfig[] = [
         ...HEATMAP_ROLES,
         plugin_field_defaults: { legend_mode: "sidebar" },
     }),
+    make("Box Plot", "box-plot", FIN, TOGGLE, 1, BOX_NAMES, BOX_FIELDS, {
+        ...FIN_ROLES,
+        aggregates: BOX_AGGREGATES,
+        default_chart_type: "box",
+        plugin_field_defaults: SERIES_DEFAULTS,
+    }),
     make("Candlestick", "candlestick", FIN, TOGGLE, 1, FIN_NAMES, FIN_FIELDS, {
         ...FIN_ROLES,
+        aggregates: FIN_AGGREGATES,
         default_chart_type: "candlestick",
         plugin_field_defaults: SERIES_DEFAULTS,
     }),
     make("OHLC", "ohlc", FIN, TOGGLE, 1, FIN_NAMES, FIN_FIELDS, {
         ...FIN_ROLES,
+        aggregates: FIN_AGGREGATES,
         default_chart_type: "ohlc",
         plugin_field_defaults: SERIES_DEFAULTS,
     }),

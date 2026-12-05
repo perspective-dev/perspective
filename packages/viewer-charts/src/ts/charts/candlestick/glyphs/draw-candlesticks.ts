@@ -18,6 +18,7 @@ import {
     getInstancing,
 } from "../../../webgl/instanced-attrs.ts";
 import { compileProgram } from "../../../webgl/program-cache.ts";
+import { splitRun, splitRunOffsets } from "../candlestick-build.ts";
 import bodyVert from "../../../shaders/candlestick-body.vert.glsl";
 import bodyFrag from "../../../shaders/candlestick-body.frag.glsl";
 import lineVert from "../../../shaders/line-uniform.vert.glsl";
@@ -84,6 +85,8 @@ interface BodyWickBuffers {
      */
     upWickBuffer: WebGLBuffer;
     downWickBuffer: WebGLBuffer;
+    upWickOffsets: Uint32Array;
+    downWickOffsets: Uint32Array;
 }
 
 /**
@@ -197,6 +200,8 @@ export class BodyWickGlyph {
                 downWickCount: 0,
                 upWickBuffer: upBuf,
                 downWickBuffer: downBuf,
+                upWickOffsets: new Uint32Array(1),
+                downWickOffsets: new Uint32Array(1),
             };
             return;
         }
@@ -279,6 +284,16 @@ export class BodyWickGlyph {
             downWickCount: downCount,
             upWickBuffer: upBuf,
             downWickBuffer: downBuf,
+            upWickOffsets: splitRunOffsets(
+                candles,
+                chart._splitPrefixes.length,
+                (i) => isUp[i] !== 0,
+            ),
+            downWickOffsets: splitRunOffsets(
+                candles,
+                chart._splitPrefixes.length,
+                (i) => isUp[i] === 0,
+            ),
         };
     }
 
@@ -287,6 +302,7 @@ export class BodyWickGlyph {
         gl: GL,
         glManager: WebGLContextManager,
         projection: Float32Array,
+        split?: number,
     ): void {
         const buf = this._buffers;
         if (!buf || buf.bodyCount === 0) {
@@ -294,8 +310,16 @@ export class BodyWickGlyph {
         }
 
         const cache = this.ensureProgram(glManager);
-        drawBodies(gl, glManager, cache.body, buf.bodyCount, projection);
-        drawWicks(chart, gl, glManager, cache.wick, buf, projection);
+        const bodies = splitRun(chart._splitOffsets, split);
+        drawBodies(
+            gl,
+            glManager,
+            cache.body,
+            bodies.first,
+            bodies.count,
+            projection,
+        );
+        drawWicks(chart, gl, glManager, cache.wick, buf, projection, split);
     }
 
     /**
@@ -328,6 +352,7 @@ function drawBodies(
     gl: GL,
     glManager: WebGLContextManager,
     cache: BodyCache,
+    first: number,
     instanceCount: number,
     projection: Float32Array,
 ): void {
@@ -354,7 +379,14 @@ function drawBodies(
     const f = Float32Array.BYTES_PER_ELEMENT;
     const bind = (loc: number, size: number, offset: number) => {
         gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offset);
+        gl.vertexAttribPointer(
+            loc,
+            size,
+            gl.FLOAT,
+            false,
+            stride,
+            first * stride + offset,
+        );
         setDivisor(loc, 1);
     };
 
@@ -384,6 +416,7 @@ function drawWicks(
     cache: WickCache,
     buf: BodyWickBuffers,
     projection: Float32Array,
+    split: number | undefined,
 ): void {
     if (buf.upWickCount === 0 && buf.downWickCount === 0) {
         return;
@@ -422,7 +455,7 @@ function drawWicks(
         instancing,
         cache,
         buf.upWickBuffer,
-        buf.upWickCount,
+        splitRun(buf.upWickOffsets, split),
         chart._upColor,
     );
     drawWickGroup(
@@ -430,7 +463,7 @@ function drawWicks(
         instancing,
         cache,
         buf.downWickBuffer,
-        buf.downWickCount,
+        splitRun(buf.downWickOffsets, split),
         chart._downColor,
     );
 
@@ -443,23 +476,32 @@ function drawWickGroup(
     instancing: ReturnType<typeof getInstancing>,
     cache: WickCache,
     segmentBuffer: WebGLBuffer,
-    count: number,
+    run: { first: number; count: number },
     color: [number, number, number],
 ): void {
+    const { first, count } = run;
     if (count === 0) {
         return;
     }
 
     const stride = 2 * Float32Array.BYTES_PER_ELEMENT;
+    const base = first * 2 * stride;
     const { setDivisor } = instancing;
 
     gl.uniform4f(cache.u_color, color[0], color[1], color[2], 1.0);
     gl.bindBuffer(gl.ARRAY_BUFFER, segmentBuffer);
     gl.enableVertexAttribArray(cache.a_start);
-    gl.vertexAttribPointer(cache.a_start, 2, gl.FLOAT, false, 2 * stride, 0);
+    gl.vertexAttribPointer(cache.a_start, 2, gl.FLOAT, false, 2 * stride, base);
     setDivisor(cache.a_start, 1);
     gl.enableVertexAttribArray(cache.a_end);
-    gl.vertexAttribPointer(cache.a_end, 2, gl.FLOAT, false, 2 * stride, stride);
+    gl.vertexAttribPointer(
+        cache.a_end,
+        2,
+        gl.FLOAT,
+        false,
+        2 * stride,
+        base + stride,
+    );
     setDivisor(cache.a_end, 1);
 
     instancing.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);

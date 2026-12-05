@@ -29,6 +29,7 @@ impl PluginMigration for Charts {
             "Y Line",
             "Y Scatter",
             "Y Area",
+            "Box Plot",
             "X/Y Scatter",
             "X/Y Line",
             "Density",

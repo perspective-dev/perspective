@@ -11,7 +11,10 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type { CandlestickChart } from "./candlestick.ts";
-import { renderCandlestickChromeOverlay } from "./candlestick-render.ts";
+import {
+    layoutForCandle,
+    renderCandlestickChromeOverlay,
+} from "./candlestick-render.ts";
 import { tooltipStyleOf } from "../../interaction/tooltip-grid.ts";
 
 /**
@@ -19,6 +22,14 @@ import { tooltipStyleOf } from "../../interaction/tooltip-grid.ts";
  * bodies with tall wicks stay clickable.
  */
 const WICK_TOLERANCE_PX = 3;
+
+const BOX_TOOLTIP_ROWS = [
+    ["High", "high"],
+    ["Q3", "close"],
+    ["Median", "mid"],
+    ["Q1", "open"],
+    ["Low", "low"],
+] as const;
 
 /**
  * Find the leftmost candle index whose `xCenter` is `>= target`. Bars
@@ -33,11 +44,12 @@ const WICK_TOLERANCE_PX = 3;
  */
 function lowerBoundXCenter(
     xC: Float64Array,
-    count: number,
+    first: number,
+    end: number,
     target: number,
 ): number {
-    let lo = 0;
-    let hi = count;
+    let lo = first;
+    let hi = end;
     while (lo < hi) {
         const mid = (lo + hi) >>> 1;
         if (xC[mid] < target) {
@@ -55,11 +67,11 @@ export function handleCandlestickHover(
     mx: number,
     my: number,
 ): void {
-    if (chart._pinnedIdx !== -1) {
+    if (chart._tooltip.isPinned) {
         return;
     }
 
-    const layout = chart._lastLayout;
+    let layout = chart._lastLayout;
     if (!layout) {
         return;
     }
@@ -72,6 +84,26 @@ export function handleCandlestickHover(
         }
 
         return;
+    }
+
+    let first = 0;
+    let end = candles.count;
+    if (chart._facetGrid) {
+        const split = chart._facetGrid.cells.findIndex((cell) => {
+            const rect = cell.layout.plotRect;
+            return (
+                mx >= rect.x &&
+                mx <= rect.x + rect.width &&
+                my >= rect.y &&
+                my <= rect.y + rect.height
+            );
+        });
+
+        if (split >= 0) {
+            layout = chart._facetGrid.cells[split].layout;
+            first = chart._splitOffsets[split];
+            end = chart._splitOffsets[split + 1];
+        }
     }
 
     // Convert mouse → data once; from then on hit-tests are in data
@@ -100,6 +132,9 @@ export function handleCandlestickHover(
     const dataY = padYMax - ((my - plot.y) / plot.height) * (padYMax - padYMin);
     const pxPerDataX = plot.width / (padXMax - padXMin);
     const wickToleranceData = WICK_TOLERANCE_PX / pxPerDataX;
+    const midToleranceData =
+        (WICK_TOLERANCE_PX * (padYMax - padYMin)) / plot.height;
+    const mid = chart._slots.mid >= 0 ? candles.mid : null;
 
     const xC = candles.xCenter;
     const hw = candles.halfWidth;
@@ -119,8 +154,8 @@ export function handleCandlestickHover(
     // xCenter falls within ±tol of dataX. Candles outside this window
     // can't possibly be hit; the linear scan that follows is bounded by
     // (split count × overlap), not the full candle count.
-    const lo = lowerBoundXCenter(xC, candles.count, dataX - tol);
-    const hi = lowerBoundXCenter(xC, candles.count, dataX + tol + 1e-12);
+    const lo = lowerBoundXCenter(xC, first, end, dataX - tol);
+    const hi = lowerBoundXCenter(xC, first, end, dataX + tol + 1e-12);
 
     // Walk the slice in reverse so the most-recently-added (frontmost)
     // candle wins ties — matches legacy behavior.
@@ -140,7 +175,11 @@ export function handleCandlestickHover(
         const bodyHigh = o < c ? c : o;
         const insideBody = xWithinBody && dataY >= bodyLow && dataY <= bodyHigh;
         const insideWick = dataY >= low[i] && dataY <= high[i];
-        if (insideBody || insideWick) {
+        const onMid =
+            mid !== null &&
+            xWithinBody &&
+            Math.abs(dataY - mid[i]) <= midToleranceData;
+        if (insideBody || insideWick || onMid) {
             hit = i;
             break;
         }
@@ -160,7 +199,9 @@ export function showCandlestickPinnedTooltip(
     chart._pinnedIdx = idx;
 
     const candles = chart._candles;
-    if (idx < 0 || idx >= candles.count || !chart._lastLayout) {
+    const layout =
+        idx >= 0 && idx < candles.count ? layoutForCandle(chart, idx) : null;
+    if (!layout) {
         return;
     }
 
@@ -171,9 +212,9 @@ export function showCandlestickPinnedTooltip(
 
     const xCenter = candles.xCenter[idx];
     const yMid = (candles.high[idx] + candles.low[idx]) / 2;
-    const pos = chart._lastLayout.dataToPixel(xCenter, yMid);
-    const cssWidth = chart._lastLayout.cssWidth;
-    const cssHeight = chart._lastLayout.cssHeight;
+    const pos = layout.dataToPixel(xCenter, yMid);
+    const cssWidth = layout.cssWidth;
+    const cssHeight = layout.cssHeight;
 
     chart._tooltip.pin(
         grid,
@@ -220,10 +261,35 @@ export function buildCandlestickTooltipLines(
         }
     }
 
-    const openFmt = chart.getColumnFormatter(chart._columnSlots[0], "value");
-    const closeFmt = chart.getColumnFormatter(chart._columnSlots[1], "value");
-    const highFmt = chart.getColumnFormatter(chart._columnSlots[2], "value");
-    const lowFmt = chart.getColumnFormatter(chart._columnSlots[3], "value");
+    const slots = chart._slots;
+    if (slots.mid >= 0) {
+        for (const [label, field] of BOX_TOOLTIP_ROWS) {
+            const column = chart._columnSlots[slots[field]];
+            if (column) {
+                const format = chart.getColumnFormatter(column, "value");
+                grid.push([label, format(candles[field][idx])]);
+            }
+        }
+
+        return grid;
+    }
+
+    const openFmt = chart.getColumnFormatter(
+        chart._columnSlots[slots.open],
+        "value",
+    );
+    const closeFmt = chart.getColumnFormatter(
+        chart._columnSlots[slots.close],
+        "value",
+    );
+    const highFmt = chart.getColumnFormatter(
+        chart._columnSlots[slots.high],
+        "value",
+    );
+    const lowFmt = chart.getColumnFormatter(
+        chart._columnSlots[slots.low],
+        "value",
+    );
     grid.push(["Open", openFmt(open)]);
     grid.push(["Close", closeFmt(close)]);
     grid.push(["High", highFmt(high)]);

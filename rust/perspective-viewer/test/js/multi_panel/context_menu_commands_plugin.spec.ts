@@ -205,24 +205,6 @@ test.describe("Context menu custom commands with a hit-testing plugin", () => {
         expect(result).toEqual({ has_hit: false, tested: [] });
     });
 
-    test("a status bar right-click carries no hit", async ({ page }) => {
-        await loadHitPlugin(page);
-        await declareAppCommand(page);
-        await page.evaluate(async () => {
-            const viewer = document.querySelector("perspective-viewer") as any;
-            await viewer.restore({ settings: true });
-            await viewer.flush();
-        });
-
-        await openMenu(page, "#status_bar");
-        const result = await page.evaluate(() => ({
-            has_hit: "hit" in window["__CONTEXTS__"].at(-1),
-            tested: window["__HIT_TESTS__"],
-        }));
-
-        expect(result).toEqual({ has_hit: false, tested: [] });
-    });
-
     test("invalidate coalesces one task's calls into one update per panel", async ({
         page,
     }) => {

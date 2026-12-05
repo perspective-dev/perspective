@@ -797,7 +797,7 @@ impl Component for ConfigSelector {
                             allow_duplicates=true
                             parent={ctx.link().clone()}
                             column_dropdown={column_dropdown.clone()}
-                            exclude={config.sort.iter().map(|x| x.0.clone()).collect::<HashSet<_>>()}
+                            exclude={HashSet::new()}
                             is_dragover={presentation.is_dragover(DragTarget::Sort).map(|(index, name)| {
                             (index, Sort(name, SortDir::Asc))
                         })}
@@ -825,7 +825,7 @@ impl Component for ConfigSelector {
                             allow_duplicates=true
                             parent={ctx.link().clone()}
                             {column_dropdown}
-                            exclude={config.filter.iter().map(|x| x.column().to_string()).collect::<HashSet<_>>()}
+                            exclude={HashSet::new()}
                             is_dragover={presentation.is_dragover(DragTarget::Filter).map(|(index, name)| {
                             (index, Filter::new(&name, "", FilterTerm::Scalar(Scalar::Null)))
                         })}

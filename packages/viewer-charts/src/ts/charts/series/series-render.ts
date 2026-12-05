@@ -45,6 +45,7 @@ import {
 import {
     renderBarAxesChrome,
     renderBarGridlines,
+    renderBarGridlinesCell,
     type BarCategoryAxis,
     type BarValueAxis,
 } from "../../axis/bar-axis.ts";
@@ -64,7 +65,6 @@ import {
 } from "../../layout/facet-grid.ts";
 import { drawFacetTitle } from "../../axis/facet-chrome.ts";
 import { getScaledContext, initCanvas } from "../../axis/canvas.ts";
-import { drawGridlinesX, drawGridlinesY } from "../../axis/axis-primitives.ts";
 import { buildBarTooltipLines } from "./series-interact.ts";
 import {
     LEGEND_LINE_HEIGHT,
@@ -1080,44 +1080,6 @@ function renderFacetedBarFrame(
     chart._lastAltYTicks = null;
     chart._lastCatTicks = catTicks;
     chart._defer2D(() => renderBarChromeOverlay(chart));
-}
-
-/**
- * Per-cell value-axis gridlines for the faceted frame. Non-destructive
- * counterpart to {@link renderBarGridlines} — the shared gridline
- * canvas is `initCanvas`'d once per frame, then each facet paints into
- * it via `getScaledContext`.
- */
-function renderBarGridlinesCell(
-    canvas: NonNullable<SeriesChart["_gridlineCanvas"]>,
-    layout: PlotLayout,
-    valueTicks: number[],
-    theme: ReturnType<SeriesChart["_resolveTheme"]>,
-    dpr: number,
-    horizontal: boolean,
-): void {
-    const ctx = getScaledContext(canvas, dpr);
-    if (!ctx) {
-        return;
-    }
-
-    ctx.strokeStyle = theme.gridlineColor;
-    ctx.lineWidth = 1;
-    if (horizontal) {
-        drawGridlinesX(
-            ctx,
-            layout.plotRect,
-            valueTicks,
-            (v) => layout.dataToPixel(v, 0).px,
-        );
-    } else {
-        drawGridlinesY(
-            ctx,
-            layout.plotRect,
-            valueTicks,
-            (v) => layout.dataToPixel(0, v).py,
-        );
-    }
 }
 
 /**

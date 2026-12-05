@@ -122,7 +122,10 @@ t_ftrav::fill_sort_elem(
 
         out_elem.m_row.push_back(
             m_symtable.get_interned_tscalar(get_from_gstate(
-                gstate, expression_master_table, sortby_colname, pkey
+                gstate,
+                expression_master_table,
+                config.source_of(sortby_colname),
+                pkey
             ))
         );
     }

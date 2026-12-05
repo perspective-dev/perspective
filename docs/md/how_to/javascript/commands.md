@@ -123,7 +123,7 @@ re-query. The context menu re-queries on every open.
 | Field         | Type                         | Description                                        |
 | ------------- | ---------------------------- | -------------------------------------------------- |
 | `location`    | `PerspectiveCommandLocation` | The scope the commands will be shown in            |
-| `panel`       | `string?`                    | The targeted panel; absent only at zero panels     |
+| `panel`       | `string?`                    | The targeted panel, when the menu targets one      |
 | `table`       | `string?`                    | The name of the panel's `Table`                    |
 | `plugin`      | `string?`                    | The name of the panel's plugin                     |
 | `view_config` | `ViewConfig?`                | The panel's view config, as from `getViewConfig()` |
@@ -131,9 +131,8 @@ re-query. The context menu re-queries on every open.
 | `hit`         | `PerspectiveHit?`            | What the plugin rendered at the location           |
 
 In the context menu, `hit` is present only when the right-click landed on
-something a plugin drew. It is absent over a panel's tab, the status bar and the
-settings sidebar, and over empty space inside a plugin. In a button scope it is
-always present.
+something a plugin drew. It is absent over a panel's tab and over empty space
+inside a plugin. In a button scope it is always present.
 
 | Field          | Type                          | Description                                      |
 | -------------- | ----------------------------- | ------------------------------------------------ |

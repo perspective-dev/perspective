@@ -38,4 +38,20 @@ pub enum PanelCommand {
 
     /// Open the settings sidebar on the panel.
     PanelSettings,
+
+    /// Close the panel settings sidebar.
+    ClosePanelSettings,
+
+    /// Close the workspace settings sidebar.
+    CloseWorkspaceSettings,
+
+    /// Close the column settings sidebar.
+    CloseColumnSettings,
+
+    /// Add a duplicate of the panel's active column at an index.
+    DuplicateColumn(usize, String),
+
+    /// Fill the panel's empty positional column slots with duplicates of an
+    /// active column.
+    FillColumns(String),
 }

@@ -17,6 +17,7 @@ import {
     getInstancing,
 } from "../../../webgl/instanced-attrs.ts";
 import { compileProgram } from "../../../webgl/program-cache.ts";
+import { splitRun, splitRunOffsets } from "../candlestick-build.ts";
 import lineVert from "../../../shaders/line-uniform.vert.glsl";
 import lineFrag from "../../../shaders/line-uniform.frag.glsl";
 
@@ -64,6 +65,12 @@ interface OHLCBuffers {
      */
     upInstanceCount: number;
     downInstanceCount: number;
+
+    /**
+     * Per-split candle offsets into each buffer, three segments per candle.
+     */
+    upOffsets: Uint32Array;
+    downOffsets: Uint32Array;
 }
 
 /**
@@ -217,6 +224,16 @@ export class OHLCGlyph {
             downBuffer: downBuf,
             upInstanceCount: upCount * 3,
             downInstanceCount: downCount * 3,
+            upOffsets: splitRunOffsets(
+                candles,
+                chart._splitPrefixes.length,
+                (i) => isUp[i] !== 0,
+            ),
+            downOffsets: splitRunOffsets(
+                candles,
+                chart._splitPrefixes.length,
+                (i) => isUp[i] === 0,
+            ),
         };
     }
 
@@ -229,6 +246,7 @@ export class OHLCGlyph {
         gl: GL,
         glManager: WebGLContextManager,
         projection: Float32Array,
+        split?: number,
     ): void {
         const buf = this._buffers;
         if (
@@ -276,7 +294,7 @@ export class OHLCGlyph {
             instancing,
             cache,
             buf.upBuffer,
-            buf.upInstanceCount,
+            splitRun(buf.upOffsets, split),
             chart._upColor,
         );
         drawGroup(
@@ -284,7 +302,7 @@ export class OHLCGlyph {
             instancing,
             cache,
             buf.downBuffer,
-            buf.downInstanceCount,
+            splitRun(buf.downOffsets, split),
             chart._downColor,
         );
 
@@ -313,14 +331,16 @@ function drawGroup(
     instancing: ReturnType<typeof getInstancing>,
     cache: OHLCCache,
     buffer: WebGLBuffer,
-    instanceCount: number,
+    candles: { first: number; count: number },
     color: [number, number, number],
 ): void {
+    const instanceCount = candles.count * 3;
     if (instanceCount === 0) {
         return;
     }
 
     const instanceStride = 4 * Float32Array.BYTES_PER_ELEMENT;
+    const base = candles.first * 3 * instanceStride;
     const pointSize = 2 * Float32Array.BYTES_PER_ELEMENT;
     const { setDivisor } = instancing;
 
@@ -333,7 +353,7 @@ function drawGroup(
         gl.FLOAT,
         false,
         instanceStride,
-        0,
+        base,
     );
     setDivisor(cache.a_start, 1);
     gl.enableVertexAttribArray(cache.a_end);
@@ -343,7 +363,7 @@ function drawGroup(
         gl.FLOAT,
         false,
         instanceStride,
-        pointSize,
+        base + pointSize,
     );
     setDivisor(cache.a_end, 1);
 

@@ -287,7 +287,25 @@ t_computed_expression::t_computed_expression(
     m_expression_string(std::move(expression_string)),
     m_parsed_expression_string(std::move(parsed_expression_string)),
     m_column_ids(column_ids),
-    m_dtype(dtype) {}
+    m_dtype(dtype) {
+    if (m_column_ids.size() != 1) {
+        return;
+    }
+
+    static const char* whitespace = " \t\r\n";
+    const auto begin = m_parsed_expression_string.find_first_not_of(whitespace);
+    if (begin == std::string::npos) {
+        return;
+    }
+
+    const auto end = m_parsed_expression_string.find_last_not_of(whitespace);
+    if (m_parsed_expression_string.compare(
+            begin, end - begin + 1, m_column_ids[0].first
+        )
+        == 0) {
+        m_rename_source = m_column_ids[0].second;
+    }
+}
 
 struct t_computed_expression_cache {
     t_computed_expression_cache() = default;
@@ -494,6 +512,11 @@ t_computed_expression::get_column_ids() const {
 t_dtype
 t_computed_expression::get_dtype() const {
     return m_dtype;
+}
+
+const std::optional<std::string>&
+t_computed_expression::rename_source() const {
+    return m_rename_source;
 }
 
 /******************************************************************************

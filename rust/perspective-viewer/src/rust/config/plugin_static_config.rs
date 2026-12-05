@@ -96,6 +96,13 @@ pub struct PluginStaticConfig {
     #[ts(optional)]
     pub config_column_names: Vec<String>,
 
+    /// The aggregate each named column slot suggests for a column placed in
+    /// it, parallel to [`Self::config_column_names`].
+    #[serde(default)]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub config_column_aggregates: Option<Vec<Option<String>>>,
+
     /// Group-rollup modes the plugin accepts, in preference order.
     /// The first entry that matches a feature flag becomes the default.
     #[serde(default)]
@@ -193,6 +200,20 @@ impl PluginStaticConfig {
     /// the last named slot. `None` when the plugin names no slots.
     pub fn tail_column_role(&self) -> Option<&str> {
         self.config_column_names.last().map(|x| x.as_str())
+    }
+
+    /// The index of the named slot the `columns` entry at `index` belongs to,
+    /// the tail counting as the last named slot.
+    pub fn column_slot(&self, index: usize) -> usize {
+        index.min(self.positional_columns())
+    }
+
+    /// The aggregate suggested for a column placed at `index` of `columns`.
+    pub fn column_aggregate(&self, index: usize) -> Option<&str> {
+        self.config_column_aggregates
+            .as_ref()?
+            .get(self.column_slot(index))?
+            .as_deref()
     }
 
     /// `true` if dropping a column at `index` should swap with the
