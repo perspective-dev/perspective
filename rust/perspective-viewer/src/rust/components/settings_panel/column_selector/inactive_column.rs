@@ -20,6 +20,7 @@ use crate::components::columns::type_icon::TypeIcon;
 use crate::config::ColumnSelectMode;
 use crate::presentation::{OpenColumnSettings, Presentation};
 use crate::renderer::*;
+use crate::session::aggregate_hints_update::*;
 use crate::session::*;
 use crate::tasks::apply_and_render;
 use crate::utils::*;
@@ -240,11 +241,18 @@ impl InactiveColumnProps {
     }
 
     fn apply_columns(&self, columns: Vec<Option<String>>) {
-        let config = ViewConfigUpdate {
+        let mut config = ViewConfigUpdate {
             columns: Some(columns),
             ..ViewConfigUpdate::default()
         };
 
+        let plugin = self.renderer.metadata();
+        config.set_update_aggregate_hints(
+            &self.metadata,
+            &self.view_config,
+            Some(&plugin),
+            &plugin,
+        );
         if let Ok(task) = apply_and_render(&self.session, &self.renderer, config) {
             spawn_owned("inactive-column", task);
         }

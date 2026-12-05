@@ -37,6 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y-Streuung";
     --psp-plugin-name--y-scatter--content: "Y-Streuung";
     --psp-plugin-name--y-area--content: "Y-Fläche";
+    --psp-plugin-name--box-plot--content: "Boxplot";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "Kerzenchart";
     --psp-plugin-name--density--content: "Dichte";

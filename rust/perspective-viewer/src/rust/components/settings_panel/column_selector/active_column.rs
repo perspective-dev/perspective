@@ -28,6 +28,7 @@ use crate::config::ColumnSelectMode;
 use crate::presentation::{OpenColumnSettings, Presentation};
 use crate::queries::*;
 use crate::renderer::*;
+use crate::session::aggregate_hints_update::*;
 use crate::session::duplicate_column_update::*;
 use crate::session::*;
 use crate::tasks::apply_and_render;
@@ -185,10 +186,13 @@ impl Component for ActiveColumn {
                         view_config.columns[ctx.props().idx] = Some(col);
                     }
 
-                    ViewConfigUpdate {
+                    let mut update = ViewConfigUpdate {
                         columns: Some(view_config.columns),
                         ..ViewConfigUpdate::default()
-                    }
+                    };
+
+                    ctx.props().hint_aggregates(&mut update);
+                    update
                 };
 
                 {
@@ -210,12 +214,13 @@ impl Component for ActiveColumn {
                 }
 
                 view_config.expressions.insert(&col);
-                let update = ViewConfigUpdate {
+                let mut update = ViewConfigUpdate {
                     columns: Some(view_config.columns),
                     expressions: Some(view_config.expressions),
                     ..ViewConfigUpdate::default()
                 };
 
+                ctx.props().hint_aggregates(&mut update);
                 {
                     let session = ctx.props().session.clone();
                     let renderer = ctx.props().renderer.clone();
@@ -497,12 +502,23 @@ impl ActiveColumnProps {
         self.view_config.aggregates.get(name).cloned()
     }
 
+    fn hint_aggregates(&self, update: &mut ViewConfigUpdate) {
+        let plugin = self.renderer.metadata();
+        update.set_update_aggregate_hints(
+            &self.metadata,
+            &self.view_config,
+            Some(&plugin),
+            &plugin,
+        );
+    }
+
     fn apply_columns(&self, columns: Vec<Option<String>>) {
-        let config = ViewConfigUpdate {
+        let mut config = ViewConfigUpdate {
             columns: Some(columns),
             ..ViewConfigUpdate::default()
         };
 
+        self.hint_aggregates(&mut config);
         if let Ok(task) = apply_and_render(&self.session, &self.renderer, config) {
             spawn_owned("active-column", task);
         }

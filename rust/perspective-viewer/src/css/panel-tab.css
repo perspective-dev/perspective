@@ -182,9 +182,37 @@
     mask-position: center;
 }
 
-.psp-tab-status.updating {
+.psp-tab-status-updating {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    margin: 0 8px 0 -4px;
+    opacity: 0;
+    pointer-events: none;
+    image-rendering: pixelated;
+    background-color: var(--psp--color);
     -webkit-mask-image: var(--psp-icon--updating--mask-image);
     mask-image: var(--psp-icon--updating--mask-image);
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+}
+
+.psp-tab-status.updating {
+    animation-name: psp-tab-status-updating-inverse;
+    animation-fill-mode: forwards;
+    animation-iteration-count: 1;
+    animation-duration: 0.3s;
+}
+
+.psp-tab-status-updating.updating {
+    animation-name: psp-tab-status-updating;
+    animation-fill-mode: forwards;
+    animation-iteration-count: 1;
+    animation-duration: 0.3s;
 }
 
 .psp-tab-status.loading {
@@ -214,10 +242,17 @@
 }
 
 .psp-tab-status:not(.errored):hover {
+    animation: none;
+    opacity: 1;
     background-color: var(--psp--color);
     -webkit-mask-image: var(--psp-icon--drawer-tab-inverted--mask-image);
     mask-image: var(--psp-icon--drawer-tab-inverted--mask-image);
     transform: scaleX(-1);
+}
+
+.psp-tab-status:hover + .psp-tab-status-updating {
+    animation: none;
+    opacity: 0;
 }
 
 .psp-tab-title {
@@ -290,3 +325,31 @@ span#rows span.total {
 }
 
 /* `.psp-tab-close` / `.psp-tab-settings` live in `tab-button.css`. */
+
+@keyframes psp-tab-status-updating {
+    0% {
+        opacity: 0;
+    }
+
+    99% {
+        opacity: 0;
+    }
+
+    100% {
+        opacity: 1;
+    }
+}
+
+@keyframes psp-tab-status-updating-inverse {
+    0% {
+        opacity: 1;
+    }
+
+    99% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}

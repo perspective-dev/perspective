@@ -51,13 +51,28 @@ impl PanelMenu {
         };
         let builtin = match (ctx.props().chrome.as_ref(), ctx.props().panel_id.as_deref()) {
             (Some(chrome), panel_id) => {
-                let duplicate = chrome.column.clone().map(|(index, column)| {
+                let duplicate = chrome.column.as_ref().map(|column| {
                     item(
                         "Duplicate",
-                        cmd(PanelCommand::DuplicateColumn(index, column)),
+                        cmd(PanelCommand::DuplicateColumn(
+                            column.index,
+                            column.name.clone(),
+                        )),
                         false,
                     )
                 });
+
+                let fill = chrome
+                    .column
+                    .as_ref()
+                    .filter(|column| column.is_fillable)
+                    .map(|column| {
+                        item(
+                            "Fill Empty",
+                            cmd(PanelCommand::FillColumns(column.name.clone())),
+                            false,
+                        )
+                    });
 
                 let close = match chrome.surface {
                     ChromeSurface::WorkspaceSettings => Some((
@@ -81,7 +96,12 @@ impl PanelMenu {
                     entries: vec![ContextMenuEntry::Custom(self.new_submenu_body(ctx))],
                 };
 
-                duplicate.into_iter().chain([new]).chain(close).collect()
+                duplicate
+                    .into_iter()
+                    .chain(fill)
+                    .chain([new])
+                    .chain(close)
+                    .collect()
             },
             // The empty-stage menu: no target panel, so only the "New"
             // sub-menu. Hover-only (`on_select: None`) — plain "New" copies
