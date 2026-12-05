@@ -33,7 +33,9 @@ use crate::config::PluginStaticConfig;
 use crate::presentation::{ColumnLocator, DragDropContainer, OpenColumnSettings, Presentation};
 use crate::queries::{ActiveColumnState, ActiveColumnStateData, ColumnsIteratorSet};
 use crate::renderer::*;
+use crate::session::aggregate_hints_update::*;
 use crate::session::drag_drop_update::*;
+use crate::session::duplicate_column_update::*;
 use crate::session::*;
 use crate::tasks::{apply_and_render, close_column_settings_if_displaced};
 use crate::ui::{Orientation, ScrollPanel, ScrollPanelItem, SplitPanel};
@@ -138,6 +140,21 @@ pub struct ColumnSelector {
     on_reset: Rc<PubSub<()>>,
 }
 
+/// Commit a duplicate of the column `source` at `index` of the active
+/// columns.
+fn duplicate_column(props: &ColumnSelectorProps, source: &str, index: usize) {
+    let update = props.view_config.create_duplicate_column_update(
+        source,
+        index,
+        &props.metadata,
+        &props.renderer.metadata(),
+    );
+
+    if let Ok(task) = apply_and_render(&props.session, &props.renderer, update) {
+        spawn_owned("column-selector", task);
+    }
+}
+
 /// The number of leading active columns "Clear" keeps: the plugin's required
 /// columns, or one when it declares none.
 fn kept_columns(plugin_static_config: &PluginStaticConfig) -> usize {
@@ -177,14 +194,20 @@ fn with_all_columns(
     head
 }
 
+fn hint_aggregates(props: &ColumnSelectorProps, update: &mut ViewConfigUpdate) {
+    let plugin = props.renderer.metadata();
+    update.set_update_aggregate_hints(&props.metadata, &props.view_config, Some(&plugin), &plugin);
+}
+
 /// Commit `columns` as the active columns, closing the column settings of a
 /// column it removes.
 fn apply_columns(props: &ColumnSelectorProps, columns: Vec<Option<String>>) {
-    let update = ViewConfigUpdate {
+    let mut update = ViewConfigUpdate {
         columns: Some(columns),
         ..ViewConfigUpdate::default()
     };
 
+    hint_aggregates(props, &mut update);
     close_column_settings_if_displaced(
         &props.presentation,
         &props.renderer,
@@ -275,7 +298,7 @@ impl Component for ColumnSelector {
                         .get_column_table_type(column.as_str())
                         .unwrap();
 
-                    let update = ctx.props().view_config.create_drag_drop_update(
+                    let mut update = ctx.props().view_config.create_drag_drop_update(
                         column,
                         col_type,
                         index,
@@ -285,6 +308,7 @@ impl Component for ColumnSelector {
                         ctx.props().metadata.get_features().unwrap(),
                     );
 
+                    hint_aggregates(ctx.props(), &mut update);
                     close_column_settings_if_displaced(
                         &ctx.props().presentation,
                         &ctx.props().renderer,
@@ -302,13 +326,22 @@ impl Component for ColumnSelector {
 
                 true
             },
+            Drop((
+                column,
+                DragTarget::Active,
+                DragEffect::Copy(Some(DragTarget::Active)),
+                index,
+            )) => {
+                duplicate_column(ctx.props(), &column, index);
+                true
+            },
             Drop((column, DragTarget::Active, effect, index)) => {
                 let col_type = ctx
                     .props()
                     .metadata
                     .get_column_table_type(column.as_str())
                     .unwrap();
-                let update = ctx.props().view_config.create_drag_drop_update(
+                let mut update = ctx.props().view_config.create_drag_drop_update(
                     column,
                     col_type,
                     index,
@@ -318,6 +351,7 @@ impl Component for ColumnSelector {
                     ctx.props().metadata.get_features().unwrap(),
                 );
 
+                hint_aggregates(ctx.props(), &mut update);
                 close_column_settings_if_displaced(
                     &ctx.props().presentation,
                     &ctx.props().renderer,
@@ -410,7 +444,10 @@ impl Component for ColumnSelector {
         let columns_iter = ColumnsIteratorSet::new(&config, metadata, renderer, presentation);
         let onselect = ctx.link().callback(|()| Redraw);
         let ondragenter = ctx.link().callback(HoverActiveIndex);
-        let ondragover = Callback::from(|_event: DragEvent| _event.prevent_default());
+        let ondragover = Callback::from({
+            clone!(presentation);
+            move |event: DragEvent| presentation.notify_drag_over(&event)
+        });
         let ondrop = Callback::from({
             clone!(presentation);
             move |event| presentation.notify_drop(&event)

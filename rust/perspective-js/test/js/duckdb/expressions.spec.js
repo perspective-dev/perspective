@@ -33,6 +33,38 @@ describeDuckDB("expressions", (getClient) => {
         await view.delete();
     });
 
+    test("two aggregates of one column through renames", async function () {
+        const table = await getClient().open_table("memory.superstore");
+        const renamed = await table.view({
+            group_by: ["Region"],
+            columns: ["Sales 1", "Sales 2"],
+            expressions: { "Sales 1": '"Sales"', "Sales 2": '"Sales"' },
+            aggregates: { "Sales 1": "sum", "Sales 2": "avg" },
+        });
+
+        const sum = await table.view({
+            group_by: ["Region"],
+            columns: ["Sales"],
+            aggregates: { Sales: "sum" },
+        });
+
+        const avg = await table.view({
+            group_by: ["Region"],
+            columns: ["Sales"],
+            aggregates: { Sales: "avg" },
+        });
+
+        const columns = await renamed.to_columns();
+        const sums = await sum.to_columns();
+        const avgs = await avg.to_columns();
+        expect(columns["__ROW_PATH__"]).toEqual(sums["__ROW_PATH__"]);
+        expect(columns["Sales 1"]).toEqual(sums["Sales"]);
+        expect(columns["Sales 2"]).toEqual(avgs["Sales"]);
+        await renamed.delete();
+        await sum.delete();
+        await avg.delete();
+    });
+
     test("expression with multiple columns", async function () {
         const table = await getClient().open_table("memory.superstore");
         const view = await table.view({

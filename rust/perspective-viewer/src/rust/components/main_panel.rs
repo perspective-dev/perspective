@@ -40,7 +40,7 @@ use perspective_js::utils::JsValueSerdeExt;
 use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
-use self::msg::{MainPanelMsg, MenuOrigin, MenuRequest};
+use self::msg::{ChromeColumn, ChromeMenu, ChromeSurface, MainPanelMsg, MenuOrigin, MenuRequest};
 use crate::components::panel_command::PanelCommand;
 use crate::presentation::{Presentation, PresentationProps};
 use crate::queries::ResolvedCommands;
@@ -257,11 +257,10 @@ pub struct MainPanel {
     /// `hidden_tabs`.
     top_left_tab: Option<String>,
 
-    /// Open context menu as `(client x, client y, target panel id)`; outer
-    /// `None` when closed. A `None` *panel id* is the target-less menu (no
-    /// active panel to resolve to — "New" only). Rendered as a
-    /// cursor-anchored [`PanelMenu`](self::panel_menu::PanelMenu) overlay.
-    context_menu: Option<(f64, f64, Option<String>)>,
+    /// The open context menu, `None` when closed. A request with no panel
+    /// and no chrome is the target-less stage menu ("New" only). Rendered as
+    /// a cursor-anchored [`PanelMenu`](self::panel_menu::PanelMenu) overlay.
+    context_menu: Option<Rc<MenuRequest>>,
 
     /// The custom commands of the open context menu.
     context_menu_commands: PtrEqRc<ResolvedCommands>,
@@ -316,13 +315,14 @@ impl Component for MainPanel {
             before_resize_cb.emit(event);
         }) as Box<dyn FnMut(web_sys::Event)>);
 
-        // Imperative `contextmenu` listener: a right-click anywhere in the
-        // element opens the panel menu — targeting the frame on the event's
-        // composed path, or `None` (resolved to the ACTIVE panel, else the
-        // stage menu, in `on_context_menu`, where props live) from any
-        // other surface. Two pass-throughs keep the NATIVE menu: editable
-        // targets (inputs, textareas, contenteditable — cut/copy/paste),
-        // and anything inside an open `PortalModal` (every modal host is a
+        // Imperative `contextmenu` listener: a right-click on a panel opens
+        // its menu, targeting the frame on the event's composed path, a
+        // right-click on a stage with no panels opens the target-less stage
+        // menu, and a right-click anywhere else opens the chrome menu of
+        // the innermost surface on the path, noting the active column row.
+        // The NATIVE menu is kept for editable
+        // targets (inputs, textareas, contenteditable — cut/copy/paste) and
+        // anything inside an open `PortalModal` (every modal host is a
         // light-DOM viewer child in the modal slot — this menu included, so
         // without the carve-out a right-click in any open dropdown would
         // re-open the menu underneath it).
@@ -350,6 +350,10 @@ impl Component for MainPanel {
             }
 
             let mut panel_id = None;
+            let mut is_empty_stage = false;
+            let mut chrome = None;
+            let mut column_row = None;
+            let mut is_active_column = false;
             for i in 0..path.length() {
                 let node = path.get(i);
                 let Some(el) = node.dyn_ref::<web_sys::Element>() else {
@@ -370,15 +374,51 @@ impl Component for MainPanel {
                     panel_id = Some(name);
                     break;
                 }
+
+                if column_row.is_none() && el.class_list().contains("column-selector-column") {
+                    column_row = el
+                        .get_attribute("data-index")
+                        .and_then(|index| index.parse::<usize>().ok());
+                }
+
+                let surface = match el.id().as_str() {
+                    "active-columns" => {
+                        is_active_column = true;
+                        None
+                    },
+                    "main_panel_container" => {
+                        is_empty_stage = el
+                            .query_selector("regular-layout-frame")
+                            .ok()
+                            .flatten()
+                            .is_none();
+
+                        Some(ChromeSurface::Layout)
+                    },
+                    "settings_panel" | "app_panel" => Some(ChromeSurface::PanelSettings),
+                    "workspace_drawer" => Some(ChromeSurface::WorkspaceSettings),
+                    "modal_panel" => Some(ChromeSurface::ColumnSettings),
+                    "status_bar" => Some(ChromeSurface::StatusBar),
+                    "main_column_container" => Some(ChromeSurface::Layout),
+                    _ => None,
+                };
+
+                chrome = chrome.or(surface);
             }
+
+            let origin = if panel_id.is_some() {
+                MenuOrigin::Body
+            } else if is_empty_stage {
+                MenuOrigin::Stage
+            } else {
+                MenuOrigin::Chrome(
+                    chrome.unwrap_or(ChromeSurface::Layout),
+                    column_row.filter(|_| is_active_column),
+                )
+            };
 
             event.prevent_default();
             let mouse = event.unchecked_ref::<web_sys::MouseEvent>();
-            let origin = if panel_id.is_some() {
-                MenuOrigin::Body
-            } else {
-                MenuOrigin::Chrome
-            };
 
             contextmenu_cb.emit((
                 panel_id,

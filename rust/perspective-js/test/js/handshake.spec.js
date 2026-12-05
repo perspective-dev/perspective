@@ -108,7 +108,9 @@ test.describe("Client and server identity", function () {
         });
 
         expect(client.get_metadata()).toEqual({});
-        expect(await client.get_server_name()).toEqual("Perspective Node.js");
+        expect(await client.get_server_name()).toMatch(
+            /^Perspective Node\.js \(wasm(32|64)\)$/,
+        );
     });
 
     test("a live name is unique until terminate()", async function () {

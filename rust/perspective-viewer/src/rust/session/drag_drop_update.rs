@@ -54,7 +54,7 @@ pub impl ViewConfig {
 
         let is_swap_to_after_last = index == config.columns.len() && from_index.is_some();
         match drag {
-            DragEffect::Copy => (),
+            DragEffect::Copy(_) => (),
             DragEffect::Move(DragTarget::Active) => {
                 let is_to_group_or_split =
                     matches!(drop, DragTarget::GroupBy | DragTarget::SplitBy);

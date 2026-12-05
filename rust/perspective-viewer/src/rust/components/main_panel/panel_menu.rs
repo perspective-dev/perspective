@@ -34,6 +34,7 @@ use std::rc::Rc;
 use web_sys::HtmlElement;
 use yew::prelude::*;
 
+use crate::components::main_panel::msg::ChromeMenu;
 use crate::components::main_panel::panel_menu::new_panel_menu::HostedTables;
 use crate::components::panel_command::PanelCommand;
 use crate::presentation::Presentation;
@@ -62,6 +63,11 @@ pub struct PanelMenuProps {
     /// (its `NewFrom` items resolve from the loaded-clients registry, no
     /// panel required).
     pub panel_id: Option<String>,
+
+    /// The viewer chrome this menu was opened on, which reduces it to the
+    /// chrome's own items and "New".
+    #[prop_or_default]
+    pub chrome: Option<ChromeMenu>,
 
     /// For per-panel command context (`is_master`, pivot state, panel count)
     /// and resolving the target panel's engines for Export/Copy.
@@ -108,6 +114,7 @@ impl PartialEq for PanelMenuProps {
         self.x == rhs.x
             && self.y == rhs.y
             && self.panel_id == rhs.panel_id
+            && self.chrome == rhs.chrome
             && self.theme == rhs.theme
             && self.maximized == rhs.maximized
             && self.is_settings_open == rhs.is_settings_open

@@ -993,8 +993,8 @@
 
     .chat-error {
         align-self: flex-start;
-        color: var(--warning--color, #ff471e);
-        border: 1px dashed var(--warning--color, #ff471e);
+        color: var(--psp-error--color);
+        border: 1px dashed var(--psp-error--color);
     }
 
     #chat_retry_button {
@@ -1026,8 +1026,8 @@
     }
 
     .chat-tool-chip-error {
-        color: var(--warning--color, #ff471e);
-        border-color: var(--warning--color, #ff471e);
+        color: var(--psp-error--color);
+        border-color: var(--psp-error--color);
     }
 
     .chat-reasoning {

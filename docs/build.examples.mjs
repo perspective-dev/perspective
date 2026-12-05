@@ -27,6 +27,7 @@ const HOSTED = {
     "esbuild-example": "build",
     "esbuild-duckdb-virtual": "build",
     "esbuild-minesweeper": "build",
+    "metadata-example": "build",
     "react-example": "build",
     "trading-terminal": "build",
     "vite-example": "build",

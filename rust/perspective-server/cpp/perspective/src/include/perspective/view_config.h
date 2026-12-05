@@ -20,6 +20,7 @@
 #include <perspective/computed_expression.h>
 #include <perspective/window.h>
 #include <tsl/ordered_map.h>
+#include <tsl/hopscotch_map.h>
 #include <tsl/hopscotch_set.h>
 #include <unordered_set>
 #include <tuple>
@@ -107,6 +108,42 @@ public:
     std::vector<std::string> get_row_pivots() const;
 
     std::vector<std::string> get_column_pivots() const;
+
+    /**
+     * @brief The column `column` reads from, which is its source when it is
+     * an expression that renames a column, else `column` itself.
+     */
+    const std::string& source_of(const std::string& column) const;
+
+    /**
+     * @brief Every expression alias that renames a column, by its source.
+     */
+    const tsl::hopscotch_map<std::string, std::string>& get_renames() const;
+
+    /**
+     * @brief The columns the row pivots read from.
+     */
+    std::vector<std::string> get_row_pivot_sources() const;
+
+    /**
+     * @brief The columns the column pivots read from.
+     */
+    std::vector<std::string> get_column_pivot_sources() const;
+
+    /**
+     * @brief The filter terms, each naming the column it reads from.
+     */
+    std::vector<t_fterm> get_source_fterm() const;
+
+    /**
+     * @brief The windows, each naming the columns it reads from.
+     */
+    std::vector<t_window_spec> get_source_windows() const;
+
+    /**
+     * @brief The argument column of `aggspec` as the config names it.
+     */
+    std::string aggregate_argument(const t_aggspec& aggspec) const;
 
     std::vector<t_aggspec> get_aggspecs() const;
 
@@ -196,6 +233,8 @@ private:
         t_dtype dtype
     );
 
+    void fill_renames(const std::shared_ptr<t_schema>& schema);
+
     // Global dictionary for `t_tscalar` in filter terms.
     t_vocab m_vocab;
 
@@ -211,6 +250,7 @@ private:
     std::vector<std::vector<std::string>> m_sort;
     std::vector<std::shared_ptr<t_computed_expression>> m_expressions;
     std::vector<t_window_spec> m_windows;
+    tsl::hopscotch_map<std::string, std::string> m_renames;
 
     /**
      * @brief The ordered list of aggregate columns:

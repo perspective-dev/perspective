@@ -1200,10 +1200,12 @@ public:
         auto expressions = flat_expression_master(*(m_view->get_context()));
         std::vector<std::string> names;
         std::vector<t_dtype> types;
-        for (const auto& name : m_view->get_view_config()->get_columns()) {
-            if (parent_schema.has_column(name)) {
+        const auto config = m_view->get_view_config();
+        for (const auto& name : config->get_columns()) {
+            const std::string& source = config->source_of(name);
+            if (parent_schema.has_column(source)) {
                 names.push_back(name);
-                types.push_back(parent_schema.get_dtype(name));
+                types.push_back(parent_schema.get_dtype(source));
             } else if (expressions && expressions->get_schema().has_column(name)) {
                 names.push_back(name);
                 types.push_back(expressions->get_schema().get_dtype(name));
@@ -1259,8 +1261,9 @@ protected:
         std::shared_ptr<t_data_table> master = gnode->get_table_sptr();
         auto expressions = flat_expression_master(*(m_view->get_context()));
         m_sources.assign(m_columns.size(), nullptr);
+        const auto config = m_view->get_view_config();
         for (t_uindex cidx = 0; cidx < m_columns.size(); ++cidx) {
-            const std::string& name = m_columns[cidx];
+            const std::string& name = config->source_of(m_columns[cidx]);
             if (master->get_schema().has_column(name)) {
                 m_sources[cidx] = master->_get_const_column(name);
             } else if (expressions && expressions->get_schema().has_column(name)) {
@@ -1284,7 +1287,7 @@ protected:
         auto expression_prev = flat_expression_prev(ctx);
         m_previous.assign(m_columns.size(), nullptr);
         for (t_uindex cidx = 0; cidx < m_columns.size(); ++cidx) {
-            const std::string& name = m_columns[cidx];
+            const std::string& name = config->source_of(m_columns[cidx]);
             if (prev->get_schema().has_column(name)) {
                 m_previous[cidx] = prev->_get_const_column(name);
             } else if (expression_prev
@@ -1311,7 +1314,8 @@ protected:
             return nullptr;
         }
 
-        const std::string& name = m_columns[cidx];
+        const std::string& name =
+            m_view->get_view_config()->source_of(m_columns[cidx]);
         auto master = m_parent->get_gnode()->get_table_sptr();
         if (master->get_schema().has_column(name)) {
             return master->get_column(name);

@@ -21,14 +21,15 @@ use perspective_js::utils::{ApiFuture, JsValueSerdeExt};
 use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
-use super::{MainPanel, MainPanelMsg, MenuOrigin, MenuRequest};
+use super::{ChromeColumn, ChromeMenu, MainPanel, MainPanelMsg, MenuOrigin, MenuRequest};
 use crate::components::panel_command::PanelCommand;
 use crate::config::CommandLocation;
 use crate::js::{Layout, LayoutExt, RegularLayout};
 use crate::queries::{ResolvedCommands, resolve_commands};
 use crate::renderer::SUBPIXEL_EPSILON;
-use crate::tasks::resize_callback;
-use crate::utils::PtrEqRc;
+use crate::session::duplicate_column_update::*;
+use crate::tasks::{apply_and_render, resize_callback};
+use crate::utils::{PtrEqRc, spawn_owned};
 use crate::workspace::PanelId;
 
 impl MainPanel {
@@ -153,36 +154,62 @@ impl MainPanel {
         y: f64,
         origin: MenuOrigin,
     ) -> bool {
-        // A frame-less right-click (status bar, sidebars) targets the
-        // ACTIVE panel, validated against the workspace so a stale slot
-        // name after an eject falls back to the target-less stage menu.
-        let id = id.or_else(|| {
-            ctx.props().renderer.slot_name().filter(|name| {
-                ctx.props()
-                    .workspace
-                    .panel(&PanelId::from(name.as_str()))
-                    .is_some()
-            })
-        });
+        let props = ctx.props();
+        let (id, chrome) = match origin {
+            MenuOrigin::Chrome(surface, index) => {
+                let id = props.renderer.slot_name().filter(|name| {
+                    props
+                        .workspace
+                        .panel(&PanelId::from(name.as_str()))
+                        .is_some()
+                });
+
+                let config = &props.session_props.config;
+                let column = index.and_then(|index| {
+                    let name = config.columns.get(index)?.clone()?;
+                    let is_fillable = config
+                        .empty_column_slots(&props.renderer.metadata())
+                        .next()
+                        .is_some();
+
+                    Some(ChromeColumn {
+                        index,
+                        name,
+                        is_fillable,
+                    })
+                });
+
+                (id, Some(ChromeMenu { surface, column }))
+            },
+            _ => (id, None),
+        };
+
+        let is_panel_context = chrome.as_ref().is_none_or(|chrome| chrome.column.is_some());
 
         let panel = id
             .as_deref()
-            .and_then(|id| ctx.props().workspace.panel(&PanelId::from(id)));
+            .filter(|_| is_panel_context)
+            .and_then(|id| props.workspace.panel(&PanelId::from(id)));
 
         let is_body = origin == MenuOrigin::Body;
+        let request = Rc::new(MenuRequest {
+            x,
+            y,
+            panel: id,
+            chrome,
+        });
+
         if !is_body
-            && !ctx
-                .props()
+            && !props
                 .presentation
                 .is_command_scope(CommandLocation::ContextMenu)
         {
             self.pending_menu = None;
             self.context_menu_commands = PtrEqRc::default();
-            self.context_menu = Some((x, y, id));
+            self.context_menu = Some(request);
             return true;
         }
 
-        let request = Rc::new(MenuRequest { x, y, panel: id });
         self.pending_menu = Some(request.clone());
         let presentation = ctx.props().presentation.clone();
         let link = ctx.link().clone();
@@ -231,7 +258,7 @@ impl MainPanel {
         }
 
         self.context_menu_commands = PtrEqRc::new(commands);
-        self.context_menu = Some((request.x, request.y, request.panel.clone()));
+        self.context_menu = Some(request);
         true
     }
 
@@ -254,7 +281,7 @@ impl MainPanel {
     }
 
     pub(super) fn on_command(&mut self, ctx: &Context<Self>, cmd: PanelCommand) -> bool {
-        let Some((_, _, target)) = self.context_menu.clone() else {
+        let Some(target) = self.context_menu.as_ref().map(|menu| menu.panel.clone()) else {
             return false;
         };
 
@@ -279,6 +306,34 @@ impl MainPanel {
                 }
 
                 self.maximized = None;
+            },
+            PanelCommand::DuplicateColumn(index, column) => {
+                let props = ctx.props();
+                let config = &props.session_props.config;
+                let plugin = props.renderer.metadata();
+                let update = config.create_duplicate_column_update(
+                    &column,
+                    config.duplicate_column_index(index, &plugin),
+                    &props.session_props.metadata,
+                    &plugin,
+                );
+
+                if let Ok(task) = apply_and_render(&props.session, &props.renderer, update) {
+                    spawn_owned("main-panel", task);
+                }
+            },
+            PanelCommand::FillColumns(column) => {
+                let props = ctx.props();
+                let plugin = props.renderer.metadata();
+                let update = props.session_props.config.create_fill_columns_update(
+                    &column,
+                    &props.session_props.metadata,
+                    &plugin,
+                );
+
+                if let Ok(task) = apply_and_render(&props.session, &props.renderer, update) {
+                    spawn_owned("main-panel", task);
+                }
             },
             cmd => ctx
                 .props()

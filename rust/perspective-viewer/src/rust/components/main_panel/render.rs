@@ -370,7 +370,8 @@ impl MainPanel {
         let panel_menu = self
             .context_menu
             .as_ref()
-            .map(|(x, y, id)| {
+            .map(|menu| {
+                let id = &menu.panel;
                 let theme = match id {
                     Some(id) => ctx.props().effective_panel_theme(id),
                     None => ctx
@@ -387,9 +388,10 @@ impl MainPanel {
 
                 html! {
                     <PanelMenu
-                        x={*x}
-                        y={*y}
+                        x={menu.x}
+                        y={menu.y}
                         panel_id={id.clone()}
+                        chrome={menu.chrome.clone()}
                         workspace={ctx.props().workspace.clone()}
                         presentation={ctx.props().presentation.clone()}
                         {theme}
