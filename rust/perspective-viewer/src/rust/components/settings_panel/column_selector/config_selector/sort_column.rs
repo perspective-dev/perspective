@@ -108,7 +108,7 @@ impl Component for SortColumn {
                 if presentation.set_drag_image(&event) {
                     presentation.notify_drag_start(
                         event_name.to_string(),
-                        DragEffect::Move(DragTarget::Sort),
+                        DragEffect::from_drag(&event, DragTarget::Sort),
                     )
                 }
             }

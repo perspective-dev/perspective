@@ -33,6 +33,18 @@ impl DragTarget {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DragEffect {
-    Copy,
+    Copy(Option<DragTarget>),
     Move(DragTarget),
+}
+
+impl DragEffect {
+    /// The effect of a drag which starts on `origin`, which is a copy when
+    /// Shift is held.
+    pub fn from_drag(event: &web_sys::DragEvent, origin: DragTarget) -> Self {
+        if event.shift_key() {
+            Self::Copy(Some(origin))
+        } else {
+            Self::Move(origin)
+        }
+    }
 }

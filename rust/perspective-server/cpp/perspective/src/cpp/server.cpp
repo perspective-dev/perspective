@@ -144,14 +144,19 @@ make_context(
 ) {
     auto columns = view_config->get_columns();
     auto filter_op = view_config->get_filter_op();
-    auto fterm = view_config->get_fterm();
+    auto fterm = view_config->get_source_fterm();
     auto sortspec = view_config->get_sortspec();
     auto expressions = view_config->get_used_expressions();
 
     auto cfg = t_config(
-        columns, fterm, filter_op, expressions, view_config->get_windows()
+        columns,
+        fterm,
+        filter_op,
+        expressions,
+        view_config->get_source_windows()
     );
     cfg.set_backing_store(table->get_backing_store());
+    cfg.set_renames(view_config->get_renames());
     auto ctx0 = std::make_shared<t_ctx0>(*schema, cfg);
     ctx0->init();
     ctx0->sort_by(sortspec);
@@ -175,10 +180,10 @@ make_context(
     std::shared_ptr<t_view_config> view_config,
     const std::string& name
 ) {
-    auto row_pivots = view_config->get_row_pivots();
+    auto row_pivots = view_config->get_row_pivot_sources();
     auto aggspecs = view_config->get_aggspecs();
     auto filter_op = view_config->get_filter_op();
-    auto fterm = view_config->get_fterm();
+    auto fterm = view_config->get_source_fterm();
     auto sortspec = view_config->get_sortspec();
     auto row_pivot_depth = view_config->get_row_pivot_depth();
     auto expressions = view_config->get_used_expressions();
@@ -189,7 +194,7 @@ make_context(
         fterm,
         filter_op,
         expressions,
-        view_config->get_windows()
+        view_config->get_source_windows()
     );
     cfg.set_backing_store(table->get_backing_store());
     auto ctx1 = std::make_shared<t_ctx1>(*schema, cfg);
@@ -228,11 +233,11 @@ make_context(
     const std::string& name
 ) {
     bool column_only = view_config->is_column_only();
-    auto row_pivots = view_config->get_row_pivots();
-    auto column_pivots = view_config->get_column_pivots();
+    auto row_pivots = view_config->get_row_pivot_sources();
+    auto column_pivots = view_config->get_column_pivot_sources();
     auto aggspecs = view_config->get_aggspecs();
     auto filter_op = view_config->get_filter_op();
-    auto fterm = view_config->get_fterm();
+    auto fterm = view_config->get_source_fterm();
     auto sortspec = view_config->get_sortspec();
     auto col_sortspec = view_config->get_col_sortspec();
     auto row_pivot_depth = view_config->get_row_pivot_depth();
@@ -252,7 +257,7 @@ make_context(
         filter_op,
         expressions,
         column_only,
-        view_config->get_windows()
+        view_config->get_source_windows()
     );
     cfg.set_backing_store(table->get_backing_store());
     cfg.set_split_rollup(split_rollup);
@@ -3389,7 +3394,9 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
 
                         proto::ViewConfig_AggList agglist;
                         agglist.add_aggregations(agg.agg_str());
-                        agglist.add_aggregations(agg.get_input_depnames()[1]);
+                        agglist.add_aggregations(
+                            view_config->aggregate_argument(aggspec)
+                        );
                         (*proto_exprs)[aggspec.name()] = agglist;
                     } else {
                         proto::ViewConfig_AggList agglist;

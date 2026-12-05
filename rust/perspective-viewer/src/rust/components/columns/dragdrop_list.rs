@@ -192,7 +192,10 @@ where
 
     fn view(&self, ctx: &Context<Self>) -> Html {
         let target = ctx.props().target;
-        let dragover = Callback::from(|_event: DragEvent| _event.prevent_default());
+        let dragover = Callback::from({
+            let presentation = ctx.props().presentation.clone();
+            move |event: DragEvent| presentation.notify_drag_over(&event)
+        });
 
         // On dragleave, signal the parent but no need to redraw as parent will
         // call `change()` when resetting props.

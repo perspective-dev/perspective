@@ -34,6 +34,7 @@ use crate::presentation::{ColumnLocator, DragDropContainer, OpenColumnSettings, 
 use crate::queries::{ActiveColumnState, ActiveColumnStateData, ColumnsIteratorSet};
 use crate::renderer::*;
 use crate::session::drag_drop_update::*;
+use crate::session::duplicate_column_update::*;
 use crate::session::*;
 use crate::tasks::{apply_and_render, close_column_settings_if_displaced};
 use crate::ui::{Orientation, ScrollPanel, ScrollPanelItem, SplitPanel};
@@ -136,6 +137,21 @@ pub struct ColumnSelector {
     drag_container: DragDropContainer,
     column_dropdown: ColumnDropDownElement,
     on_reset: Rc<PubSub<()>>,
+}
+
+/// Commit a duplicate of the column `source` at `index` of the active
+/// columns.
+fn duplicate_column(props: &ColumnSelectorProps, source: &str, index: usize) {
+    let update = props.view_config.create_duplicate_column_update(
+        source,
+        index,
+        &props.metadata,
+        &props.renderer.metadata(),
+    );
+
+    if let Ok(task) = apply_and_render(&props.session, &props.renderer, update) {
+        spawn_owned("column-selector", task);
+    }
 }
 
 /// The number of leading active columns "Clear" keeps: the plugin's required
@@ -302,6 +318,15 @@ impl Component for ColumnSelector {
 
                 true
             },
+            Drop((
+                column,
+                DragTarget::Active,
+                DragEffect::Copy(Some(DragTarget::Active)),
+                index,
+            )) => {
+                duplicate_column(ctx.props(), &column, index);
+                true
+            },
             Drop((column, DragTarget::Active, effect, index)) => {
                 let col_type = ctx
                     .props()
@@ -410,7 +435,10 @@ impl Component for ColumnSelector {
         let columns_iter = ColumnsIteratorSet::new(&config, metadata, renderer, presentation);
         let onselect = ctx.link().callback(|()| Redraw);
         let ondragenter = ctx.link().callback(HoverActiveIndex);
-        let ondragover = Callback::from(|_event: DragEvent| _event.prevent_default());
+        let ondragover = Callback::from({
+            clone!(presentation);
+            move |event: DragEvent| presentation.notify_drag_over(&event)
+        });
         let ondrop = Callback::from({
             clone!(presentation);
             move |event| presentation.notify_drop(&event)

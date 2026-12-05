@@ -1040,6 +1040,33 @@ class TestPolarsCombinedOperations:
         assert sorted(verdict.keys()) == ["expression_errors", "expression_schema"]
         assert list(verdict["expression_errors"].keys()) == ["bad"]
 
+    def test_two_aggregates_of_one_column_through_renames(self, client):
+        table = client.open_table("superstore")
+        renamed = table.view(
+            columns=["Sales 1", "Sales 2"],
+            group_by=["Region"],
+            expressions={"Sales 1": '"Sales"', "Sales 2": '"Sales"'},
+            aggregates={"Sales 1": "sum", "Sales 2": "avg"},
+        )
+
+        total = table.view(
+            columns=["Sales"], group_by=["Region"], aggregates={"Sales": "sum"}
+        )
+
+        mean = table.view(
+            columns=["Sales"], group_by=["Region"], aggregates={"Sales": "avg"}
+        )
+
+        columns = renamed.to_columns()
+        totals = total.to_columns()
+        means = mean.to_columns()
+        assert columns["__ROW_PATH__"] == totals["__ROW_PATH__"]
+        assert columns["Sales 1"] == totals["Sales"]
+        assert columns["Sales 2"] == means["Sales"]
+        renamed.delete()
+        total.delete()
+        mean.delete()
+
     def test_expressions_group_by_sort(self, client):
         table = client.open_table("superstore")
         view = table.view(

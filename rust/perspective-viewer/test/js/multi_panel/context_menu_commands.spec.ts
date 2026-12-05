@@ -276,7 +276,7 @@ test.describe("Context menu custom commands", () => {
         expect(Math.abs(point.y - (box.y + box.height / 2))).toBeLessThan(2);
     });
 
-    test("a status bar right-click describes the active panel", async ({
+    test("a status bar right-click offers the commands without a panel", async ({
         page,
     }) => {
         await declareCommands(page, [HELLO]);
@@ -286,16 +286,41 @@ test.describe("Context menu custom commands", () => {
             await viewer.flush();
         });
 
-        await openMenu(page, "#status_bar");
+        const menu = await openMenu(page, "#status_bar");
+        await expect(
+            menu.locator(".context-menu-item", { hasText: "Hello" }),
+        ).toBeVisible();
+
+        const keys = await page.evaluate(() =>
+            Object.keys(window["__CONTEXTS__"].at(-1)).sort(),
+        );
+
+        expect(keys).toEqual(["location", "point"]);
+    });
+
+    test("an active column right-click describes the active panel", async ({
+        page,
+    }) => {
+        await declareCommands(page, [HELLO]);
+        await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer") as any;
+            await viewer.restore({ settings: true });
+            await viewer.flush();
+        });
+
+        await openMenu(page, "#active-columns .column-selector-column");
         const context = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer") as any;
+            const context = window["__CONTEXTS__"].at(-1);
             return {
-                panel: window["__CONTEXTS__"].at(-1).panel,
+                panel: context.panel,
                 active: viewer.getActivePanel(),
+                has_hit: "hit" in context,
             };
         });
 
         expect(context.panel).toBe(context.active);
+        expect(context.has_hit).toBe(false);
     });
 
     test("the schema survives restore and reset", async ({ page }) => {

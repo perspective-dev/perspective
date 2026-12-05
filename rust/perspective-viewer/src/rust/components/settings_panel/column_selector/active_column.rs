@@ -28,6 +28,7 @@ use crate::config::ColumnSelectMode;
 use crate::presentation::{OpenColumnSettings, Presentation};
 use crate::queries::*;
 use crate::renderer::*;
+use crate::session::duplicate_column_update::*;
 use crate::session::*;
 use crate::tasks::apply_and_render;
 use crate::utils::*;
@@ -169,15 +170,25 @@ impl Component for ActiveColumn {
             },
             New(InPlaceColumn::Column(col)) => {
                 let mut view_config = (*ctx.props().view_config).clone();
-                if ctx.props().idx >= view_config.columns.len() {
-                    view_config.columns.push(Some(col));
+                let is_duplicate = view_config.columns.contains(&Some(col.clone()));
+                let update = if is_duplicate {
+                    view_config.create_duplicate_column_update(
+                        &col,
+                        ctx.props().idx,
+                        &ctx.props().metadata,
+                        &ctx.props().renderer.metadata(),
+                    )
                 } else {
-                    view_config.columns[ctx.props().idx] = Some(col);
-                }
+                    if ctx.props().idx >= view_config.columns.len() {
+                        view_config.columns.push(Some(col));
+                    } else {
+                        view_config.columns[ctx.props().idx] = Some(col);
+                    }
 
-                let update = ViewConfigUpdate {
-                    columns: Some(view_config.columns),
-                    ..ViewConfigUpdate::default()
+                    ViewConfigUpdate {
+                        columns: Some(view_config.columns),
+                        ..ViewConfigUpdate::default()
+                    }
                 };
 
                 {
@@ -299,20 +310,12 @@ impl Component for ActiveColumn {
             .collect();
 
         let col_type = ctx.props().col_type;
-        match (name, col_type) {
-            ((label, ColumnState::Empty), _) => {
+        match name {
+            (label, ColumnState::Empty) => {
                 classes.push("empty-named");
                 let column_dropdown = ctx.props().column_dropdown.clone();
                 let on_select = ctx.link().callback(ActiveColumnMsg::New);
-                let exclude = ctx
-                    .props()
-                    .view_config
-                    .columns
-                    .iter()
-                    .flatten()
-                    .cloned()
-                    .collect::<HashSet<_>>();
-
+                let exclude = HashSet::new();
                 html! {
                     <div
                         class={outer_classes}
@@ -326,7 +329,7 @@ impl Component for ActiveColumn {
                     </div>
                 }
             },
-            ((label, ColumnState::Invalid), _) => {
+            (label, ColumnState::Invalid) => {
                 classes.push("empty-named");
                 html! {
                     <div
@@ -341,7 +344,7 @@ impl Component for ActiveColumn {
                     </div>
                 }
             },
-            ((label, ColumnState::Named(name)), Some(col_type)) => {
+            (label, ColumnState::Named(name)) => {
                 let is_required =
                     ctx.props().is_last_column || ctx.props().get_is_required(ctx.props().idx);
 
@@ -367,7 +370,7 @@ impl Component for ActiveColumn {
                         if presentation.set_drag_image(&event) {
                             presentation.notify_drag_start(
                                 event_name.to_string(),
-                                DragEffect::Move(DragTarget::Active),
+                                DragEffect::from_drag(&event, DragTarget::Active),
                             );
                         }
 
@@ -407,7 +410,7 @@ impl Component for ActiveColumn {
                         <span {class} onmousedown={remove_column} />
                         <ColumnSelectorColumnRow
                             name={name.clone()}
-                            col_type={Some(col_type)}
+                            {col_type}
                             wrapper_class={classes}
                             wrapper_ref={&self.add_expression_ref}
                             ondragstart={Some(ondragstart)}
@@ -434,19 +437,6 @@ impl Component for ActiveColumn {
                                 />
                             }}
                         />
-                    </div>
-                }
-            },
-            _ => {
-                // Expression columns are the only UI element which requires the
-                // `View` (for its expression type), we may need to stub these
-                // columns out until the new View forces a re-render (and the
-                // `change()` method on this component checks for this).
-
-                html! {
-                    <div class="column-selector-column">
-                        <span class="is_column_active inactive" />
-                        <div class={classes} />
                     </div>
                 }
             },

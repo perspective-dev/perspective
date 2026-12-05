@@ -48,6 +48,13 @@
         content: none;
     }
 
+    &.untyped {
+        visibility: hidden;
+        &:before {
+            content: var(--psp-column-type--string--mask-image);
+        }
+    }
+
     &.integer {
         -webkit-mask-image: var(--psp-column-type--integer--mask-image);
         mask-image: var(--psp-column-type--integer--mask-image);

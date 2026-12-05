@@ -387,13 +387,16 @@ static TOOLS: &[Tool] = &[
         name: "set_view_config",
         description: "Apply a partial configuration update to a panel. Only the fields provided \
                       are changed. Expression columns must be declared in `expressions` before \
-                      being referenced in `columns`/`group_by`/etc. `columns` is POSITIONAL and \
-                      every plugin reads the positions differently - call `list_plugins` for the \
-                      active plugin's column roles and for what `group_by`/`split_by` draw in it. \
-                      Returns the full configuration after the update is applied and rendered, \
-                      plus `aggregation_changed_types` listing any column whose type CHANGED \
-                      under aggregation (a `date` on the default `count` aggregate becomes an \
-                      integer, so an axis bound to it is no longer a date axis).",
+                      being referenced in `columns`/`group_by`/etc. A column takes ONE aggregate; \
+                      for a second aggregate of the same column, add an expression that is just \
+                      the column (`{\"Average Sales\": \"\\\"Sales\\\"\"}`) and give that name \
+                      its own `aggregates` entry. `columns` is POSITIONAL and every plugin reads \
+                      the positions differently - call `list_plugins` for the active plugin's \
+                      column roles and for what `group_by`/`split_by` draw in it. Returns the \
+                      full configuration after the update is applied and rendered, plus \
+                      `aggregation_changed_types` listing any column whose type CHANGED under \
+                      aggregation (a `date` on the default `count` aggregate becomes an integer, \
+                      so an axis bound to it is no longer a date axis).",
         entitlement: Entitlement::ConfigureView,
         available: always,
         parameters: |schemas| {
@@ -1516,7 +1519,8 @@ impl PerspectiveViewerElement {
         }
 
         if let Some(layout) = args.config.get("layout").filter(|x| !x.is_null()) {
-            let layout: crate::js::Layout = serde_json::from_value(layout.clone())?;
+            let layout: crate::config::WorkspaceLayout = serde_json::from_value(layout.clone())?;
+            let layout = crate::js::Layout::from(layout);
             let ids = self
                 .workspace
                 .panel_ids()

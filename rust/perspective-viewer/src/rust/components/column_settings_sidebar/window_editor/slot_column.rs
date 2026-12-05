@@ -79,7 +79,8 @@ impl Component for WindowSlotColumn {
             let action = ctx.props().action;
             move |event: DragEvent| {
                 if presentation.set_drag_image(&event) {
-                    presentation.notify_drag_start(column.clone(), DragEffect::Move(action))
+                    presentation
+                        .notify_drag_start(column.clone(), DragEffect::from_drag(&event, action))
                 }
             }
         });
