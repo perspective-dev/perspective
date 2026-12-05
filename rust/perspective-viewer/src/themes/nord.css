@@ -27,7 +27,7 @@ perspective-viewer [theme="Nord"] {
 
     --theme-fg0: #eceff4;
     --theme-fg1: #d8dee9;
-    --theme-fg2: #616e88;
+    --theme-fg2: #72809a;
 
     --theme-frost-0: #8fbcbb;
     --theme-frost-1: #88c0d0;
@@ -35,6 +35,7 @@ perspective-viewer [theme="Nord"] {
     --theme-frost-3: #5e81ac;
 
     --theme-red: #bf616a;
+    --theme-red-text: #d08b91;
     --theme-orange: #d08770;
     --theme-yellow: #ebcb8b;
     --theme-green: #a3be8c;
@@ -45,8 +46,8 @@ perspective-viewer [theme="Nord"] {
     color-scheme: dark;
     --psp--color: var(--theme-fg1);
     --psp-active--color: var(--theme-frost-1);
-    --psp-error--color: var(--theme-red);
-    --psp-inactive--color: var(--theme-bg3);
+    --psp-error--color: var(--theme-red-text);
+    --psp-inactive--color: var(--theme-fg2);
     --psp-inactive--border-color: var(--theme-bg2);
     --psp--background-color: var(--theme-bg0);
     --psp-active--background: rgba(136, 192, 208, 0.35);
@@ -63,13 +64,13 @@ perspective-viewer [theme="Nord"] {
     --psp-status-icon--psp-error--color: var(--theme-red);
 
     --psp-code-editor--symbol--color: var(--theme-fg0);
-    --psp-code-editor--literal--color: var(--theme-purple);
+    --psp-code-editor--literal--color: #b793b0;
     --psp-code-editor--operator--color: var(--theme-frost-2);
     --psp-code-editor--comment--color: var(--theme-fg2);
     --psp-code-editor--column--color: var(--theme-green);
 
     --psp-datagrid--pos-cell--color: var(--theme-frost-1);
-    --psp-datagrid--neg-cell--color: var(--theme-red);
+    --psp-datagrid--neg-cell--color: var(--theme-red-text);
 
     --psp-charts--legend--color: var(--theme-fg1);
     --psp-charts--treemap--labels: var(--theme-fg0);

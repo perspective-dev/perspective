@@ -128,10 +128,18 @@ perspective-viewer [theme="Dracula"] {
 
     color: var(--theme-fg0);
     background-color: var(--theme-bg1);
-    --psp--color: var(--theme-fg1);
-    --psp-inactive--color: var(--theme-fg2);
+    --psp--color: var(--theme-fg0);
+    --psp-active--color: var(--theme-purple);
+    --psp-inactive--color: var(--theme-fg1);
     --psp-inactive--border-color: var(--theme-bg2);
     --psp--background-color: var(--theme-bg1);
+    --psp-warning--color: var(--theme-bg1);
+    --psp-warning--background: var(--theme-yellow);
+    --psp-code-editor--symbol--color: var(--theme-fg0);
+    --psp-code-editor--literal--color: var(--theme-purple);
+    --psp-code-editor--operator--color: var(--theme-pink);
+    --psp-code-editor--comment--color: var(--theme-fg1);
+    --psp-code-editor--column--color: var(--theme-yellow);
     --psp-status-icon--connected--color: var(--theme-green);
     --psp-status-icon--initializing--color: var(--theme-yellow);
     --psp-status-icon--psp-error--color: var(--theme-red);
@@ -141,7 +149,7 @@ perspective-viewer [theme="Dracula"] {
     --psp-datagrid--neg-cell--color: var(--theme-red);
 
     /* perspective-viewer-dracula--webgl */
-    --psp-charts--axis-ticks--color: var(--theme-fg1);
+    --psp-charts--axis-ticks--color: var(--theme-fg0);
     --psp-charts--gridline--color: var(--theme-bg2);
     --psp-charts--series--color: var(--theme-blue);
     --psp-charts--series-1--color: var(--theme-blue);
