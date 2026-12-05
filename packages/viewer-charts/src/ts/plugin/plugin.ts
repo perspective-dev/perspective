@@ -614,6 +614,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
             select_mode: this._chartType.selectMode,
             min_config_columns: this._chartType.initial.count,
             config_column_names: this._chartType.initial.names,
+            config_column_aggregates: this._chartType.initial.aggregates,
             max_cells: this._chartType.max_cells,
             max_columns: this._chartType.max_columns,
             group_rollup_modes: ["flat"],
@@ -676,7 +677,11 @@ export class HTMLPerspectiveViewerWebGLPluginElement
         // Y-series plugins expose the per-column chart_type picker; non-Y
         // plugins leave `default_chart_type` unset.
         const def = this._chartType.default_chart_type;
-        if (def && (column_type === "integer" || column_type === "float")) {
+        if (
+            def &&
+            def !== "box" &&
+            (column_type === "integer" || column_type === "float")
+        ) {
             const is_series_glyph =
                 def === "bar" ||
                 def === "line" ||

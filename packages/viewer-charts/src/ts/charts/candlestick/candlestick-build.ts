@@ -23,6 +23,79 @@ import {
 } from "../common/category-axis-resolver.ts";
 import { computeSlotGeometry } from "../common/band-layout.ts";
 
+/**
+ * Which `columns` slot feeds each field of a candle record, `-1` for a field the chart type has no slot for.
+ */
+export interface CandleSlotLayout {
+    mid: number;
+    open: number;
+    close: number;
+    high: number;
+    low: number;
+}
+
+export const OHLC_SLOTS: CandleSlotLayout = {
+    mid: -1,
+    open: 0,
+    close: 1,
+    high: 2,
+    low: 3,
+};
+
+export const BOX_SLOTS: CandleSlotLayout = {
+    mid: 0,
+    open: 1,
+    close: 2,
+    low: 3,
+    high: 4,
+};
+
+/**
+ * The slot whose column a record cannot be built without.
+ */
+export function anchorSlot(slots: CandleSlotLayout): number {
+    return slots.mid >= 0 ? slots.mid : slots.open;
+}
+
+/**
+ * Where each split's run starts in a buffer holding, in record order, the records `include` accepts, with the total as a final entry.
+ */
+export function splitRunOffsets(
+    candles: CandleColumns,
+    numSplits: number,
+    include: (i: number) => boolean,
+): Uint32Array {
+    const offsets = new Uint32Array(numSplits + 1);
+    for (let i = 0; i < candles.count; i++) {
+        if (include(i)) {
+            offsets[candles.splitIdx[i] + 1]++;
+        }
+    }
+
+    for (let p = 0; p < numSplits; p++) {
+        offsets[p + 1] += offsets[p];
+    }
+
+    return offsets;
+}
+
+/**
+ * The run of `offsets` for one split, or the whole buffer when no split is given.
+ */
+export function splitRun(
+    offsets: Uint32Array,
+    split: number | undefined,
+): { first: number; count: number } {
+    if (split === undefined) {
+        return { first: 0, count: offsets[offsets.length - 1] };
+    }
+
+    return {
+        first: offsets[split],
+        count: offsets[split + 1] - offsets[split],
+    };
+}
+
 export interface CandleSeriesInfo {
     seriesId: number;
     splitIdx: number;
@@ -46,6 +119,7 @@ export interface CandleRecord {
     close: number;
     high: number;
     low: number;
+    mid: number;
     isUp: boolean;
 }
 
@@ -74,6 +148,11 @@ export interface CandleColumns {
     low: Float64Array;
 
     /**
+     * Written by the box row loop only.
+     */
+    mid: Float64Array;
+
+    /**
      * 1 = up (close ≥ open), 0 = down.
      */
     isUp: Uint8Array;
@@ -91,6 +170,7 @@ export function emptyCandleColumns(): CandleColumns {
         close: new Float64Array(0),
         high: new Float64Array(0),
         low: new Float64Array(0),
+        mid: new Float64Array(0),
         isUp: new Uint8Array(0),
     };
 }
@@ -119,6 +199,7 @@ export function ensureCandleColumnsCapacity(
         close: new Float64Array(capacity),
         high: new Float64Array(capacity),
         low: new Float64Array(capacity),
+        mid: new Float64Array(capacity),
         isUp: new Uint8Array(capacity),
     };
 }
@@ -139,6 +220,7 @@ export function readCandleRecord(cols: CandleColumns, i: number): CandleRecord {
         close: cols.close[i],
         high: cols.high[i],
         low: cols.low[i],
+        mid: cols.mid[i],
         isUp: cols.isUp[i] !== 0,
     };
 }
@@ -147,6 +229,11 @@ export interface CandlestickPipelineInput {
     columns: ColumnDataMap;
     numRows: number;
     columnSlots: (string | null)[];
+
+    /**
+     * Which entry of `columnSlots` feeds each record field.
+     */
+    slots: CandleSlotLayout;
     groupBy: string[];
     splitBy: string[];
 
@@ -168,6 +255,11 @@ export interface CandlestickPipelineInput {
      */
     bandInnerFrac: number;
     barInnerPad: number;
+
+    /**
+     * Lay every split out across the full band, for one facet cell per split.
+     */
+    facetSplits?: boolean;
 
     /**
      * Reusable scratch — pipeline writes records into the typed arrays
@@ -197,208 +289,68 @@ export interface CandlestickPipelineResult {
     categoryPositions: Float64Array | null;
     series: CandleSeriesInfo[];
     candles: CandleColumns;
+
+    /**
+     * Record index where each split's contiguous run starts, with the record count as a final entry.
+     */
+    splitOffsets: Uint32Array;
     yDomain: { min: number; max: number };
 }
 
-const EMPTY_RESULT: Omit<CandlestickPipelineResult, "candles"> = {
-    splitPrefixes: [],
-    rowPaths: [],
-    numCategories: 0,
-    rowOffset: 0,
-    axisMode: { mode: "category" },
-    numericCategoryDomain: null,
-    categoryPositions: null,
-    series: [],
-    yDomain: { min: 0, max: 1 },
+interface SeriesColumns {
+    midCol: ArrayLike<unknown> | null;
+    openCol: ArrayLike<unknown> | null;
+    closeCol: ArrayLike<unknown> | null;
+    highCol: ArrayLike<unknown> | null;
+    lowCol: ArrayLike<unknown> | null;
+    midValid: Uint8Array | null;
+    openValid: Uint8Array | null;
+    closeValid: Uint8Array | null;
+    highValid: Uint8Array | null;
+    lowValid: Uint8Array | null;
+}
+
+const NO_SERIES_COLUMNS: SeriesColumns = {
+    midCol: null,
+    openCol: null,
+    closeCol: null,
+    highCol: null,
+    lowCol: null,
+    midValid: null,
+    openValid: null,
+    closeValid: null,
+    highValid: null,
+    lowValid: null,
 };
 
-/**
- * Pure pipeline: turn a raw `ColumnDataMap` into a columnar
- * {@link CandleColumns}. Column slots (Open / Close / High / Low) mirror
- * d3fc's convention:
- *   - `Open` is required.
- *   - `Close` falls back to the next row's Open (last row: own Open).
- *   - `High` falls back to `max(open, close)`.
- *   - `Low` falls back to `min(open, close)`.
- *
- * The fallbacks apply per series when `split_by` is active, so each
- * split reads the "next row" from its own series.
- */
-export function buildCandlestickPipeline(
-    input: CandlestickPipelineInput,
-): CandlestickPipelineResult {
-    const {
-        columns,
-        numRows,
-        columnSlots,
-        groupBy,
-        splitBy,
-        groupByTypes,
-        dateModifiers,
-        bandInnerFrac,
-        barInnerPad,
-        scratchCandles,
-    } = input;
-    const axisMode = resolveAxisMode(groupBy, groupByTypes);
-
-    const openBase = columnSlots[0] || "";
-    if (!openBase) {
-        return { ...EMPTY_RESULT, candles: emptyCandleColumns() };
+function cellOr(
+    col: ArrayLike<unknown> | null,
+    valid: Uint8Array | null,
+    row: number,
+    fallback: number,
+): number {
+    if (!col || (valid && !((valid[row >> 3] >> (row & 7)) & 1))) {
+        return fallback;
     }
 
-    const closeBase = columnSlots[1] || "";
-    const highBase = columnSlots[2] || "";
-    const lowBase = columnSlots[3] || "";
+    const v = col[row] as number;
+    return isFinite(v) ? v : fallback;
+}
 
-    // Split-prefix resolution. Each split provides its own Open column
-    // (required) and may provide any subset of Close / High / Low.
-    const splitPrefixes: string[] = [];
-    if (splitBy.length > 0) {
-        const aggregates = [openBase];
-        if (closeBase) {
-            aggregates.push(closeBase);
-        }
-
-        if (highBase) {
-            aggregates.push(highBase);
-        }
-
-        if (lowBase) {
-            aggregates.push(lowBase);
-        }
-
-        for (const g of buildSplitGroups(columns, [openBase], aggregates)) {
-            if (g.colNames.has(openBase)) {
-                splitPrefixes.push(g.prefix);
-            }
-        }
-
-        if (splitPrefixes.length === 0) {
-            splitPrefixes.push("");
-        }
-    } else {
-        splitPrefixes.push("");
-    }
-
-    const levelTypes = groupBy.map((name) => groupByTypes[name] ?? "string");
-    const { rowPaths, numCategories, rowOffset } = resolveCategoryAxis(
-        columns,
-        numRows,
-        groupBy.length,
-        levelTypes,
-        axisMode,
-        groupBy.map((name) => dateModifiers?.get(name)),
-    );
-    if (numCategories === 0) {
-        return {
-            ...EMPTY_RESULT,
-            axisMode,
-            splitPrefixes,
-            rowPaths,
-            rowOffset,
-            candles: emptyCandleColumns(),
-        };
-    }
-
-    const P = splitPrefixes.length;
-    const series: CandleSeriesInfo[] = [];
-    for (let p = 0; p < P; p++) {
-        const splitKey = splitPrefixes[p];
-        series.push({
-            seriesId: p,
-            splitIdx: p,
-            splitKey,
-            label: splitKey === "" ? openBase : splitKey,
-        });
-    }
-
-    // Numeric-mode category positions — read from `__ROW_PATH_0__` so
-    // candles anchor at real data values (e.g. ms-since-epoch) instead
-    // of logical category indices.
-    let categoryPositions: Float64Array | null = null;
-    let numericCategoryDomain: NumericCategoryDomain | null = null;
-    let numericBandWidth = 1;
-    if (axisMode.mode === "numeric" && numCategories > 0) {
-        const rp = columns.get("__ROW_PATH_0__");
-        const resolved = resolveNumericCategoryDomain(
-            rp?.values,
-            numCategories,
-            rowOffset,
-            groupBy[0] ?? "",
-            axisMode.numericType === "date" ||
-                axisMode.numericType === "datetime",
-            axisMode.numericType === "datetime"
-                ? dateModifiers?.get(groupBy[0])
-                : undefined,
-        );
-        if (resolved) {
-            categoryPositions = resolved.categoryPositions;
-            numericCategoryDomain = resolved.numericCategoryDomain;
-            numericBandWidth = resolved.numericCategoryDomain.bandWidth;
-        }
-    }
-
-    const baseSlot = computeSlotGeometry(P, bandInnerFrac, barInnerPad);
-    const slotWidth = baseSlot.slotWidth * numericBandWidth;
-    const halfWidth = baseSlot.halfWidth * numericBandWidth;
+function writeCandleRecords(
+    candles: CandleColumns,
+    seriesCols: SeriesColumns[],
+    N: number,
+    rowOffset: number,
+    categoryPositions: Float64Array | null,
+    slotWidth: number,
+    halfWidth: number,
+): { count: number; min: number; max: number } {
+    const P = seriesCols.length;
     const halfP = (P - 1) / 2;
-
-    // Per-series column references (resolved once, not per row).
-    const seriesCols: {
-        openCol: ArrayLike<unknown> | null;
-        closeCol: ArrayLike<unknown> | null;
-        highCol: ArrayLike<unknown> | null;
-        lowCol: ArrayLike<unknown> | null;
-        openValid: Uint8Array | null;
-        closeValid: Uint8Array | null;
-        highValid: Uint8Array | null;
-        lowValid: Uint8Array | null;
-    }[] = [];
-    for (let p = 0; p < P; p++) {
-        const prefix = splitPrefixes[p];
-        const nm = (base: string) =>
-            prefix === "" ? base : `${prefix}|${base}`;
-        const openCol = columns.get(nm(openBase));
-        if (!openCol?.values) {
-            seriesCols.push({
-                openCol: null,
-                closeCol: null,
-                highCol: null,
-                lowCol: null,
-                openValid: null,
-                closeValid: null,
-                highValid: null,
-                lowValid: null,
-            });
-            continue;
-        }
-
-        const closeCol = closeBase ? columns.get(nm(closeBase)) : null;
-        const highCol = highBase ? columns.get(nm(highBase)) : null;
-        const lowCol = lowBase ? columns.get(nm(lowBase)) : null;
-        seriesCols.push({
-            openCol: openCol.values,
-            closeCol: closeCol?.values ?? null,
-            highCol: highCol?.values ?? null,
-            lowCol: lowCol?.values ?? null,
-            openValid: openCol.valid ?? null,
-            closeValid: closeCol?.valid ?? null,
-            highValid: highCol?.valid ?? null,
-            lowValid: lowCol?.valid ?? null,
-        });
-    }
-
-    // Pre-allocate columnar candle storage at N*P upper bound. The
-    // pipeline emits at most one record per (split, cat) cell.
-    const cap = numCategories * P;
-    const candles = ensureCandleColumnsCapacity(scratchCandles ?? null, cap);
     let write = 0;
-
     let yMin = Infinity;
     let yMax = -Infinity;
-
-    const N = numCategories;
-
     for (let p = 0; p < P; p++) {
         const sc = seriesCols[p];
         const openCol = sc.openCol;
@@ -499,7 +451,265 @@ export function buildCandlestickPipeline(
         }
     }
 
-    candles.count = write;
+    return { count: write, min: yMin, max: yMax };
+}
+
+function writeBoxRecords(
+    candles: CandleColumns,
+    seriesCols: SeriesColumns[],
+    numCategories: number,
+    rowOffset: number,
+    categoryPositions: Float64Array | null,
+    slotWidth: number,
+    halfWidth: number,
+): { count: number; min: number; max: number } {
+    const P = seriesCols.length;
+    const halfP = (P - 1) / 2;
+    let write = 0;
+    let min = Infinity;
+    let max = -Infinity;
+    for (let p = 0; p < P; p++) {
+        const sc = seriesCols[p];
+        const midCol = sc.midCol;
+        if (!midCol) {
+            continue;
+        }
+
+        const slotOffset = (p - halfP) * slotWidth;
+        for (let catI = 0; catI < numCategories; catI++) {
+            const row = catI + rowOffset;
+            const mid = cellOr(midCol, sc.midValid, row, NaN);
+            if (!isFinite(mid)) {
+                continue;
+            }
+
+            const q1 = cellOr(sc.openCol, sc.openValid, row, mid);
+            const q3 = cellOr(sc.closeCol, sc.closeValid, row, mid);
+            const bodyLow = q1 < q3 ? q1 : q3;
+            const bodyHigh = q1 < q3 ? q3 : q1;
+            const low = cellOr(sc.lowCol, sc.lowValid, row, bodyLow);
+            const high = cellOr(sc.highCol, sc.highValid, row, bodyHigh);
+            const center = categoryPositions ? categoryPositions[catI] : catI;
+
+            candles.catIdx[write] = catI;
+            candles.splitIdx[write] = p;
+            candles.seriesId[write] = p;
+            candles.xCenter[write] = center + slotOffset;
+            candles.halfWidth[write] = halfWidth;
+            candles.open[write] = q1;
+            candles.close[write] = q3;
+            candles.high[write] = high;
+            candles.low[write] = low;
+            candles.mid[write] = mid;
+            candles.isUp[write] = q3 >= q1 ? 1 : 0;
+            write++;
+
+            min = Math.min(min, low, bodyLow, mid);
+            max = Math.max(max, high, bodyHigh, mid);
+        }
+    }
+
+    return { count: write, min, max };
+}
+
+const EMPTY_RESULT: Omit<CandlestickPipelineResult, "candles"> = {
+    splitPrefixes: [],
+    rowPaths: [],
+    numCategories: 0,
+    rowOffset: 0,
+    axisMode: { mode: "category" },
+    numericCategoryDomain: null,
+    categoryPositions: null,
+    series: [],
+    splitOffsets: new Uint32Array(1),
+    yDomain: { min: 0, max: 1 },
+};
+
+/**
+ * Pure pipeline: turn a raw `ColumnDataMap` into a columnar
+ * {@link CandleColumns}. Column slots (Open / Close / High / Low) mirror
+ * d3fc's convention:
+ *   - `Open` is required.
+ *   - `Close` falls back to the next row's Open (last row: own Open).
+ *   - `High` falls back to `max(open, close)`.
+ *   - `Low` falls back to `min(open, close)`.
+ *
+ * The fallbacks apply per series when `split_by` is active, so each
+ * split reads the "next row" from its own series.
+ */
+export function buildCandlestickPipeline(
+    input: CandlestickPipelineInput,
+): CandlestickPipelineResult {
+    const {
+        columns,
+        numRows,
+        columnSlots,
+        slots,
+        groupBy,
+        splitBy,
+        groupByTypes,
+        dateModifiers,
+        bandInnerFrac,
+        barInnerPad,
+        facetSplits,
+        scratchCandles,
+    } = input;
+    const axisMode = resolveAxisMode(groupBy, groupByTypes);
+
+    const baseOf = (slot: number) => (slot >= 0 && columnSlots[slot]) || "";
+    const isBox = slots.mid >= 0;
+    const anchorBase = baseOf(anchorSlot(slots));
+    if (!anchorBase) {
+        return { ...EMPTY_RESULT, candles: emptyCandleColumns() };
+    }
+
+    const midBase = baseOf(slots.mid);
+    const openBase = baseOf(slots.open);
+    const closeBase = baseOf(slots.close);
+    const highBase = baseOf(slots.high);
+    const lowBase = baseOf(slots.low);
+
+    // Split-prefix resolution. Each split provides its own Open column
+    // (required) and may provide any subset of Close / High / Low.
+    const splitPrefixes: string[] = [];
+    if (splitBy.length > 0) {
+        const aggregates = [
+            midBase,
+            openBase,
+            closeBase,
+            highBase,
+            lowBase,
+        ].filter((base) => base !== "");
+
+        for (const g of buildSplitGroups(columns, [anchorBase], aggregates)) {
+            if (g.colNames.has(anchorBase)) {
+                splitPrefixes.push(g.prefix);
+            }
+        }
+
+        if (splitPrefixes.length === 0) {
+            splitPrefixes.push("");
+        }
+    } else {
+        splitPrefixes.push("");
+    }
+
+    const levelTypes = groupBy.map((name) => groupByTypes[name] ?? "string");
+    const { rowPaths, numCategories, rowOffset } = resolveCategoryAxis(
+        columns,
+        numRows,
+        groupBy.length,
+        levelTypes,
+        axisMode,
+        groupBy.map((name) => dateModifiers?.get(name)),
+    );
+    if (numCategories === 0) {
+        return {
+            ...EMPTY_RESULT,
+            axisMode,
+            splitPrefixes,
+            rowPaths,
+            rowOffset,
+            candles: emptyCandleColumns(),
+        };
+    }
+
+    const P = splitPrefixes.length;
+    const series: CandleSeriesInfo[] = [];
+    for (let p = 0; p < P; p++) {
+        const splitKey = splitPrefixes[p];
+        series.push({
+            seriesId: p,
+            splitIdx: p,
+            splitKey,
+            label: splitKey === "" ? anchorBase : splitKey,
+        });
+    }
+
+    // Numeric-mode category positions — read from `__ROW_PATH_0__` so
+    // candles anchor at real data values (e.g. ms-since-epoch) instead
+    // of logical category indices.
+    let categoryPositions: Float64Array | null = null;
+    let numericCategoryDomain: NumericCategoryDomain | null = null;
+    let numericBandWidth = 1;
+    if (axisMode.mode === "numeric" && numCategories > 0) {
+        const rp = columns.get("__ROW_PATH_0__");
+        const resolved = resolveNumericCategoryDomain(
+            rp?.values,
+            numCategories,
+            rowOffset,
+            groupBy[0] ?? "",
+            axisMode.numericType === "date" ||
+                axisMode.numericType === "datetime",
+            axisMode.numericType === "datetime"
+                ? dateModifiers?.get(groupBy[0])
+                : undefined,
+        );
+        if (resolved) {
+            categoryPositions = resolved.categoryPositions;
+            numericCategoryDomain = resolved.numericCategoryDomain;
+            numericBandWidth = resolved.numericCategoryDomain.bandWidth;
+        }
+    }
+
+    const baseSlot = computeSlotGeometry(
+        facetSplits ? 1 : P,
+        bandInnerFrac,
+        barInnerPad,
+    );
+    const slotWidth = baseSlot.slotWidth * numericBandWidth;
+    const halfWidth = baseSlot.halfWidth * numericBandWidth;
+
+    // Per-series column references (resolved once, not per row).
+    const seriesCols: SeriesColumns[] = [];
+    for (let p = 0; p < P; p++) {
+        const prefix = splitPrefixes[p];
+        const nm = (base: string) =>
+            prefix === "" ? base : `${prefix}|${base}`;
+        const col = (base: string) => (base ? columns.get(nm(base)) : null);
+        const midCol = col(midBase);
+        const openCol = col(openBase);
+        if (!(isBox ? midCol : openCol)?.values) {
+            seriesCols.push(NO_SERIES_COLUMNS);
+            continue;
+        }
+
+        const closeCol = col(closeBase);
+        const highCol = col(highBase);
+        const lowCol = col(lowBase);
+        seriesCols.push({
+            midCol: midCol?.values ?? null,
+            openCol: openCol?.values ?? null,
+            closeCol: closeCol?.values ?? null,
+            highCol: highCol?.values ?? null,
+            lowCol: lowCol?.values ?? null,
+            midValid: midCol?.valid ?? null,
+            openValid: openCol?.valid ?? null,
+            closeValid: closeCol?.valid ?? null,
+            highValid: highCol?.valid ?? null,
+            lowValid: lowCol?.valid ?? null,
+        });
+    }
+
+    // Pre-allocate columnar candle storage at N*P upper bound. The
+    // pipeline emits at most one record per (split, cat) cell.
+    const cap = numCategories * P;
+    const candles = ensureCandleColumnsCapacity(scratchCandles ?? null, cap);
+    const write = isBox ? writeBoxRecords : writeCandleRecords;
+    const out = write(
+        candles,
+        seriesCols,
+        numCategories,
+        rowOffset,
+        categoryPositions,
+        facetSplits ? 0 : slotWidth,
+        halfWidth,
+    );
+    candles.count = out.count;
+    const splitOffsets = splitRunOffsets(candles, P, () => true);
+
+    let yMin = out.min;
+    let yMax = out.max;
 
     if (!isFinite(yMin) || !isFinite(yMax)) {
         yMin = 0;
@@ -521,6 +731,7 @@ export function buildCandlestickPipeline(
         categoryPositions,
         series,
         candles,
+        splitOffsets,
         yDomain: { min: yMin, max: yMax },
     };
 }

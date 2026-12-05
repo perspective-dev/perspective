@@ -8,9 +8,9 @@ for `<perspective-viewer>`.
 Perspective is an open-source data grid, pivot table and charting component for 
 large, real-time and streaming datasets.
 
-Chart types: X Bar, Y Bar, Y Line, Y Area, Y Scatter, X/Y Scatter, X/Y Line,
-Heatmap, Treemap, Sunburst, Candlestick, OHLC, and tile-based Map Scatter, Map
-Line and Map Density.
+Chart types: X Bar, Y Bar, Y Line, Y Area, Y Scatter, Box Plot, X/Y Scatter,
+X/Y Line, Heatmap, Treemap, Sunburst, Candlestick, OHLC, and tile-based Map
+Scatter, Map Line and Map Density.
 
 - Rendered with WebGL, so scatter plots and heatmaps stay interactive at
   dataset sizes where SVG and canvas charts stall.
@@ -50,6 +50,38 @@ import "@perspective-dev/viewer-charts";
 ```javascript
 await viewer.restore({ plugin: "Treemap", group_by: ["Category", "Sub-Category"], columns: ["Sales"] });
 ```
+
+`Box Plot` draws its median, quartiles and whiskers from five column slots
+(`Median`, `Q1`, `Q3`, `Low`, `High`), each an aggregate the engine computes.
+To summarize one column, alias it with rename expressions and give each alias
+its own aggregate:
+
+```javascript
+await viewer.restore({
+    plugin: "Box Plot",
+    group_by: ["Category"],
+    columns: ["Sales", "Sales 1", "Sales 2", "Sales 3", "Sales 4"],
+    expressions: {
+        "Sales 1": '"Sales"',
+        "Sales 2": '"Sales"',
+        "Sales 3": '"Sales"',
+        "Sales 4": '"Sales"',
+    },
+    aggregates: {
+        Sales: "median",
+        "Sales 1": "q1",
+        "Sales 2": "q3",
+        "Sales 3": "min",
+        "Sales 4": "max",
+    },
+});
+```
+
+In the settings panel the slots suggest these aggregates themselves: a column
+dropped on `Q1` is aggregated by `q1` unless you have already chosen its
+aggregate. `Candlestick` and `OHLC` suggest `first`, `last`, `high` and `low`,
+and the map charts suggest `avg` for `Longitude` and `Latitude`. A config
+passed to `restore()` is taken as written.
 
 ## Documentation
 

@@ -13,12 +13,16 @@
 import type { ColumnDataMap } from "../../data/view-reader.ts";
 import type { WebGLContextManager } from "../../webgl/context-manager.ts";
 import type { ClickTarget } from "../../event-detail.ts";
+import type { FacetGrid } from "../../layout/facet-grid.ts";
 import { CategoricalYChart } from "../common/categorical-y-chart.ts";
 import {
     buildCandlestickPipeline,
     emptyCandleColumns,
+    BOX_SLOTS,
+    OHLC_SLOTS,
     type CandleColumns,
     type CandleSeriesInfo,
+    type CandleSlotLayout,
     type NumericCategoryDomain,
 } from "./candlestick-build.ts";
 import {
@@ -34,6 +38,7 @@ import {
 } from "./candlestick-interact.ts";
 import { BodyWickGlyph } from "./glyphs/draw-candlesticks.ts";
 import { OHLCGlyph } from "./glyphs/draw-ohlc.ts";
+import { BoxGlyph } from "./glyphs/draw-boxes.ts";
 import { expandDomainInPlace } from "../common/expand-domain.ts";
 
 /**
@@ -82,6 +87,21 @@ export class CandlestickChart extends CategoricalYChart {
     // and `_lastYTicks` all live on `CategoricalYChart`.
     _splitPrefixes: string[] = [];
     _series: CandleSeriesInfo[] = [];
+
+    /**
+     * Whether the current build laid records out for one facet cell per split.
+     */
+    _facetActive = false;
+
+    /**
+     * Facet grid of the most recent faceted frame, `null` otherwise.
+     */
+    _facetGrid: FacetGrid | null = null;
+
+    /**
+     * Record index where each split's contiguous run starts, with the record count as a final entry.
+     */
+    _splitOffsets: Uint32Array = new Uint32Array(1);
 
     /**
      * Columnar candle records. Indexed in `[0, _candles.count)`.
@@ -145,7 +165,16 @@ export class CandlestickChart extends CategoricalYChart {
     readonly _glyphs = {
         bodyWick: new BodyWickGlyph(),
         ohlc: new OHLCGlyph(),
+        box: new BoxGlyph(),
     } as const;
+
+    get _slots(): CandleSlotLayout {
+        return this._defaultChartType === "box" ? BOX_SLOTS : OHLC_SLOTS;
+    }
+
+    repaintChrome(): void {
+        renderCandlestickChromeOverlay(this);
+    }
 
     /**
      * Auto-fit the price (Y) axis to the `low`/`high` extent of
@@ -238,8 +267,9 @@ export class CandlestickChart extends CategoricalYChart {
         // OHLC plugins put Close in slot 1 (FIN_NAMES = ["Open",
         // "Close", "High", "Low", "Tooltip"]). Fall back to the first
         // non-null slot if Close isn't configured.
+        const slots = this._slots;
         const columnName =
-            this._columnSlots[1] ||
+            this._columnSlots[slots.mid >= 0 ? slots.mid : slots.close] ||
             this._columnSlots.find((s): s is string => !!s) ||
             "";
 
@@ -270,16 +300,21 @@ export class CandlestickChart extends CategoricalYChart {
             return;
         }
 
+        const facetSplits =
+            this._splitBy.length > 0 && this._facetConfig.facet_mode === "grid";
+
         const result = buildCandlestickPipeline({
             columns,
             numRows: endRow,
             columnSlots: this._columnSlots,
+            slots: this._slots,
             groupBy: this._groupBy,
             splitBy: this._splitBy,
             groupByTypes: this._groupByTypes,
             dateModifiers: this._columnDateModifiers,
             bandInnerFrac: this._pluginConfig.band_inner_frac,
             barInnerPad: this._pluginConfig.bar_inner_pad,
+            facetSplits,
             scratchCandles: this._candles,
         });
         // `domain_mode: "expand"` post-build union — mirrors the series
@@ -302,6 +337,12 @@ export class CandlestickChart extends CategoricalYChart {
         this._splitPrefixes = result.splitPrefixes;
         this._series = result.series;
         this._candles = result.candles;
+        this._splitOffsets = result.splitOffsets;
+        this._facetActive = facetSplits && result.splitPrefixes.length > 1;
+        if (!this._facetActive) {
+            this._facetGrid = null;
+        }
+
         this._yDomain = result.yDomain;
         this._categoryAxisMode = result.axisMode.mode;
         this._numericCategoryDomain = result.numericCategoryDomain;
@@ -344,12 +385,16 @@ export class CandlestickChart extends CategoricalYChart {
             // persistent vertex buffers; `destroy` frees both.
             this._glyphs.bodyWick.destroy(this);
             this._glyphs.ohlc.destroy(this);
+            this._glyphs.box.destroy(this);
         }
 
         this._program = null;
         this._locations = null;
         this._cornerBuffer = null;
         this._candles = emptyCandleColumns();
+        this._splitOffsets = new Uint32Array(1);
+        this._facetActive = false;
+        this._facetGrid = null;
         this._series = [];
         this._rowPaths = [];
         this._numCategories = 0;

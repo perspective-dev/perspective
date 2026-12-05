@@ -58,6 +58,7 @@ export const CHART_IMPLS: Record<string, () => Promise<ChartImplCtor>> = {
     // the plugin config) to pick the glyph.
     candlestick: async () => CandlestickChart,
     ohlc: async () => CandlestickChart,
+    "box-plot": async () => CandlestickChart,
 
     // Map plugins. Dynamic-imported so the bundler splits the
     // `map/*` (tile fetch, cache, layer, shaders) and `charts/map/*`
