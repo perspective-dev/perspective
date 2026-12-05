@@ -316,7 +316,21 @@ impl PerspectiveViewer {
                             SetActivePanel(id, None),
                             ToggleSettingsInit(Some(SettingsUpdate::Update(true)), true, None),
                         ],
-                        PanelCommand::Maximize | PanelCommand::Restore => vec![],
+                        PanelCommand::ClosePanelSettings => vec![
+                            ToggleSettingsInit(Some(SettingsUpdate::Update(false)), true, None),
+                        ],
+                        PanelCommand::CloseWorkspaceSettings => {
+                            vec![ToggleWorkspaceDrawer(Some(false), None)]
+                        },
+                        PanelCommand::CloseColumnSettings => vec![OpenColumnSettings {
+                            target: None,
+                            tab: None,
+                            sender: None,
+                            toggle: false,
+                        }],
+                        PanelCommand::Maximize
+                        | PanelCommand::Restore
+                        | PanelCommand::DuplicateColumn(..) => vec![],
                     }
                 })}
                 session_props={self.session_props.clone()}

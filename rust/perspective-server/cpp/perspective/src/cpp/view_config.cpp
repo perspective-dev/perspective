@@ -55,6 +55,7 @@ t_view_config::t_view_config(
 void
 t_view_config::init(const std::shared_ptr<t_schema>& schema) {
     validate(schema);
+    fill_renames(schema);
     fill_aggspecs(schema);
     fill_fterm();
     fill_sortspec();
@@ -232,7 +233,9 @@ t_view_config::get_used_expressions() {
         exprs.end(),
         [&](std::shared_ptr<perspective::t_computed_expression>& i) {
             bool unused =
-                used_cols.find(i->get_expression_alias()) == used_cols.end();
+                used_cols.find(i->get_expression_alias()) == used_cols.end()
+                || m_renames.find(i->get_expression_alias())
+                    != m_renames.end();
 
 #ifdef PSP_DEBUG
             if (unused) {
@@ -285,6 +288,77 @@ t_view_config::get_column_pivots() const {
     return m_column_pivots;
 }
 
+const std::string&
+t_view_config::source_of(const std::string& column) const {
+    const auto iter = m_renames.find(column);
+    return iter == m_renames.end() ? column : iter->second;
+}
+
+const tsl::hopscotch_map<std::string, std::string>&
+t_view_config::get_renames() const {
+    return m_renames;
+}
+
+std::vector<std::string>
+t_view_config::get_row_pivot_sources() const {
+    PSP_VERBOSE_ASSERT(m_init, "touching uninited object");
+    std::vector<std::string> sources;
+    sources.reserve(m_row_pivots.size());
+    for (const auto& pivot : m_row_pivots) {
+        sources.push_back(source_of(pivot));
+    }
+
+    return sources;
+}
+
+std::vector<std::string>
+t_view_config::get_column_pivot_sources() const {
+    PSP_VERBOSE_ASSERT(m_init, "touching uninited object");
+    std::vector<std::string> sources;
+    sources.reserve(m_column_pivots.size());
+    for (const auto& pivot : m_column_pivots) {
+        sources.push_back(source_of(pivot));
+    }
+
+    return sources;
+}
+
+std::vector<t_fterm>
+t_view_config::get_source_fterm() const {
+    PSP_VERBOSE_ASSERT(m_init, "touching uninited object");
+    std::vector<t_fterm> fterm = m_fterm;
+    for (auto& term : fterm) {
+        term.m_colname = source_of(term.m_colname);
+    }
+
+    return fterm;
+}
+
+std::vector<t_window_spec>
+t_view_config::get_source_windows() const {
+    PSP_VERBOSE_ASSERT(m_init, "touching uninited object");
+    std::vector<t_window_spec> windows = m_windows;
+    for (auto& window : windows) {
+        window.m_source = source_of(window.m_source);
+        window.m_order_by = source_of(window.m_order_by);
+        for (auto& partition : window.m_partition_by) {
+            partition = source_of(partition);
+        }
+    }
+
+    return windows;
+}
+
+std::string
+t_view_config::aggregate_argument(const t_aggspec& aggspec) const {
+    const auto& spelled = m_aggregates.find(aggspec.name());
+    if (spelled != m_aggregates.end() && spelled->second.size() > 1) {
+        return spelled->second.at(1);
+    }
+
+    return aggspec.get_dependencies().at(1).name();
+}
+
 std::string
 t_view_config::readable_aggregate_name(const t_aggspec& aggspec) const {
     const std::string& name = aggspec.name();
@@ -307,7 +381,7 @@ t_view_config::readable_aggregate_name(const t_aggspec& aggspec) const {
 
     std::string qualified = name + " (" + aggspec.agg_str();
     if (aggtype_takes_argument(aggspec.agg())) {
-        qualified += " by " + aggspec.get_dependencies().at(1).name();
+        qualified += " by " + aggregate_argument(aggspec);
     }
 
     return qualified + ")";
@@ -396,6 +470,31 @@ t_view_config::get_column_pivot_depth() const {
 
 // PRIVATE
 void
+t_view_config::fill_renames(const std::shared_ptr<t_schema>& schema) {
+    tsl::hopscotch_set<std::string> aliases;
+    aliases.reserve(m_expressions.size());
+    for (const auto& expr : m_expressions) {
+        aliases.insert(expr->get_expression_alias());
+    }
+
+    for (const auto& expr : m_expressions) {
+        const auto& source = expr->rename_source();
+        if (!source) {
+            continue;
+        }
+
+        const std::string& alias = expr->get_expression_alias();
+        if (alias == *source || aliases.count(*source) > 0
+            || !schema->has_column(*source)
+            || schema->get_dtype(*source) != expr->get_dtype()) {
+            continue;
+        }
+
+        m_renames[alias] = *source;
+    }
+}
+
+void
 t_view_config::fill_aggspecs(const std::shared_ptr<t_schema>& schema) {
     auto max_agg_count = m_columns.size() + m_sort.size();
     m_aggspecs.reserve(max_agg_count);
@@ -417,7 +516,9 @@ t_view_config::fill_aggspecs(const std::shared_ptr<t_schema>& schema) {
             make_aggspec(column, aggregate, dtype);
         } else {
             // Generate a default aggregate based on the column type.
-            std::vector<t_dep> dependencies{t_dep(column, DEPTYPE_COLUMN)};
+            std::vector<t_dep> dependencies{
+                t_dep(source_of(column), DEPTYPE_COLUMN)
+            };
             t_aggtype agg_type;
             (m_column_only && !m_total_only)
                 ? agg_type = AGGTYPE_ANY
@@ -448,7 +549,9 @@ t_view_config::fill_aggspecs(const std::shared_ptr<t_schema>& schema) {
                 (m_row_pivots.empty() || m_column_only) && !m_total_only;
             bool is_row_sort = sort[1].rfind("col", 0) != 0;
 
-            std::vector<t_dep> dependencies{t_dep(column, DEPTYPE_COLUMN)};
+            std::vector<t_dep> dependencies{
+                t_dep(source_of(column), DEPTYPE_COLUMN)
+            };
             t_aggtype agg_type;
 
             if (is_column_only) {
@@ -462,7 +565,9 @@ t_view_config::fill_aggspecs(const std::shared_ptr<t_schema>& schema) {
                 auto col = m_aggregates.at(column);
                 agg_type = str_to_aggtype(col.at(0));
                 if (aggtype_takes_argument(agg_type)) {
-                    dependencies.emplace_back(col.at(1), DEPTYPE_COLUMN);
+                    dependencies.emplace_back(
+                        source_of(col.at(1)), DEPTYPE_COLUMN
+                    );
                 }
             } else {
                 t_dtype dtype = schema->get_dtype(column);
@@ -536,7 +641,7 @@ t_view_config::make_aggspec(
     t_aggspec aggspec;
 
     // Maximum of 2 dependencies, based on the aggregate type
-    std::vector<t_dep> dependencies{t_dep(column, DEPTYPE_COLUMN)};
+    std::vector<t_dep> dependencies{t_dep(source_of(column), DEPTYPE_COLUMN)};
     dependencies.reserve(2);
 
     if (m_column_only && !m_total_only) {
@@ -544,7 +649,9 @@ t_view_config::make_aggspec(
     } else {
         agg_type = str_to_aggtype(aggregate.at(0));
         if (aggtype_takes_argument(agg_type)) {
-            dependencies.emplace_back(aggregate.at(1), DEPTYPE_COLUMN);
+            dependencies.emplace_back(
+                source_of(aggregate.at(1)), DEPTYPE_COLUMN
+            );
         }
     }
 

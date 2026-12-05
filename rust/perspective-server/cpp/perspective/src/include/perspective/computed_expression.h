@@ -194,6 +194,12 @@ public:
     get_column_ids() const;
     t_dtype get_dtype() const;
 
+    /**
+     * @brief The column this expression renames, when its whole body is a
+     * single column reference.
+     */
+    const std::optional<std::string>& rename_source() const;
+
 private:
     std::string m_expression_alias;
     std::string m_expression_string;
@@ -201,6 +207,7 @@ private:
     t_computed_expression_parser m_computed_expression_parser;
     std::vector<std::pair<std::string, std::string>> m_column_ids;
     t_dtype m_dtype;
+    std::optional<std::string> m_rename_source;
 
     // Lazily-built compiled-expression cache (see compute()). `mutable` because
     // compute() is const; `unique_ptr` keeps the cache heap-pinned so exprtk's

@@ -21,6 +21,7 @@
 #include <perspective/sort_specification.h>
 #include <perspective/computed_expression.h>
 #include <perspective/window.h>
+#include <tsl/hopscotch_map.h>
 
 namespace perspective {
 
@@ -234,6 +235,24 @@ public:
         return m_backing_store;
     }
 
+    /**
+     * @brief Set the expression aliases which rename a column, by source.
+     */
+    inline void
+    set_renames(const tsl::hopscotch_map<std::string, std::string>& renames) {
+        m_renames = renames;
+    }
+
+    /**
+     * @brief The column `colname` reads from, which is its source when it
+     * renames a column, else `colname` itself.
+     */
+    inline const std::string&
+    source_of(const std::string& colname) const {
+        const auto iter = m_renames.find(colname);
+        return iter == m_renames.end() ? colname : iter->second;
+    }
+
 protected:
     void populate_sortby(const std::vector<t_pivot>& pivots);
 
@@ -267,6 +286,7 @@ private:
     bool m_has_pkey_agg;
     bool m_split_rollup = false;
     t_backing_store m_backing_store = BACKING_STORE_MEMORY;
+    tsl::hopscotch_map<std::string, std::string> m_renames;
 };
 
 } // end namespace perspective

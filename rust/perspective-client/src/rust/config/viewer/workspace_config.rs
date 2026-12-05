@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 
 use super::css::CssKind;
 use super::{
-    Layout, OptionalUpdate, PanelViewerConfig, UnknownKeys, ViewerConfigError, ViewerConfigInitial,
+    OptionalUpdate, PanelViewerConfig, UnknownKeys, ViewerConfigError, ViewerConfigInitial,
+    WorkspaceLayout,
 };
 use crate::config::{Filter, ViewConfig};
 
@@ -197,8 +198,8 @@ pub struct WorkspaceConfig {
     #[ts(optional)]
     pub active: Option<String>,
 
-    /// The panel arrangement.
-    pub layout: Option<Layout>,
+    /// The panel arrangement, `{}` when there are no panels.
+    pub layout: Option<WorkspaceLayout>,
 
     /// `BTreeMap` (not `HashMap`) so `save()` serializes panels in a
     /// DETERMINISTIC (sorted) key order — a fresh `HashMap` per call
@@ -266,10 +267,11 @@ pub struct WorkspaceConfigUpdate {
     pub active: OptionalUpdate<String>,
 
     /// The layout tree to stage, naming `panels` keys (or, without `panels`,
-    /// existing panel ids) at most once; a panel it omits is dropped.
+    /// existing panel ids) at most once; a panel it omits is dropped, and
+    /// `{}` places none.
     #[serde(default)]
     #[ts(optional)]
-    pub layout: Option<Layout>,
+    pub layout: Option<WorkspaceLayout>,
 
     /// The complete replacement panel set, each [`ViewerConfigInitial`] entry
     /// creating a new panel (`{}` empties the element); absent keeps the

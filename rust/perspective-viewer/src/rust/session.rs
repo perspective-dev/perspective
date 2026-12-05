@@ -12,6 +12,7 @@
 
 pub(crate) mod column_defaults_update;
 pub(crate) mod drag_drop_update;
+pub(crate) mod duplicate_column_update;
 mod metadata;
 mod op_queue;
 mod panel_state;

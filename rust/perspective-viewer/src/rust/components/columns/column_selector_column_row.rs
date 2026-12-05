@@ -62,7 +62,7 @@ pub fn ColumnSelectorColumnRow(p: &ColumnSelectorColumnRowProps) -> Html {
         >
             <div class="column-selector-column-border">
                 <span class="drag-handle icon" />
-                <TypeIcon ty={p.col_type.unwrap_or(ColumnType::String)} />
+                <TypeIcon ty={p.col_type} />
                 if let Some(aggregate) = &p.aggregate { { aggregate.clone() } }
                 <span class="column_name">{ p.name.clone() }</span>
                 if p.aggregate.is_none() { <span class="column-selector--spacer" /> }

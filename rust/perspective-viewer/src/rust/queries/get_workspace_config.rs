@@ -83,7 +83,7 @@ pub async fn get_workspace_config(
     Ok(WorkspaceConfig {
         version: API_VERSION.to_string(),
         active,
-        layout,
+        layout: layout.map(WorkspaceLayout::from),
         panels,
         derived_tables: host
             .workspace

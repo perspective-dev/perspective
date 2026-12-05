@@ -18,6 +18,9 @@ use yew::{Properties, classes, function_component, html};
 pub enum TypeIconType {
     Type(ColumnType),
     Expr,
+
+    /// A column whose type the engine has not reported yet.
+    Untyped,
 }
 
 #[derive(PartialEq, Properties, Debug)]
@@ -43,11 +46,18 @@ impl IntoPropValue<TypeIconType> for ColumnType {
     }
 }
 
+impl IntoPropValue<TypeIconType> for Option<ColumnType> {
+    fn into_prop_value(self) -> TypeIconType {
+        self.map_or(TypeIconType::Untyped, TypeIconType::Type)
+    }
+}
+
 impl std::fmt::Display for TypeIconType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TypeIconType::Type(t) => f.write_fmt(format_args!("{t}")),
             TypeIconType::Expr => f.write_str("expression"),
+            TypeIconType::Untyped => f.write_str("untyped"),
         }
     }
 }

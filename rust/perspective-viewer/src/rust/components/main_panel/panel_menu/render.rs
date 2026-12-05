@@ -19,6 +19,7 @@ use yew::prelude::*;
 use super::{PanelMenu, PanelMenuMsg, PickerKind};
 use crate::components::main_panel::export_menus::copy_dropdown::CopyDropDownMenu;
 use crate::components::main_panel::export_menus::export_dropdown::ExportDropDownMenu;
+use crate::components::main_panel::msg::ChromeSurface;
 use crate::components::main_panel::panel_menu::new_panel_menu::{
     NewPanelMenu, NewPanelPick, derived_counts,
 };
@@ -48,16 +49,49 @@ impl PanelMenu {
             ctx.link()
                 .callback(move |_| PanelMenuMsg::Command(cmd.clone()))
         };
-        let builtin = match ctx.props().panel_id.as_deref() {
+        let builtin = match (ctx.props().chrome.as_ref(), ctx.props().panel_id.as_deref()) {
+            (Some(chrome), panel_id) => {
+                let duplicate = chrome.column.clone().map(|(index, column)| {
+                    item(
+                        "Duplicate",
+                        cmd(PanelCommand::DuplicateColumn(index, column)),
+                        false,
+                    )
+                });
+
+                let close = match chrome.surface {
+                    ChromeSurface::WorkspaceSettings => Some((
+                        "Close Workspace Settings",
+                        PanelCommand::CloseWorkspaceSettings,
+                    )),
+                    ChromeSurface::ColumnSettings => {
+                        Some(("Close Column Settings", PanelCommand::CloseColumnSettings))
+                    },
+                    ChromeSurface::StatusBar if !ctx.props().is_settings_open => None,
+                    ChromeSurface::PanelSettings | ChromeSurface::StatusBar => {
+                        Some(("Close Panel Settings", PanelCommand::ClosePanelSettings))
+                    },
+                    ChromeSurface::Layout => None,
+                }
+                .map(|(label, close)| item(label, cmd(close), false));
+
+                let new = ContextMenuEntry::Submenu {
+                    label: "New".to_owned(),
+                    on_select: panel_id.map(|_| cmd(PanelCommand::New)),
+                    entries: vec![ContextMenuEntry::Custom(self.new_submenu_body(ctx))],
+                };
+
+                duplicate.into_iter().chain([new]).chain(close).collect()
+            },
             // The empty-stage menu: no target panel, so only the "New"
             // sub-menu. Hover-only (`on_select: None`) — plain "New" copies
             // its source panel's table binding, which doesn't exist here.
-            None => vec![ContextMenuEntry::Submenu {
+            (None, None) => vec![ContextMenuEntry::Submenu {
                 label: "New".to_owned(),
                 on_select: None,
                 entries: vec![ContextMenuEntry::Custom(self.new_submenu_body(ctx))],
             }],
-            Some(panel_id) => {
+            (None, Some(panel_id)) => {
                 let is_master = ctx.props().workspace.is_master(&PanelId::from(panel_id));
                 let panel = ctx.props().workspace.panel(&PanelId::from(panel_id));
                 let can_derive = panel

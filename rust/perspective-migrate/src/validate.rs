@@ -14,9 +14,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use perspective_client::config::viewer::{
-    DerivedTableConfig, Layout, OptionalUpdate, PanelViewerConfig, TableRef, ViewerConfig,
+    DerivedTableConfig, OptionalUpdate, PanelViewerConfig, TableRef, ViewerConfig,
     ViewerConfigInitial, ViewerConfigUpdate, WorkspaceConfig, WorkspaceConfigUpdate,
-    validate_palette,
+    WorkspaceLayout, validate_palette,
 };
 use perspective_client::config::{ViewConfig, ViewConfigUpdate};
 use serde::de::DeserializeOwned;
@@ -125,7 +125,7 @@ fn pointer_of(path: &serde_path_to_error::Path) -> String {
         .collect()
 }
 
-fn layout_places(layout: &Layout, ids: Vec<String>) -> Result<(), ValidateError> {
+fn layout_places(layout: &WorkspaceLayout, ids: Vec<String>) -> Result<(), ValidateError> {
     layout
         .validate(&ids)
         .map(|_| ())

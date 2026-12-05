@@ -10,7 +10,9 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use serde::{Deserialize, Serialize};
+use serde::de::value::{MapAccessDeserializer, StringDeserializer};
+use serde::de::{DeserializeSeed, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// The direction a [`SplitLayout`] divides its space in: `horizontal` places
 /// children side by side as columns, `vertical` stacks them as rows.
@@ -65,6 +67,117 @@ pub struct TabLayout {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub selected: Option<usize>,
+}
+
+/// A workspace's `layout` value: a [`Layout`] tree, or `{}` when the
+/// workspace has no panels.
+#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema, ts_rs::TS)]
+#[serde(untagged)]
+#[schemars(deny_unknown_fields)]
+pub enum WorkspaceLayout {
+    /// No panels, written as `{}`.
+    Empty {},
+
+    /// The panels' arrangement.
+    Tree(Layout),
+}
+
+impl WorkspaceLayout {
+    /// Check that this layout is well-formed and names each of `ids` at most
+    /// once, returning the `ids` it leaves unplaced.
+    pub fn validate(&self, ids: &[String]) -> Result<Vec<String>, String> {
+        match self {
+            Self::Empty {} => Ok(ids.to_vec()),
+            Self::Tree(layout) => layout.validate(ids),
+        }
+    }
+}
+
+impl From<Layout> for WorkspaceLayout {
+    fn from(layout: Layout) -> Self {
+        match layout {
+            Layout::Split(split) if split.children.is_empty() => Self::Empty {},
+            layout => Self::Tree(layout),
+        }
+    }
+}
+
+impl From<WorkspaceLayout> for Layout {
+    fn from(layout: WorkspaceLayout) -> Self {
+        match layout {
+            WorkspaceLayout::Empty {} => Layout::Split(SplitLayout {
+                children: vec![],
+                sizes: vec![],
+                orientation: Orientation::Horizontal,
+            }),
+            WorkspaceLayout::Tree(layout) => layout,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for WorkspaceLayout {
+    /// Hand-written (not `untagged`) so a malformed tree reports its own
+    /// error instead of "data did not match any variant".
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct WorkspaceLayoutVisitor;
+        impl<'de> Visitor<'de> for WorkspaceLayoutVisitor {
+            type Value = WorkspaceLayout;
+
+            fn expecting(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                fmt.write_str("a layout tree or `{}`")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                match map.next_key::<String>()? {
+                    None => Ok(WorkspaceLayout::Empty {}),
+                    Some(key) => {
+                        let key = Some(key);
+                        Layout::deserialize(MapAccessDeserializer::new(KeyReplay { key, map }))
+                            .map(WorkspaceLayout::Tree)
+                    },
+                }
+            }
+        }
+
+        deserializer.deserialize_map(WorkspaceLayoutVisitor)
+    }
+}
+
+/// A [`MapAccess`] which yields an already-read first key before the rest of
+/// its map.
+struct KeyReplay<A> {
+    key: Option<String>,
+    map: A,
+}
+
+impl<'de, A> MapAccess<'de> for KeyReplay<A>
+where
+    A: MapAccess<'de>,
+{
+    type Error = A::Error;
+
+    fn next_key_seed<K>(&mut self, seed: K) -> Result<Option<K::Value>, A::Error>
+    where
+        K: DeserializeSeed<'de>,
+    {
+        match self.key.take() {
+            Some(key) => seed.deserialize(StringDeserializer::new(key)).map(Some),
+            None => self.map.next_key_seed(seed),
+        }
+    }
+
+    fn next_value_seed<V>(&mut self, seed: V) -> Result<V::Value, A::Error>
+    where
+        V: DeserializeSeed<'de>,
+    {
+        self.map.next_value_seed(seed)
+    }
 }
 
 impl Layout {

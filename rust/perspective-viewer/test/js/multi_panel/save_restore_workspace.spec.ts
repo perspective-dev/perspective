@@ -213,4 +213,32 @@ test.describe("saveWorkspace / restoreWorkspace", () => {
             ["State", "==", "Texas"],
         ]);
     });
+
+    test("saveWorkspace with no panels writes an empty layout", async ({
+        page,
+    }) => {
+        await restoreWorkspace(page, { panels: {} });
+        const ws = await saveWorkspace(page);
+        expect(ws).toEqual({ version: ws.version, layout: {}, panels: {} });
+    });
+
+    test("a saveWorkspace token with no panels restores to no panels", async ({
+        page,
+    }) => {
+        await restoreWorkspace(page, { panels: {} });
+        const token = await saveWorkspace(page);
+        await restoreWorkspace(page, SPLIT_CONFIG);
+        await restoreWorkspace(page, token);
+        expect(await panel_names(page)).toEqual([]);
+        expect(await saveWorkspace(page)).toEqual(token);
+    });
+
+    test("restoreWorkspace with only an empty layout removes every panel", async ({
+        page,
+    }) => {
+        await restoreWorkspace(page, SPLIT_CONFIG);
+        await restoreWorkspace(page, { layout: {} });
+        expect(await panel_names(page)).toEqual([]);
+        expect((await saveWorkspace(page)).layout).toEqual({});
+    });
 });

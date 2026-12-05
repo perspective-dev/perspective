@@ -14,6 +14,7 @@ import {
     PerspectiveSession,
     PerspectiveServer,
     PerspectivePollThread,
+    wasm_arch,
 } from "./wasm/engine.ts";
 import { compile_perspective } from "./wasm/emscripten_api.ts";
 
@@ -31,7 +32,9 @@ async function handleMessage(this: MessagePort, msg: MessageEvent) {
             const server = msg.data.args[1];
             GLOBAL_SERVER = new PerspectiveServer(module, {
                 on_poll_request: () => POLL_THREAD.on_poll_request(),
-                name: server?.name ?? "Perspective Web Worker",
+                name:
+                    server?.name ??
+                    `Perspective Web Worker (${wasm_arch(module)})`,
                 metadata: server?.metadata,
             });
 
