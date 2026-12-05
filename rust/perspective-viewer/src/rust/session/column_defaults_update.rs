@@ -15,6 +15,7 @@ use std::iter::IntoIterator;
 use itertools::Itertools;
 use perspective_client::config::*;
 
+use super::aggregate_hints_update::*;
 use super::metadata::*;
 use crate::config::PluginStaticConfig;
 
@@ -108,7 +109,7 @@ pub impl ViewConfigUpdate {
         config_static: &PluginStaticConfig,
     ) {
         self.set_update_rollup_defaults(metadata, current, config_static);
-
+        let places_columns = self.columns.is_none();
         if let (None, Some(min_cols)) = (&self.columns, config_static.min_config_columns) {
             let names_len = config_static.config_column_names.len();
             // first try to take 2 numeric columns from existing config
@@ -205,6 +206,10 @@ pub impl ViewConfigUpdate {
             if initial_len != columns.len() {
                 self.columns = Some(columns);
             }
+        }
+
+        if places_columns {
+            self.set_update_aggregate_hints(metadata, current, None, config_static);
         }
     }
 }

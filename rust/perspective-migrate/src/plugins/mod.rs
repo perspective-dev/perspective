@@ -28,6 +28,7 @@ pub(crate) const REGISTRATION_ORDER: &[&str] = &[
     "Y Line",
     "Y Scatter",
     "Y Area",
+    "Box Plot",
     "X/Y Scatter",
     "X/Y Line",
     "Density",

@@ -330,7 +330,8 @@ impl PerspectiveViewer {
                         }],
                         PanelCommand::Maximize
                         | PanelCommand::Restore
-                        | PanelCommand::DuplicateColumn(..) => vec![],
+                        | PanelCommand::DuplicateColumn(..)
+                        | PanelCommand::FillColumns(..) => vec![],
                     }
                 })}
                 session_props={self.session_props.clone()}

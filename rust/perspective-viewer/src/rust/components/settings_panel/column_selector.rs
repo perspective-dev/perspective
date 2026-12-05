@@ -33,6 +33,7 @@ use crate::config::PluginStaticConfig;
 use crate::presentation::{ColumnLocator, DragDropContainer, OpenColumnSettings, Presentation};
 use crate::queries::{ActiveColumnState, ActiveColumnStateData, ColumnsIteratorSet};
 use crate::renderer::*;
+use crate::session::aggregate_hints_update::*;
 use crate::session::drag_drop_update::*;
 use crate::session::duplicate_column_update::*;
 use crate::session::*;
@@ -193,14 +194,20 @@ fn with_all_columns(
     head
 }
 
+fn hint_aggregates(props: &ColumnSelectorProps, update: &mut ViewConfigUpdate) {
+    let plugin = props.renderer.metadata();
+    update.set_update_aggregate_hints(&props.metadata, &props.view_config, Some(&plugin), &plugin);
+}
+
 /// Commit `columns` as the active columns, closing the column settings of a
 /// column it removes.
 fn apply_columns(props: &ColumnSelectorProps, columns: Vec<Option<String>>) {
-    let update = ViewConfigUpdate {
+    let mut update = ViewConfigUpdate {
         columns: Some(columns),
         ..ViewConfigUpdate::default()
     };
 
+    hint_aggregates(props, &mut update);
     close_column_settings_if_displaced(
         &props.presentation,
         &props.renderer,
@@ -291,7 +298,7 @@ impl Component for ColumnSelector {
                         .get_column_table_type(column.as_str())
                         .unwrap();
 
-                    let update = ctx.props().view_config.create_drag_drop_update(
+                    let mut update = ctx.props().view_config.create_drag_drop_update(
                         column,
                         col_type,
                         index,
@@ -301,6 +308,7 @@ impl Component for ColumnSelector {
                         ctx.props().metadata.get_features().unwrap(),
                     );
 
+                    hint_aggregates(ctx.props(), &mut update);
                     close_column_settings_if_displaced(
                         &ctx.props().presentation,
                         &ctx.props().renderer,
@@ -333,7 +341,7 @@ impl Component for ColumnSelector {
                     .metadata
                     .get_column_table_type(column.as_str())
                     .unwrap();
-                let update = ctx.props().view_config.create_drag_drop_update(
+                let mut update = ctx.props().view_config.create_drag_drop_update(
                     column,
                     col_type,
                     index,
@@ -343,6 +351,7 @@ impl Component for ColumnSelector {
                     ctx.props().metadata.get_features().unwrap(),
                 );
 
+                hint_aggregates(ctx.props(), &mut update);
                 close_column_settings_if_displaced(
                     &ctx.props().presentation,
                     &ctx.props().renderer,

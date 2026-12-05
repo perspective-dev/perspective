@@ -10,6 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+pub(crate) mod aggregate_hints_update;
 pub(crate) mod column_defaults_update;
 pub(crate) mod drag_drop_update;
 pub(crate) mod duplicate_column_update;

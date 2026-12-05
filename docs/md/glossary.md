@@ -88,8 +88,8 @@ configuration panel, plugins, themes, multi-panel layout and save/restore.
 ## Plugin
 
 A visualization hosted by `<perspective-viewer>` — the Datagrid, or one of
-the WebGL charts (bar, line, area, scatter, heatmap, treemap, sunburst,
-candlestick, OHLC, maps).
+the WebGL charts (bar, line, area, scatter, box plot, heatmap, treemap,
+sunburst, candlestick, OHLC, maps).
 
 ## Panel
 

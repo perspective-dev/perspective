@@ -75,6 +75,7 @@ perspective-viewer-tab {
         url(../svg/bg-pattern.png);
 
     /* Plugin Selector */
+    --psp-plugin-selector--box-plot--content: url(../svg/mega-menu-icons-box-plot.svg);
     --psp-plugin-selector--candlestick--content: url(../svg/mega-menu-icons-candlestick.svg);
     --psp-plugin-selector--density--content: url(../svg/mega-menu-icons-density.svg);
     --psp-plugin-selector--heatmap--content: url(../svg/mega-menu-icons-heatmap.svg);

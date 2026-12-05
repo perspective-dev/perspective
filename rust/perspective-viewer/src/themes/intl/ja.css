@@ -37,6 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y 散布図";
     --psp-plugin-name--y-scatter--content: "Y散布図";
     --psp-plugin-name--y-area--content: "Y 面";
+    --psp-plugin-name--box-plot--content: "箱ひげ図";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "ローソク足";
     --psp-plugin-name--density--content: "密度";

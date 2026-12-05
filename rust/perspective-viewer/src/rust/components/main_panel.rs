@@ -40,7 +40,7 @@ use perspective_js::utils::JsValueSerdeExt;
 use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
-use self::msg::{ChromeMenu, ChromeSurface, MainPanelMsg, MenuOrigin, MenuRequest};
+use self::msg::{ChromeColumn, ChromeMenu, ChromeSurface, MainPanelMsg, MenuOrigin, MenuRequest};
 use crate::components::panel_command::PanelCommand;
 use crate::presentation::{Presentation, PresentationProps};
 use crate::queries::ResolvedCommands;

@@ -49,8 +49,18 @@ pub enum ChromeSurface {
 pub struct ChromeMenu {
     pub surface: ChromeSurface,
 
-    /// The active column the gesture landed on, by index and name.
-    pub column: Option<(usize, String)>,
+    /// The active column the gesture landed on.
+    pub column: Option<ChromeColumn>,
+}
+
+/// An active column a context menu opened on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChromeColumn {
+    pub index: usize,
+    pub name: String,
+
+    /// Whether the plugin has empty positional slots for its duplicates.
+    pub is_fillable: bool,
 }
 
 /// A context-menu gesture: where it happened and what it targets.

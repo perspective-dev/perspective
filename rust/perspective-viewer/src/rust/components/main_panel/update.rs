@@ -21,7 +21,7 @@ use perspective_js::utils::{ApiFuture, JsValueSerdeExt};
 use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
-use super::{ChromeMenu, MainPanel, MainPanelMsg, MenuOrigin, MenuRequest};
+use super::{ChromeColumn, ChromeMenu, MainPanel, MainPanelMsg, MenuOrigin, MenuRequest};
 use crate::components::panel_command::PanelCommand;
 use crate::config::CommandLocation;
 use crate::js::{Layout, LayoutExt, RegularLayout};
@@ -164,9 +164,19 @@ impl MainPanel {
                         .is_some()
                 });
 
+                let config = &props.session_props.config;
                 let column = index.and_then(|index| {
-                    let name = props.session_props.config.columns.get(index)?.clone()?;
-                    Some((index, name))
+                    let name = config.columns.get(index)?.clone()?;
+                    let is_fillable = config
+                        .empty_column_slots(&props.renderer.metadata())
+                        .next()
+                        .is_some();
+
+                    Some(ChromeColumn {
+                        index,
+                        name,
+                        is_fillable,
+                    })
                 });
 
                 (id, Some(ChromeMenu { surface, column }))
@@ -304,6 +314,19 @@ impl MainPanel {
                 let update = config.create_duplicate_column_update(
                     &column,
                     config.duplicate_column_index(index, &plugin),
+                    &props.session_props.metadata,
+                    &plugin,
+                );
+
+                if let Ok(task) = apply_and_render(&props.session, &props.renderer, update) {
+                    spawn_owned("main-panel", task);
+                }
+            },
+            PanelCommand::FillColumns(column) => {
+                let props = ctx.props();
+                let plugin = props.renderer.metadata();
+                let update = props.session_props.config.create_fill_columns_update(
+                    &column,
                     &props.session_props.metadata,
                     &plugin,
                 );

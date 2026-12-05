@@ -37,6 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "Dispersión X/Y";
     --psp-plugin-name--y-scatter--content: "Dispersión Y";
     --psp-plugin-name--y-area--content: "Área Y";
+    --psp-plugin-name--box-plot--content: "Diagrama de caja";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "Velas";
     --psp-plugin-name--density--content: "Densidad";

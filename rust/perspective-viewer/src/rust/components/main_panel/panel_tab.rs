@@ -480,6 +480,7 @@ impl Component for PanelTab {
                         class={classes!("psp-tab-status", status.state.class_name())}
                         onpointerdown={on_open_workspace}
                     />
+                    <span class={classes!("psp-tab-status-updating", status.state.class_name())} />
                 } else {
                     <span
                         class={classes!("psp-tab-caret", ctx.props().errored.then_some("errored"))}

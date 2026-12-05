@@ -16,8 +16,8 @@ Visualizations are plugins:
 - [`@perspective-dev/viewer-datagrid`](https://www.npmjs.com/package/@perspective-dev/viewer-datagrid),
   a virtual-scrolling, editable data grid and pivot table.
 - [`@perspective-dev/viewer-charts`](https://www.npmjs.com/package/@perspective-dev/viewer-charts),
-  WebGL bar, line, area, scatter, heatmap, treemap, sunburst, candlestick,
-  OHLC and map charts.
+  WebGL bar, line, area, scatter, box plot, heatmap, treemap, sunburst,
+  candlestick, OHLC and map charts.
 
 For React, see
 [`@perspective-dev/react`](https://www.npmjs.com/package/@perspective-dev/react).
