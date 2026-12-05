@@ -50,4 +50,8 @@ pub enum PanelCommand {
 
     /// Add a duplicate of the panel's active column at an index.
     DuplicateColumn(usize, String),
+
+    /// Fill the panel's empty positional column slots with duplicates of an
+    /// active column.
+    FillColumns(String),
 }

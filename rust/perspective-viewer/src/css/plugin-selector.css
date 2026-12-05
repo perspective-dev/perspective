@@ -107,6 +107,17 @@
                 background-color: var(--psp--background-color, #fdfffd);
             }
 
+            .plugin-select-item[data-plugin="Box Plot"] > .icon {
+                -webkit-mask-image: var(
+                    --psp-plugin-selector--box-plot--content
+                );
+                mask-image: var(--psp-plugin-selector--box-plot--content);
+                &:before {
+                    content: var(--psp-plugin-selector--box-plot--content);
+                    visibility: hidden;
+                }
+            }
+
             .plugin-select-item[data-plugin="Candlestick"] > .icon {
                 -webkit-mask-image: var(
                     --psp-plugin-selector--candlestick--content

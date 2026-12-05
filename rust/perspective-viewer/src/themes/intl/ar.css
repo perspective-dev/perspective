@@ -35,6 +35,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "تشتت X/Y";
     --psp-plugin-name--y-scatter--content: "تشتت Y";
     --psp-plugin-name--y-area--content: "مساحة Y";
+    --psp-plugin-name--box-plot--content: "مخطط صندوقي";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "شموع يابانية";
     --psp-plugin-name--density--content: "الكثافة";

@@ -13,6 +13,7 @@
 use perspective_client::config::*;
 
 use super::SessionMetadata;
+use super::aggregate_hints_update::*;
 use crate::config::PluginStaticConfig;
 
 #[extend::ext(name = DuplicateColumnUpdate)]
@@ -39,33 +40,56 @@ pub impl ViewConfig {
             })
             .map_or(source, |(base, _)| base);
 
-        let alias = (1..)
+        let window = self.windows.get(source);
+        let expression = self
+            .expressions
+            .get(source)
+            .cloned()
+            .unwrap_or_else(|| format!("\"{source}\""));
+
+        let is_unused_duplicate = |name: &str| {
+            let is_same = match window {
+                Some(window) => self.windows.get(name) == Some(window),
+                None => self.expressions.get(name) == Some(&expression),
+            };
+
+            is_same && !self.columns.iter().flatten().any(|x| x == name)
+        };
+
+        let (alias, is_new) = (1..)
             .map(|i| format!("{base} {i}"))
-            .find(|name| !is_column(name))
+            .find_map(|name| {
+                if !is_column(&name) {
+                    Some((name, true))
+                } else if is_unused_duplicate(&name) {
+                    Some((name, false))
+                } else {
+                    None
+                }
+            })
             .unwrap();
 
         let mut update = ViewConfigUpdate::default();
-        if let Some(window) = self.windows.get(source) {
-            let mut windows = self.windows.clone();
-            windows.insert(alias.clone(), window.clone());
-            update.windows = Some(windows);
-        } else {
-            let expression = self
-                .expressions
-                .get(source)
-                .cloned()
-                .unwrap_or_else(|| format!("\"{source}\""));
+        match window {
+            _ if !is_new => {},
+            Some(window) => {
+                let mut windows = self.windows.clone();
+                windows.insert(alias.clone(), window.clone());
+                update.windows = Some(windows);
+            },
+            None => {
+                let mut expressions = self.expressions.clone();
+                expressions.insert(&Expression::new(
+                    Some(alias.as_str().into()),
+                    expression.into(),
+                ));
 
-            let mut expressions = self.expressions.clone();
-            expressions.insert(&Expression::new(
-                Some(alias.as_str().into()),
-                expression.into(),
-            ));
-
-            update.expressions = Some(expressions);
+                update.expressions = Some(expressions);
+            },
         }
 
-        if let Some(aggregate) = self.aggregates.get(source) {
+        let is_aggregate_kept = !is_new && self.aggregates.contains_key(&alias);
+        if !is_aggregate_kept && let Some(aggregate) = self.aggregates.get(source) {
             let mut aggregates = self.aggregates.clone();
             aggregates.insert(alias.clone(), aggregate.clone());
             update.aggregates = Some(aggregates);
@@ -84,7 +108,41 @@ pub impl ViewConfig {
         }
 
         update.columns = Some(columns);
+        update.set_update_aggregate_hints(metadata, self, Some(config_static), config_static);
         update
+    }
+
+    /// Create an update for this `ViewConfig` which adds a duplicate of the
+    /// column `source` to each empty positional slot of `columns`.
+    fn create_fill_columns_update(
+        &self,
+        source: &str,
+        metadata: &SessionMetadata,
+        config_static: &PluginStaticConfig,
+    ) -> ViewConfigUpdate {
+        let mut config = self.clone();
+        let mut update = ViewConfigUpdate::default();
+        for index in self.empty_column_slots(config_static) {
+            let next =
+                config.create_duplicate_column_update(source, index, metadata, config_static);
+
+            config.apply_update(next.clone());
+            update.columns = next.columns.or(update.columns);
+            update.expressions = next.expressions.or(update.expressions);
+            update.windows = next.windows.or(update.windows);
+            update.aggregates = next.aggregates.or(update.aggregates);
+        }
+
+        update
+    }
+
+    /// The positional slots of `columns` which hold no column.
+    fn empty_column_slots(
+        &self,
+        config_static: &PluginStaticConfig,
+    ) -> impl Iterator<Item = usize> {
+        (0..config_static.positional_columns())
+            .filter(|i| self.columns.get(*i).is_none_or(|x| x.is_none()))
     }
 
     /// The index in `columns` which takes a duplicate of the column at

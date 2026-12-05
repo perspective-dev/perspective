@@ -108,4 +108,11 @@ export const CASES = [
             // group_by: ["Category"],
         },
     },
+    {
+        name: "Box Plot",
+        config: {
+            plugin: "Box Plot",
+            columns: ["Close", "Open", "High", "Low"],
+        },
+    },
 ];

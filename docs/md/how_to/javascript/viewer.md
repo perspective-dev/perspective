@@ -83,9 +83,9 @@ The viewer provides an interactive side panel with:
   the page. `@perspective-dev/viewer-datagrid` provides `Datagrid`;
   `@perspective-dev/viewer-summary` provides `Summary`;
   `@perspective-dev/viewer-charts` provides `X Bar`, `Y Bar`, `Y Line`,
-  `Y Scatter`, `Y Area`, `X/Y Scatter`, `X/Y Line`, `Density`, `Treemap`,
-  `Sunburst`, `Heatmap`, `Candlestick`, `OHLC`, `Map Scatter`, `Map Line` and
-  `Map Density`.
+  `Y Scatter`, `Y Area`, `Box Plot`, `X/Y Scatter`, `X/Y Line`, `Density`,
+  `Treemap`, `Sunburst`, `Heatmap`, `Candlestick`, `OHLC`, `Map Scatter`,
+  `Map Line` and `Map Density`.
 - **Theme** selector - toggle between available themes.
 - **Export** - download the current view as CSV or Arrow.
 - **Copy** - copy the current view to the clipboard.

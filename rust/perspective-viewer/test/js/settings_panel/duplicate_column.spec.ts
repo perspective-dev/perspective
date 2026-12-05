@@ -283,6 +283,38 @@ test.describe("Duplicate columns", () => {
         }
     });
 
+    test("duplicating a column reuses its unused duplicate", async ({
+        page,
+    }) => {
+        const view = new PageView(page);
+        const expressions = { "Sales 1": '"Profit"', "Sales 2": '"Sales"' };
+        await view.restore({
+            settings: true,
+            columns: ["Sales", "Profit"],
+            expressions,
+        });
+
+        const configUpdated = await view.getEventListener(
+            "perspective-config-update",
+        );
+
+        await view.container
+            .locator(ACTIVE_COLUMN)
+            .first()
+            .click({ button: "right", position: { x: 10, y: 10 } });
+
+        await page
+            .locator("perspective-context-menu .context-menu-item", {
+                hasText: "Duplicate",
+            })
+            .click();
+
+        await configUpdated();
+        const config = await view.save();
+        expect(config.columns).toEqual(["Sales", "Sales 2", "Profit"]);
+        expect(config.expressions).toEqual(expressions);
+    });
+
     test("duplicating an expression column copies its expression", async ({
         page,
     }) => {
