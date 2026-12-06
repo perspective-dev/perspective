@@ -15,7 +15,7 @@ import { test } from "@perspective-dev/test";
 import { gotoBasic, renderAndCapture } from "../helpers";
 
 const FIVE_NUMBERS = {
-    plugin: "Box Plot",
+    plugin: "Box",
     columns: ["Sales", "Sales 1", "Sales 2", "Sales 3", "Sales 4"],
     expressions: {
         "Sales 1": '"Sales"',
@@ -39,7 +39,7 @@ test.describe("Box Plot", () => {
 
     test("median only", async ({ page }) => {
         await renderAndCapture(page, {
-            plugin: "Box Plot",
+            plugin: "Box",
             columns: ["Sales"],
             aggregates: { Sales: "median" },
             group_by: ["Sub-Category"],

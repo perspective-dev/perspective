@@ -18,9 +18,18 @@ import type { FacetGrid } from "../../layout/facet-grid.ts";
 import { CategoricalYChart } from "../common/categorical-y-chart.ts";
 import { type PlotRect } from "../../layout/plot-layout.ts";
 import { type AxisDomain } from "../../axis/numeric-axis.ts";
-import type { CategoricalDomain } from "../../axis/categorical-axis.ts";
+import type {
+    CategoricalDomain,
+    CategoricalLevel,
+} from "../../axis/categorical-axis.ts";
+import {
+    buildGroupRuns,
+    maxDictLength,
+} from "../../axis/categorical-axis-core.ts";
+import type { RidgeStack } from "../../layout/ridge-stack.ts";
 import type { PluginConfig } from "../chart.ts";
 import {
+    BAR_TYPE_BAR,
     buildSeriesPipeline,
     readBarRecord,
     type SeriesChartRecord,
@@ -46,7 +55,10 @@ import {
     showBarPinnedTooltipForSample,
 } from "./series-interact.ts";
 import { resolvePalette } from "../../theme/palette.ts";
-import { resolveSeriesColorOverride } from "./series-type.ts";
+import {
+    resolveRidgeColor,
+    resolveSeriesColorOverride,
+} from "./series-type.ts";
 import { LineGlyph } from "./glyphs/draw-lines.ts";
 import { ScatterGlyph } from "./glyphs/draw-scatter.ts";
 import { AreaGlyph } from "./glyphs/draw-areas.ts";
@@ -123,9 +135,16 @@ export interface CachedLocations {
 export class SeriesChart extends CategoricalYChart {
     readonly _isHorizontal: boolean;
 
-    constructor(orientation: "vertical" | "horizontal" = "vertical") {
+    /** Whether split series render as stacked, overlapping ridges instead of a facet grid. */
+    readonly _ridgeline: boolean;
+
+    constructor(
+        orientation: "vertical" | "horizontal" = "vertical",
+        ridgeline = false,
+    ) {
         super();
         this._isHorizontal = orientation === "horizontal";
+        this._ridgeline = ridgeline;
     }
 
     /**
@@ -260,12 +279,30 @@ export class SeriesChart extends CategoricalYChart {
     _leftValueCategoryDomain: CategoricalDomain | null = null;
     _rightValueCategoryDomain: CategoricalDomain | null = null;
 
-    /**
-     * (seriesId * 1e9 + catIdx) → bar-record index in `_bars`. Built once
-     * per pipeline run for area-strip lookups; rebuilt on hidden-toggle
-     * is unnecessary because the index keys don't depend on hidden state.
-     */
-    _areaBarIndex: Map<number, number> | null = null;
+    /** The `_bars` slot of each bar or area record at `catIdx * S + seriesId`, or `-1`, for the current build. */
+    _slotOf: Int32Array = new Int32Array(0);
+
+    /** The furthest any bar record reaches from its category center, in category-axis units. */
+    _slotReach = 0;
+
+    /** The ridge labels of the current Ridgeline build, one row per split. */
+    _ridgeDomain: CategoricalDomain | null = null;
+
+    /** The largest value of each ridge in the current Ridgeline build. */
+    _ridgeMax: Float64Array | null = null;
+
+    /** The baseline row coordinate of each ridge, `0..P-1`. */
+    _ridgeTicks: number[] = [];
+
+    /** The ridge layout of the most recent Ridgeline frame. */
+    _ridgeStack: RidgeStack | null = null;
+
+    /** Opaque ridge fill colors at `seriesId * 3`, keyed by the palette and theme they were mixed from. */
+    _ridgeFill: {
+        colors: Float32Array;
+        palette: unknown;
+        theme: unknown;
+    } | null = null;
 
     /**
      * Cached Y-color buffer state for `uploadBarColors` short-circuit.
@@ -702,7 +739,8 @@ export class SeriesChart extends CategoricalYChart {
             : this._splitBy;
 
         const facetSplits =
-            splitBy.length > 0 && this._facetConfig.facet_mode === "grid";
+            splitBy.length > 0 &&
+            (this._ridgeline || this._facetConfig.facet_mode === "grid");
 
         const result = buildSeriesPipeline({
             columns: lastSplit?.columns ?? columns,
@@ -840,11 +878,11 @@ export class SeriesChart extends CategoricalYChart {
             }
         }
 
-        // Pre-build the area-strip lookup index (seriesId * 1e9 + catIdx
-        // → bar slot). Legacy code rebuilt this every frame inside
+        // Pre-build the record lookup index (catIdx * S + seriesId →
+        // bar slot). Legacy code rebuilt this every frame inside
         // `drawAreas`. The index is derived purely from `_bars` and is
         // valid for the lifetime of this build.
-        this._areaBarIndex = buildAreaBarIndex(this._bars);
+        buildSlotIndex(this);
 
         // New bar records invalidate downstream caches — auto-fit extent,
         // legend layout (text widths can shift on series-set change),
@@ -877,6 +915,7 @@ export class SeriesChart extends CategoricalYChart {
         this._rightValueAxisMode = result.rightValueAxisMode;
         this._leftValueCategoryDomain = result.leftValueCategoryDomain;
         this._rightValueCategoryDomain = result.rightValueCategoryDomain;
+        buildRidgeState(this);
 
         // Resolve the palette eagerly. Both `uploadBarInstances` (color
         // attribute) and `rebuildGlyphBuffers` (per-series RGB capture)
@@ -940,7 +979,13 @@ export class SeriesChart extends CategoricalYChart {
         this._lineSeries = [];
         this._scatterSeries = [];
         this._areaSeries = [];
-        this._areaBarIndex = null;
+        this._slotOf = new Int32Array(0);
+        this._slotReach = 0;
+        this._ridgeDomain = null;
+        this._ridgeMax = null;
+        this._ridgeTicks = [];
+        this._ridgeStack = null;
+        this._ridgeFill = null;
         this._paletteCache = null;
         this._paletteCacheKey = null;
         this._lastUploadedColors = null;
@@ -955,22 +1000,118 @@ export class SeriesChart extends CategoricalYChart {
 }
 
 /**
- * Build the `(seriesId * 1e9 + catIdx) → bar-record-index` lookup for
- * area glyphs. Areas read y0/y1 by (seriesId, catIdx) on every strip;
- * legacy code rebuilt this map per frame from the bars list. Invariant:
- * 1e9 is safe since category counts never approach it.
+ * Index every `_bars` record by `catIdx * S + seriesId` into `chart._slotOf`, and record the bars' reach in `chart._slotReach`.
  */
-function buildAreaBarIndex(bars: BarColumns): Map<number, number> {
-    const m = new Map<number, number>();
+function buildSlotIndex(chart: SeriesChart): void {
+    const N = chart._numCategories;
+    const S = chart._series.length;
+    const size = N * S;
+    if (chart._slotOf.length < size) {
+        chart._slotOf = new Int32Array(size);
+    }
+
+    const slotOf = chart._slotOf;
+    slotOf.fill(-1, 0, size);
+    const bars = chart._bars;
+    const positions = chart._categoryPositions;
+    let reach = 0;
     for (let i = 0; i < bars.count; i++) {
-        if (bars.chartType[i] !== 1 /* AREA */) {
+        const c = bars.catIdx[i];
+        if (c < 0 || c >= N) {
             continue;
         }
 
-        m.set(bars.seriesId[i] * 1_000_000_000 + bars.catIdx[i], i);
+        slotOf[c * S + bars.seriesId[i]] = i;
+        if (bars.chartType[i] === BAR_TYPE_BAR) {
+            const center = positions ? positions[c] : c;
+            const r = Math.abs(bars.xCenter[i] - center) + bars.halfWidth[i];
+            if (r > reach) {
+                reach = r;
+            }
+        }
     }
 
-    return m;
+    chart._slotReach = reach;
+}
+
+/**
+ * Build the ridge labels, baselines and per-ridge maxima of a Ridgeline build, or clear them for any other build.
+ */
+function buildRidgeState(chart: SeriesChart): void {
+    chart._ridgeFill = null;
+    if (!chart._ridgeline || !chart._facetActive) {
+        chart._ridgeDomain = null;
+        chart._ridgeMax = null;
+        chart._ridgeTicks = [];
+        return;
+    }
+
+    const prefixes = chart._splitPrefixes;
+    const P = prefixes.length;
+    const parts = prefixes.map((prefix) => prefix.split("|"));
+    const L = parts.reduce((m, x) => Math.max(m, x.length), 1);
+    const levels: CategoricalLevel[] = [];
+    for (let l = 0; l < L; l++) {
+        const dictionary: string[] = [];
+        const lookup = new Map<string, number>();
+        const indices = new Int32Array(P);
+        const labels: string[] = new Array(P);
+        for (let p = 0; p < P; p++) {
+            const label = parts[p][l] ?? "";
+            let d = lookup.get(label);
+            if (d === undefined) {
+                d = dictionary.length;
+                dictionary.push(label);
+                lookup.set(label, d);
+            }
+
+            indices[p] = d;
+            labels[p] = label;
+        }
+
+        levels.push({
+            labels,
+            runs: buildGroupRuns(indices, dictionary, 0, P),
+            maxLabelChars: maxDictLength(dictionary),
+        });
+    }
+
+    const dims = chart._lastGroupBySplit
+        ? [...chart._splitBy, chart._groupBy[chart._groupBy.length - 1]]
+        : chart._splitBy;
+
+    chart._ridgeDomain = { levels, numRows: P, levelLabels: dims.slice() };
+    chart._ridgeTicks = Array.from({ length: P }, (_, p) => p);
+
+    const max = new Float64Array(P);
+    const bars = chart._bars;
+    for (let i = 0; i < bars.count; i++) {
+        const p = bars.seriesId[i] % P;
+        const hi = bars.y0[i] > bars.y1[i] ? bars.y0[i] : bars.y1[i];
+        if (hi > max[p]) {
+            max[p] = hi;
+        }
+    }
+
+    const N = chart._numCategories;
+    const S = chart._series.length;
+    const samples = chart._samples;
+    const valid = chart._sampleValid;
+    for (const group of [chart._lineSeries, chart._scatterSeries]) {
+        for (const s of group) {
+            for (let c = 0; c < N; c++) {
+                const idx = c * S + s.seriesId;
+                if (
+                    (valid[idx >> 3] >> (idx & 7)) & 1 &&
+                    samples[idx] > max[s.splitIdx]
+                ) {
+                    max[s.splitIdx] = samples[idx];
+                }
+            }
+        }
+    }
+
+    chart._ridgeMax = max;
 }
 
 /**
@@ -1065,15 +1206,23 @@ export function ensurePalette(chart: SeriesChart): boolean {
         columnsConfig,
     };
 
+    const ridges = chart._ridgeline && chart._facetActive;
     for (let i = 0; i < chart._series.length; i++) {
         const series = chart._series[i];
         const themed = chart._facetActive ? palette[series.aggIdx] : palette[i];
-        series.color =
-            resolveSeriesColorOverride(
-                series,
-                chart._facetActive,
-                columnsConfig,
-            ) ?? themed;
+        series.color = ridges
+            ? resolveRidgeColor(
+                  series,
+                  chart._splitPrefixes.length,
+                  themed,
+                  theme,
+                  columnsConfig,
+              )
+            : (resolveSeriesColorOverride(
+                  series,
+                  chart._facetActive,
+                  columnsConfig,
+              ) ?? themed);
     }
 
     return true;
@@ -1108,5 +1257,14 @@ function destroyGlyphBuffers(chart: SeriesChart): void {
 export class XBarChart extends SeriesChart {
     constructor() {
         super("horizontal");
+    }
+}
+
+/**
+ * Ridgeline chart: one stacked, overlapping ridge per split.
+ */
+export class RidgelineChart extends SeriesChart {
+    constructor() {
+        super("vertical", true);
     }
 }

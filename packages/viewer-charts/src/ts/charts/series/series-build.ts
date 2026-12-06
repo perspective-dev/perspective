@@ -831,20 +831,17 @@ export function buildSeriesPipeline(
     // `c in [start, end] && sampleValid[c] === 0`, so the bit must stay
     // 0 at synthesized cells. Per-series gating:
     //
-    //   - line, solid / transparent: interior linear interpolation.
-    //   - area, solid: every synthesized cell (interior null,
-    //     leading/trailing null) gets value 0. Stacked areas above the
-    //     null sit on the unchanged baseline — interpolating to a
-    //     non-zero value here would phantom-lift the upper series at
-    //     the gap. Range collapses to [0, N-1].
+    //   - line (solid / transparent) and area (solid): interior linear
+    //     interpolation.
+    //   - area, zero: every synthesized cell (interior null,
+    //     leading/trailing null) gets value 0. Range collapses to
+    //     [0, N-1].
     //   - any series with mode = "skip": skipped (the renderer's
     //     [start, end] iteration treats interior nulls correctly via
     //     the sampleValid lookup for area, and shader alpha=0 for line).
     //   - other chart types: skipped.
     //
-    // X-axis units for line interpolation match the rendering: numeric
-    // mode uses `categoryPositions[c]`, category mode uses the cat
-    // index. `samples` is freshly allocated each build (Float32Array
+    // `samples` is freshly allocated each build (Float32Array
     // zero-init), so interior null cells already hold 0 — area's
     // "zero-fill interior" is implicit and needs no explicit writes
     // there; only the leading/trailing range extension is written.
@@ -858,38 +855,7 @@ export function buildSeriesPipeline(
             continue;
         }
 
-        if (s.chartType === "line") {
-            let lastValid = s.start;
-            for (let c = s.start + 1; c <= s.end; c++) {
-                const idx = c * S + seriesId;
-                const ok = (sampleValid[idx >> 3] >> (idx & 7)) & 1;
-                if (!ok) {
-                    continue;
-                }
-
-                if (c - lastValid > 1) {
-                    const startIdx = lastValid * S + seriesId;
-                    const startV = samples[startIdx];
-                    const endV = samples[idx];
-                    const xStart = categoryPositions
-                        ? categoryPositions[lastValid]
-                        : lastValid;
-                    const xEnd = categoryPositions ? categoryPositions[c] : c;
-                    const dx = xEnd - xStart;
-                    for (let g = 1; g < c - lastValid; g++) {
-                        const cc = lastValid + g;
-                        const xMid = categoryPositions
-                            ? categoryPositions[cc]
-                            : cc;
-                        const t = dx === 0 ? 0 : (xMid - xStart) / dx;
-                        samples[cc * S + seriesId] =
-                            startV + (endV - startV) * t;
-                    }
-                }
-
-                lastValid = c;
-            }
-        } else if (s.chartType === "area") {
+        if (s.chartType === "area" && s.interpolateMode === "zero") {
             // Leading / trailing zero-fill. Interior nulls already sit
             // at 0 from Float32Array zero-init; no per-cell write
             // needed in (s.start, s.end). Range collapses to [0, N-1]
@@ -906,16 +872,18 @@ export function buildSeriesPipeline(
 
             s.start = 0;
             s.end = N - 1;
+        } else if (s.chartType === "line" || s.chartType === "area") {
+            bridgeInterior(s, samples, sampleValid, S, categoryPositions);
         }
     }
 
     // Pass 3 — emit stack/bar records and update per-aggregate extents
     // from the (possibly synthesized) samples grid. The cell-validity
-    // predicate is mode-aware: for line (any mode) and area+solid,
+    // predicate is mode-aware: for line / area in any non-skip mode,
     // Pass 2 has guaranteed every cell in `[start, end]` carries a
     // meaningful value (real or synthesized) — `sampleValid` is the
     // "is real" mask, not the "has value" mask, so we trust the range
-    // alone. For area+skip and bar/scatter, fall back to the original
+    // alone. For skip mode and bar/scatter, fall back to the original
     // per-cell `sampleValid` check.
     for (let catI = 0; catI < N; catI++) {
         const catCenter = categoryPositions ? categoryPositions[catI] : catI;
@@ -932,8 +900,8 @@ export function buildSeriesPipeline(
                 }
 
                 const treatRangeAsValid =
-                    s.chartType === "line" ||
-                    (s.chartType === "area" && s.interpolateMode !== "skip");
+                    (s.chartType === "line" || s.chartType === "area") &&
+                    s.interpolateMode !== "skip";
                 const sampleIdx = catI * S + seriesId;
                 if (!treatRangeAsValid) {
                     if (
@@ -950,26 +918,15 @@ export function buildSeriesPipeline(
                     (s.chartType === "bar" || s.chartType === "area") &&
                     s.stack
                 ) {
-                    if (v === 0) {
-                        // Non-area, or area+skip: a zero-value record
-                        // is degenerate (zero-height bar / invisible
-                        // strip wedge) and just costs allocation —
-                        // drop it.
-                        //
-                        // Area + non-skip: keep the record so the
-                        // stacked strip stays continuous through
-                        // synthesized cells (interior zero-fill +
-                        // leading / trailing zero-fill). `y1 = y0`
-                        // makes it a zero-height vertex pair in the
-                        // strip; posStack doesn't increment, so the
-                        // series above stacks on the unchanged
-                        // baseline.
-                        if (
-                            s.chartType !== "area" ||
-                            s.interpolateMode === "skip"
-                        ) {
-                            continue;
-                        }
+                    if (v === 0 && s.chartType !== "area") {
+                        // A zero-height bar is degenerate and just
+                        // costs allocation — drop it. Area records are
+                        // kept at any value: the stacked strip is
+                        // continuous exactly where records exist, so a
+                        // real (or zero-filled) 0 must not open a gap.
+                        // `y1 = y0` makes it a zero-height vertex pair
+                        // and posStack doesn't increment.
+                        continue;
                     }
 
                     const stackIdx = facetSplits
@@ -1173,8 +1130,8 @@ export function buildSeriesPipeline(
         }
 
         const treatRangeAsValid =
-            s.chartType === "line" ||
-            (s.chartType === "area" && s.interpolateMode !== "skip");
+            (s.chartType === "line" || s.chartType === "area") &&
+            s.interpolateMode !== "skip";
         const ext = s.axis === 0 ? leftExtent : rightExtent;
         for (let catI = s.start; catI <= s.end; catI++) {
             const sampleIdx = catI * S + seriesId;
@@ -1270,4 +1227,44 @@ export function buildSeriesPipeline(
         leftValueCategoryDomain: primaryCategorical?.domain ?? null,
         rightValueCategoryDomain: altCategorical?.domain ?? null,
     };
+}
+
+/**
+ * Linearly interpolate the interior nulls of one series in place, in axis units (`categoryPositions` when set, else the category index).
+ */
+function bridgeInterior(
+    s: SeriesInfo,
+    samples: Float32Array,
+    sampleValid: Uint8Array,
+    S: number,
+    categoryPositions: Float64Array | null,
+): void {
+    const seriesId = s.seriesId;
+    let lastValid = s.start;
+    for (let c = s.start + 1; c <= s.end; c++) {
+        const idx = c * S + seriesId;
+        const ok = (sampleValid[idx >> 3] >> (idx & 7)) & 1;
+        if (!ok) {
+            continue;
+        }
+
+        if (c - lastValid > 1) {
+            const startIdx = lastValid * S + seriesId;
+            const startV = samples[startIdx];
+            const endV = samples[idx];
+            const xStart = categoryPositions
+                ? categoryPositions[lastValid]
+                : lastValid;
+            const xEnd = categoryPositions ? categoryPositions[c] : c;
+            const dx = xEnd - xStart;
+            for (let g = 1; g < c - lastValid; g++) {
+                const cc = lastValid + g;
+                const xMid = categoryPositions ? categoryPositions[cc] : cc;
+                const t = dx === 0 ? 0 : (xMid - xStart) / dx;
+                samples[cc * S + seriesId] = startV + (endV - startV) * t;
+            }
+        }
+
+        lastValid = c;
+    }
 }

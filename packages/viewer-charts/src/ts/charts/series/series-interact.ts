@@ -17,6 +17,7 @@ import {
     BAR_TYPE_AREA,
     readBarRecord,
     type SeriesChartRecord,
+    type SeriesInfo,
 } from "./series-build.ts";
 import {
     uploadBarInstances,
@@ -25,6 +26,8 @@ import {
     layoutForRecord,
 } from "./series-render.ts";
 import { tooltipStyleOf } from "../../interaction/tooltip-grid.ts";
+import { ridgesAt } from "../../layout/ridge-stack.ts";
+import type { PlotLayout } from "../../layout/plot-layout.ts";
 import {
     nearestPosition,
     positionsInRange,
@@ -62,7 +65,8 @@ export function getHoveredBar(chart: SeriesChart): SeriesChartRecord | null {
  * layout supplies the pixel→data mapping and its index becomes the
  * `splitFilter` — records of other splits share the same band-slot
  * coordinates by construction, so an unfiltered hit-test would match
- * a bar from a different facet.
+ * a bar from a different facet. Ridgeline frames test every ridge whose
+ * strip contains the cursor, front ridge first.
  */
 export function handleBarHover(
     chart: SeriesChart,
@@ -70,6 +74,20 @@ export function handleBarHover(
     my: number,
 ): void {
     if (!chart._lastLayout) {
+        return;
+    }
+
+    if (chart._ridgeline && chart._facetGrid && chart._ridgeStack) {
+        const cells = chart._facetGrid.cells;
+        for (const p of ridgesAt(chart._ridgeStack, my)) {
+            const hit = hitTestInLayout(chart, cells[p].layout, mx, my, p);
+            if (hit && (hit.barIdx >= 0 || hit.sample)) {
+                applyHover(chart, hit.barIdx, hit.sample);
+                return;
+            }
+        }
+
+        clearHover(chart);
         return;
     }
 
@@ -100,6 +118,25 @@ export function handleBarHover(
         splitFilter = found;
     }
 
+    const hit = hitTestInLayout(chart, layout, mx, my, splitFilter);
+    if (!hit) {
+        clearHover(chart);
+        return;
+    }
+
+    applyHover(chart, hit.barIdx, hit.sample);
+}
+
+/**
+ * Hit-test the glyphs drawn in `layout` at `(mx, my)`, topmost run first, or return `null` when the point lies outside its plot rect.
+ */
+function hitTestInLayout(
+    chart: SeriesChart,
+    layout: PlotLayout,
+    mx: number,
+    my: number,
+    splitFilter?: number,
+): { barIdx: number; sample: SeriesChartRecord | null } | null {
     const plot = layout.plotRect;
 
     if (
@@ -108,8 +145,7 @@ export function handleBarHover(
         my < plot.y ||
         my > plot.y + plot.height
     ) {
-        clearHover(chart);
-        return;
+        return null;
     }
 
     // Convert mouse pixels to *logical* (category, value) coordinates.
@@ -223,7 +259,7 @@ export function handleBarHover(
         }
     }
 
-    applyHover(chart, nextBarIdx, nextSample);
+    return { barIdx: nextBarIdx, sample: nextSample };
 }
 
 /**
@@ -238,6 +274,17 @@ function hitTestBars(
     splitFilter?: number,
     aggRange?: { start: number; end: number },
 ): number {
+    if (splitFilter !== undefined) {
+        return hitTestBarsInSplit(
+            chart,
+            dataX,
+            dataYLeft,
+            dataYRight,
+            splitFilter,
+            aggRange,
+        );
+    }
+
     const bars = chart._bars;
     const ct = bars.chartType;
     const sid = bars.seriesId;
@@ -287,6 +334,110 @@ function hitTestBars(
     return -1;
 }
 
+/**
+ * {@link hitTestBars} for one split, reading candidate records through `_slotOf` in the same order as the linear scan.
+ */
+function hitTestBarsInSplit(
+    chart: SeriesChart,
+    dataX: number,
+    dataYLeft: number,
+    dataYRight: number,
+    p: number,
+    aggRange?: { start: number; end: number },
+): number {
+    const bars = chart._bars;
+    const S = chart._series.length;
+    const P = Math.max(1, chart._splitPrefixes.length);
+    const slotOf = chart._slotOf;
+    const hidden = chart._hiddenSeries;
+    const reach = chart._slotReach + 1;
+    const [lo, hi] = categoryWindow(chart, dataX - reach, dataX + reach);
+    const kStart = aggRange?.start ?? 0;
+    const kEnd = aggRange?.end ?? chart._aggregates.length - 1;
+    for (let c = lo; c <= hi; c++) {
+        for (let k = kStart; k <= kEnd; k++) {
+            const seriesId = k * P + p;
+            const i = slotOf[c * S + seriesId];
+            if (
+                i < 0 ||
+                bars.chartType[i] !== BAR_TYPE_BAR ||
+                hidden.has(seriesId)
+            ) {
+                continue;
+            }
+
+            const xc = bars.xCenter[i];
+            const halfW = bars.halfWidth[i];
+            if (dataX < xc - halfW || dataX > xc + halfW) {
+                continue;
+            }
+
+            const dy = bars.axis[i] === 0 ? dataYLeft : dataYRight;
+            const y0 = bars.y0[i];
+            const y1 = bars.y1[i];
+            if (dy >= (y0 < y1 ? y0 : y1) && dy <= (y0 < y1 ? y1 : y0)) {
+                return i;
+            }
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * The inclusive category-index range whose positions may fall in `[lo, hi]`; numeric axes may be unsorted, so they return every category.
+ */
+function categoryWindow(
+    chart: SeriesChart,
+    lo: number,
+    hi: number,
+): [number, number] {
+    const N = chart._numCategories;
+    const positions = chart._categoryPositions;
+    if (!positions) {
+        return [Math.max(0, Math.floor(lo)), Math.min(N - 1, Math.ceil(hi))];
+    }
+
+    return chart._categoryAxisMode === "category"
+        ? positionsInRange(positions, N, lo, hi)
+        : [0, N - 1];
+}
+
+/**
+ * The category nearest `dataX` that an area hover can land on, with its axis coordinate, or `null`.
+ */
+function areaHoverCategory(
+    chart: SeriesChart,
+    dataX: number,
+): { cat: number; catX: number } | null {
+    const N = chart._numCategories;
+    const positions = chart._categoryPositions;
+    if (chart._categoryAxisMode === "numeric" && positions) {
+        let cat = -1;
+        let best = Infinity;
+        for (let c = 0; c < N; c++) {
+            const d = Math.abs(positions[c] - dataX);
+            if (d < best) {
+                best = d;
+                cat = c;
+            }
+        }
+
+        return cat < 0 ? null : { cat, catX: positions[cat] };
+    }
+
+    const grouped = chart._categoryAxisMode === "category" ? positions : null;
+    const cat = grouped
+        ? nearestPosition(grouped, N, dataX)
+        : Math.round(dataX);
+    if (cat < 0 || cat >= N) {
+        return null;
+    }
+
+    const catX = grouped ? grouped[cat] : cat;
+    return Math.abs(dataX - catX) > 0.5 ? null : { cat, catX };
+}
+
 function hitTestPoints(
     chart: SeriesChart,
     chartType: "scatter" | "line",
@@ -331,23 +482,12 @@ function hitTestPoints(
         catMax = N - 1;
     }
 
-    for (const s of chart._series) {
+    for (const s of seriesInScope(chart, splitFilter, aggRange)) {
         if (s.chartType !== chartType) {
             continue;
         }
 
         if (chart._hiddenSeries.has(s.seriesId)) {
-            continue;
-        }
-
-        if (splitFilter !== undefined && s.splitIdx !== splitFilter) {
-            continue;
-        }
-
-        if (
-            aggRange !== undefined &&
-            (s.aggIdx < aggRange.start || s.aggIdx > aggRange.end)
-        ) {
             continue;
         }
 
@@ -397,89 +537,56 @@ function hitTestAreas(
     splitFilter?: number,
     aggRange?: { start: number; end: number },
 ): { idx: number; bar: SeriesChartRecord | null } | null {
-    // Closest category to the mouse; an area covers every [cat - 0.5, cat + 0.5]
-    // slot, so use the nearest category center as the candidate index.
-    const grouped =
-        chart._categoryAxisMode === "category"
-            ? chart._categoryPositions
-            : null;
-    const cat = grouped
-        ? nearestPosition(grouped, chart._numCategories, dataX)
-        : Math.round(dataX);
-    if (cat < 0 || cat >= chart._numCategories) {
+    const near = areaHoverCategory(chart, dataX);
+    if (!near) {
         return null;
     }
 
-    const catX = grouped ? grouped[cat] : cat;
-    if (Math.abs(dataX - catX) > 0.5) {
-        return null;
-    }
-
+    const { cat, catX } = near;
     const S = chart._series.length;
     const samples = chart._samples;
     const valid = chart._sampleValid;
-
-    // Prefer stacked hits (iterate existing bar records — they carry y0/y1).
-    const bars = chart._bars;
-    const ct = bars.chartType;
-    const ci = bars.catIdx;
-    const sid = bars.seriesId;
-    const ax = bars.axis;
-    const by0 = bars.y0;
-    const by1 = bars.y1;
-    const P = chart._splitPrefixes.length;
-    for (let i = 0; i < bars.count; i++) {
-        if (ct[i] !== BAR_TYPE_AREA) {
-            continue;
-        }
-
-        if (ci[i] !== cat) {
-            continue;
-        }
-
-        if (chart._hiddenSeries.has(sid[i])) {
-            continue;
-        }
-
-        if (splitFilter !== undefined && sid[i] % P !== splitFilter) {
-            continue;
-        }
-
-        if (aggRange !== undefined) {
-            const aggIdx = Math.floor(sid[i] / Math.max(1, P));
-            if (aggIdx < aggRange.start || aggIdx > aggRange.end) {
+    if (splitFilter !== undefined) {
+        const P = Math.max(1, chart._splitPrefixes.length);
+        const kEnd = aggRange?.end ?? chart._aggregates.length - 1;
+        for (let k = aggRange?.start ?? 0; k <= kEnd; k++) {
+            const seriesId = k * P + splitFilter;
+            const i = chart._slotOf[cat * S + seriesId];
+            if (
+                i < 0 ||
+                chart._bars.chartType[i] !== BAR_TYPE_AREA ||
+                chart._hiddenSeries.has(seriesId) ||
+                !isRealCell(chart, cat, seriesId)
+            ) {
                 continue;
             }
-        }
 
-        const dy = ax[i] === 0 ? dataYLeft : dataYRight;
-        const y0 = by0[i];
-        const y1 = by1[i];
-        const lo = y0 < y1 ? y0 : y1;
-        const hi = y0 < y1 ? y1 : y0;
-        if (dy >= lo && dy <= hi) {
-            return { idx: i, bar: null };
+            const dy = chart._bars.axis[i] === 0 ? dataYLeft : dataYRight;
+            const y0 = chart._bars.y0[i];
+            const y1 = chart._bars.y1[i];
+            if (dy >= Math.min(y0, y1) && dy <= Math.max(y0, y1)) {
+                return { idx: i, bar: null };
+            }
+        }
+    } else {
+        const hit = hitTestAreaRecords(
+            chart,
+            cat,
+            dataYLeft,
+            dataYRight,
+            aggRange,
+        );
+        if (hit >= 0) {
+            return { idx: hit, bar: null };
         }
     }
 
-    // Unstacked area series: synthesise from samples.
-    for (const s of chart._series) {
+    for (const s of seriesInScope(chart, splitFilter, aggRange)) {
         if (s.chartType !== "area" || s.stack) {
             continue;
         }
 
         if (chart._hiddenSeries.has(s.seriesId)) {
-            continue;
-        }
-
-        if (splitFilter !== undefined && s.splitIdx !== splitFilter) {
-            continue;
-        }
-
-        if (
-            aggRange !== undefined &&
-            (s.aggIdx < aggRange.start || s.aggIdx > aggRange.end)
-        ) {
             continue;
         }
 
@@ -513,6 +620,103 @@ function hitTestAreas(
     }
 
     return null;
+}
+
+/**
+ * The series a hover test visits, in `seriesId` order: one split's run when `splitFilter` is set, otherwise every series in the run.
+ */
+function* seriesInScope(
+    chart: SeriesChart,
+    splitFilter?: number,
+    aggRange?: { start: number; end: number },
+): Generator<SeriesInfo> {
+    if (splitFilter !== undefined) {
+        const P = Math.max(1, chart._splitPrefixes.length);
+        const kEnd = aggRange?.end ?? chart._aggregates.length - 1;
+        for (let k = aggRange?.start ?? 0; k <= kEnd; k++) {
+            const s = chart._series[k * P + splitFilter];
+            if (s) {
+                yield s;
+            }
+        }
+
+        return;
+    }
+
+    for (const s of chart._series) {
+        if (
+            aggRange === undefined ||
+            (s.aggIdx >= aggRange.start && s.aggIdx <= aggRange.end)
+        ) {
+            yield s;
+        }
+    }
+}
+
+/**
+ * The first stacked area record at `cat` that contains the pointer, scanning `_bars` in storage order, or `-1`.
+ */
+function hitTestAreaRecords(
+    chart: SeriesChart,
+    cat: number,
+    dataYLeft: number,
+    dataYRight: number,
+    aggRange?: { start: number; end: number },
+): number {
+    const bars = chart._bars;
+    const ct = bars.chartType;
+    const ci = bars.catIdx;
+    const sid = bars.seriesId;
+    const ax = bars.axis;
+    const by0 = bars.y0;
+    const by1 = bars.y1;
+    const P = chart._splitPrefixes.length;
+    for (let i = 0; i < bars.count; i++) {
+        if (ct[i] !== BAR_TYPE_AREA) {
+            continue;
+        }
+
+        if (ci[i] !== cat) {
+            continue;
+        }
+
+        if (
+            chart._hiddenSeries.has(sid[i]) ||
+            !isRealCell(chart, cat, sid[i])
+        ) {
+            continue;
+        }
+
+        if (aggRange !== undefined) {
+            const aggIdx = Math.floor(sid[i] / Math.max(1, P));
+            if (aggIdx < aggRange.start || aggIdx > aggRange.end) {
+                continue;
+            }
+        }
+
+        const dy = ax[i] === 0 ? dataYLeft : dataYRight;
+        const y0 = by0[i];
+        const y1 = by1[i];
+        const lo = y0 < y1 ? y0 : y1;
+        const hi = y0 < y1 ? y1 : y0;
+        if (dy >= lo && dy <= hi) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+/**
+ * Whether the sample at `(cat, seriesId)` came from the data, not from bridging or zero-filling a null.
+ */
+function isRealCell(
+    chart: SeriesChart,
+    cat: number,
+    seriesId: number,
+): boolean {
+    const idx = cat * chart._series.length + seriesId;
+    return ((chart._sampleValid[idx >> 3] >> (idx & 7)) & 1) === 1;
 }
 
 function clearHover(chart: SeriesChart): void {

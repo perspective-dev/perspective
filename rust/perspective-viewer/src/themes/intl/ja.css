@@ -37,7 +37,8 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y 散布図";
     --psp-plugin-name--y-scatter--content: "Y散布図";
     --psp-plugin-name--y-area--content: "Y 面";
-    --psp-plugin-name--box-plot--content: "箱ひげ図";
+    --psp-plugin-name--ridgeline--content: "リッジライン";
+    --psp-plugin-name--box--content: "箱ひげ図";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "ローソク足";
     --psp-plugin-name--density--content: "密度";
@@ -82,6 +83,7 @@ perspective-viewer {
     --psp-label--color--content: "色";
     --psp-label--palette--content: "パレット";
     --psp-label--gradient--content: "グラデーション";
+    --psp-label--color-mode--content: "カラーモード";
     --psp-label--timezone--content: "タイムゾーン";
     --psp-label--date-style--content: "日付スタイル";
     --psp-label--time-style--content: "時間スタイル";
@@ -213,6 +215,8 @@ perspective-viewer {
     --psp-label--group-pad--content: "グループ間隔";
     --psp-label--wick-width-px--content: "ヒゲの幅";
     --psp-label--ohlc-line-width-px--content: "OHLC線の幅";
+    --psp-label--ridge-overlap--content: "リッジの重なり";
+    --psp-label--ridge-scale--content: "リッジのスケール";
     --psp-label--include-zero--content: "ゼロを含める";
     --psp-label--domain-mode--content: "ドメインモード";
     --psp-label--gradient-color-mode--content: "カラーモード";

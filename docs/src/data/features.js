@@ -504,7 +504,7 @@ export default [
                 font_size: 15,
                 row_height: 32,
                 zebra_rows: 2,
-                zebra_color: "#666",
+                // zebra_color: "#666",
             },
             columns_config: {
                 Sales: {
@@ -1507,6 +1507,243 @@ export default [
                 Sales: { fg_mode: "label-bar", fg_gradient: 900000 },
                 Profit: { fg_mode: "label-bar", fg_gradient: 150000 },
                 Quantity: { fg_mode: "label-bar", fg_gradient: 25000 },
+            },
+        },
+    },
+    {
+        name: "Ridgeline",
+        description:
+            "Ridgeline. One ridge per Sub-Category. X is Profit, bucketed by 20. Height is the count of orders.",
+        config: {
+            title: "Ridgeline",
+            plugin: "Ridgeline",
+            group_by: ["Profit Bin"],
+            split_by: ["Sub-Category"],
+            columns: ["Profit"],
+            aggregates: { Profit: "count" },
+            expressions: { "Profit Bin": 'bucket("Profit", 20)' },
+            filter: [
+                ["Profit", ">", -200],
+                ["Profit", "<", 200],
+            ],
+            columns_config: { Profit: { interpolate: "zero" } },
+        },
+    },
+    {
+        name: "Ridgeline Over Time",
+        description:
+            "Ridgeline. One ridge per Region. X is order date, bucketed by month. Height is Sales.",
+        config: {
+            title: "Ridgeline Over Time",
+            plugin: "Ridgeline",
+            group_by: ["bucket(\"Order Date\", 'M')"],
+            split_by: ["Region"],
+            columns: ["Sales"],
+            expressions: {
+                "bucket(\"Order Date\", 'M')": "bucket(\"Order Date\", 'M')",
+            },
+            plugin_config: { ridge_overlap: 0.5 },
+        },
+    },
+    {
+        name: "Ridgeline Histogram",
+        description:
+            "Ridgeline drawn as bars. One ridge per Category. X is Sales, bucketed by 100. Height is the count of orders.",
+        config: {
+            title: "Ridgeline Histogram",
+            plugin: "Ridgeline",
+            group_by: ["Sales Bin"],
+            split_by: ["Category"],
+            columns: ["Sales"],
+            aggregates: { Sales: "count" },
+            expressions: { "Sales Bin": 'bucket("Sales", 100)' },
+            filter: [["Sales", "<", 2000]],
+            columns_config: { Sales: { chart_type: "bar" } },
+        },
+    },
+    {
+        name: "Ridgeline Last Group By",
+        description:
+            "Ridgeline. The last group_by level, Sub-Category, becomes the ridges. X is Quantity. Height is the count of orders.",
+        config: {
+            title: "Ridgeline Last Group By",
+            plugin: "Ridgeline",
+            group_by: ["Quantity", "Sub-Category"],
+            columns: ["Profit"],
+            aggregates: { Profit: "count" },
+            columns_config: { Profit: { interpolate: "zero" } },
+            plugin_config: { facet_mode: "last_group_by_grid" },
+        },
+    },
+    {
+        name: "Ridgeline Two Levels",
+        description:
+            "Ridgeline. One ridge per Region and Segment, labelled in two levels. X is order date, bucketed by quarter. Height is Profit.",
+        config: {
+            title: "Ridgeline Two Levels",
+            plugin: "Ridgeline",
+            group_by: ["bucket(\"Order Date\", '3M')"],
+            split_by: ["Region", "Segment"],
+            columns: ["Profit"],
+            expressions: {
+                "bucket(\"Order Date\", '3M')": "bucket(\"Order Date\", '3M')",
+            },
+            plugin_config: { ridge_overlap: 0.8 },
+        },
+    },
+    {
+        name: "Ridgeline Gradient",
+        description:
+            "Ridgeline. One ridge per Sub-Category, each scaled to its own peak and colored along a gradient. X is order date, bucketed by month. Height is Sales.",
+        config: {
+            columns_config: {
+                Sales: {
+                    color_mode: "gradient",
+                },
+            },
+            plugin: "Ridgeline",
+            plugin_config: {
+                ridge_scale: "independent",
+                ridge_overlap: 1.5,
+            },
+            table: "superstore",
+            title: "Ridgeline Gradient",
+            group_by: ["bucket(\"Order Date\", 'M')"],
+            split_by: ["Sub-Category"],
+            sort: [],
+            filter: [],
+            group_rollup_mode: "flat",
+            split_rollup_mode: "flat",
+            expressions: {
+                "bucket(\"Order Date\", 'M')": "bucket(\"Order Date\", 'M')",
+            },
+            columns: ["Sales"],
+            aggregates: {},
+        },
+    },
+    {
+        name: "Ridgeline Series",
+        description:
+            "Ridgeline. One ridge per Sub-Category, each scaled to its own peak and colored from the series palette. X is order date, bucketed by month. Height is Sales.",
+        config: {
+            columns_config: {
+                Sales: {
+                    color_mode: "series",
+                },
+            },
+            plugin: "Ridgeline",
+            plugin_config: {
+                ridge_scale: "independent",
+                ridge_overlap: 1.5,
+            },
+            table: "superstore",
+            title: "Ridgeline Series",
+            group_by: ["bucket(\"Order Date\", 'M')"],
+            split_by: ["Sub-Category"],
+            sort: [],
+            filter: [],
+            group_rollup_mode: "flat",
+            split_rollup_mode: "flat",
+            expressions: {
+                "bucket(\"Order Date\", 'M')": "bucket(\"Order Date\", 'M')",
+            },
+            columns: ["Sales"],
+            aggregates: {},
+        },
+    },
+    {
+        name: "Box",
+        description:
+            "Box. Rows are Sub-Category. Median, quartiles, min and max of Profit.",
+        config: {
+            title: "Box",
+            plugin: "Box",
+            group_by: ["Sub-Category"],
+            columns: ["Profit", "Profit 1", "Profit 2", "Profit 3", "Profit 4"],
+            expressions: {
+                "Profit 1": '"Profit"',
+                "Profit 2": '"Profit"',
+                "Profit 3": '"Profit"',
+                "Profit 4": '"Profit"',
+            },
+            aggregates: {
+                Profit: "median",
+                "Profit 1": "q1",
+                "Profit 2": "q3",
+                "Profit 3": "min",
+                "Profit 4": "max",
+            },
+        },
+    },
+    {
+        name: "Box Split By",
+        description:
+            "Box. Rows are Category, split by Region. Median, quartiles, min and max of Sales.",
+        config: {
+            title: "Box Split By",
+            plugin: "Box",
+            group_by: ["Category"],
+            split_by: ["Region"],
+            columns: ["Sales", "Sales 1", "Sales 2", "Sales 3", "Sales 4"],
+            expressions: {
+                "Sales 1": '"Sales"',
+                "Sales 2": '"Sales"',
+                "Sales 3": '"Sales"',
+                "Sales 4": '"Sales"',
+            },
+            aggregates: {
+                Sales: "median",
+                "Sales 1": "q1",
+                "Sales 2": "q3",
+                "Sales 3": "min",
+                "Sales 4": "max",
+            },
+        },
+    },
+    {
+        name: "Box Grid",
+        description:
+            "Box. One chart per Region. Rows are Category. Median, quartiles, min and max of Sales.",
+        config: {
+            title: "Box Grid",
+            plugin: "Box",
+            group_by: ["Category"],
+            split_by: ["Region"],
+            columns: ["Sales", "Sales 1", "Sales 2", "Sales 3", "Sales 4"],
+            expressions: {
+                "Sales 1": '"Sales"',
+                "Sales 2": '"Sales"',
+                "Sales 3": '"Sales"',
+                "Sales 4": '"Sales"',
+            },
+            aggregates: {
+                Sales: "median",
+                "Sales 1": "q1",
+                "Sales 2": "q3",
+                "Sales 3": "min",
+                "Sales 4": "max",
+            },
+            plugin_config: { facet_mode: "grid" },
+        },
+    },
+    {
+        name: "Box Over Time",
+        description:
+            "Box. Rows are order date, bucketed by month. Median and quartiles of Sales.",
+        config: {
+            title: "Box Over Time",
+            plugin: "Box",
+            group_by: ["bucket(\"Order Date\", 'M')"],
+            columns: ["Sales", "Sales 1", "Sales 2"],
+            expressions: {
+                "bucket(\"Order Date\", 'M')": "bucket(\"Order Date\", 'M')",
+                "Sales 1": '"Sales"',
+                "Sales 2": '"Sales"',
+            },
+            aggregates: {
+                Sales: "median",
+                "Sales 1": "q1",
+                "Sales 2": "q3",
             },
         },
     },

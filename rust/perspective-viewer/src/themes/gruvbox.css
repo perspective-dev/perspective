@@ -31,6 +31,7 @@ perspective-viewer [theme="Gruvbox Light"] {
     --theme-bg0: #fbf1c7;
     --theme-bg1: #ebdbb2;
     --theme-bg2: #a89984;
+    --theme-gridline: #d5c4a1;
 
     --theme-red: #cc241d;
     --theme-green: #98871a;
@@ -64,7 +65,7 @@ perspective-viewer [theme="Gruvbox Light"] {
 
     /* perspective-viewer-gruvbox-light--webgl */
     --psp-charts--axis-ticks--color: var(--theme-fg1);
-    --psp-charts--gridline--color: var(--theme-bg1);
+    --psp-charts--gridline--color: var(--theme-gridline);
     --psp-charts--series--color: var(--theme-blue);
     --psp-charts--series-1--color: var(--theme-blue);
     --psp-charts--series-2--color: var(--theme-red);

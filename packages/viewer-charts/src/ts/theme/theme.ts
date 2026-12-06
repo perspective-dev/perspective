@@ -46,6 +46,7 @@ export interface Theme {
     axisLineColor: string;
     gridlineColor: string;
     backgroundColor: string;
+
     gradientStops: GradientStop[];
     legendText: string;
     legendBorder: string;

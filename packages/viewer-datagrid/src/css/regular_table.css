@@ -571,10 +571,7 @@ regular-table table tbody td .psp-wrap {
 regular-table table tbody tr.psp-zebra td,
 regular-table table tbody tr.psp-zebra th:not(.psp-tree-spacer),
 regular-table table tbody tr.psp-zebra:after {
-    background-color: var(
-        --psp-datagrid--zebra--color,
-        color-mix(in srgb, var(--psp--color, #000000) 6%, transparent)
-    );
+    background-color: var(--psp-datagrid--zebra--color);
 }
 
 regular-table table tbody tr:hover:not(:first-child):after {

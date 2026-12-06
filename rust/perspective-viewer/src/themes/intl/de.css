@@ -37,7 +37,8 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y-Streuung";
     --psp-plugin-name--y-scatter--content: "Y-Streuung";
     --psp-plugin-name--y-area--content: "Y-Fläche";
-    --psp-plugin-name--box-plot--content: "Boxplot";
+    --psp-plugin-name--ridgeline--content: "Ridgeline";
+    --psp-plugin-name--box--content: "Boxplot";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "Kerzenchart";
     --psp-plugin-name--density--content: "Dichte";
@@ -81,6 +82,7 @@ perspective-viewer {
     --psp-label--color--content: "Farbe";
     --psp-label--palette--content: "Palette";
     --psp-label--gradient--content: "Gradient";
+    --psp-label--color-mode--content: "Farbmodus";
     --psp-label--timezone--content: "Zeitzone";
     --psp-label--date-style--content: "Datumsstil";
     --psp-label--time-style--content: "Zeitstil";
@@ -213,6 +215,8 @@ perspective-viewer {
     --psp-label--group-pad--content: "Gruppenabstand";
     --psp-label--wick-width-px--content: "Dochtbreite";
     --psp-label--ohlc-line-width-px--content: "OHLC-Linienbreite";
+    --psp-label--ridge-overlap--content: "Kammüberlappung";
+    --psp-label--ridge-scale--content: "Kammskalierung";
     --psp-label--include-zero--content: "Null einschließen";
     --psp-label--domain-mode--content: "Domänenmodus";
     --psp-label--gradient-color-mode--content: "Farbmodus";

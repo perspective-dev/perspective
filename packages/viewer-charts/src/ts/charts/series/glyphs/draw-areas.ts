@@ -55,6 +55,7 @@ interface AreaSeriesEntry {
  */
 interface AreaBuffers {
     series: AreaSeriesEntry[];
+    bySeries: (AreaSeriesEntry | undefined)[];
 }
 
 /**
@@ -116,7 +117,7 @@ export class AreaGlyph {
 
     /**
      * Build per-series strip buffers for area glyphs. Reads stacked
-     * y0/y1 from `chart._areaBarIndex` (cached at data load) and
+     * y0/y1 through `chart._slotOf` (cached at data load) and
      * unstacked values from `_samples`. Single GPU upload per series;
      * subsequent frames just rebind.
      */
@@ -140,10 +141,11 @@ export class AreaGlyph {
         const valid = chart._sampleValid;
         const positions = chart._categoryPositions;
         const xOrigin = chart._categoryOrigin;
-        const barIndex = chart._areaBarIndex;
+        const slotOf = chart._slotOf;
         const bars = chart._bars;
 
         const entries: AreaSeriesEntry[] = [];
+        const bySeries: (AreaSeriesEntry | undefined)[] = new Array(S);
         for (const s of areaSeries) {
             const seriesInfo = chart._series[s.seriesId];
             const strips = collectAreaStrips(
@@ -152,7 +154,7 @@ export class AreaGlyph {
                 S,
                 samples,
                 valid,
-                barIndex,
+                slotOf,
                 bars.y0,
                 bars.y1,
                 positions,
@@ -173,24 +175,29 @@ export class AreaGlyph {
                 gl.STATIC_DRAW,
             );
 
-            entries.push({
+            const entry: AreaSeriesEntry = {
                 seriesId: s.seriesId,
                 axis: s.axis,
                 color: [s.color[0], s.color[1], s.color[2]],
                 gpuBuffer: buf,
                 strips: strips.descriptors,
-            });
+            };
+
+            entries.push(entry);
+            bySeries[s.seriesId] = entry;
         }
 
-        this._buffers = { series: entries };
+        this._buffers = { series: entries, bySeries };
     }
 
     /**
      * Bind persistent strip buffers and dispatch one TRIANGLE_STRIP per
      * series-run. Skips hidden series. `splitFilter` (faceted frames)
-     * draws only the series whose `splitIdx` matches; `aggRange` (mixed
-     * glyph-run frames) only those whose `aggIdx` lies in the inclusive
-     * run span.
+     * draws only the series whose `splitIdx` matches, visiting them
+     * through the per-series index; `aggRange` (mixed glyph-run frames)
+     * only those whose `aggIdx` lies in the inclusive run span. `over`
+     * replaces each series color with an opaque fill read at
+     * `seriesId * 3`.
      */
     draw(
         chart: SeriesChart,
@@ -201,6 +208,7 @@ export class AreaGlyph {
         opacity: number,
         splitFilter?: number,
         aggRange?: { start: number; end: number },
+        over?: Float32Array | null,
     ): void {
         const buf = this._buffers;
         const cache = this._program;
@@ -209,18 +217,32 @@ export class AreaGlyph {
         }
 
         gl.useProgram(cache.program);
-        gl.uniform1f(cache.u_opacity, opacity);
+        gl.uniform1f(cache.u_opacity, over ? 1 : opacity);
 
         const hidden = chart._hiddenSeries;
-        for (const s of buf.series) {
-            if (hidden.has(s.seriesId)) {
-                continue;
+        if (splitFilter !== undefined) {
+            const P = Math.max(1, chart._splitPrefixes.length);
+            const kEnd = aggRange?.end ?? chart._aggregates.length - 1;
+            for (let k = aggRange?.start ?? 0; k <= kEnd; k++) {
+                const s = buf.bySeries[k * P + splitFilter];
+                if (s && !hidden.has(s.seriesId)) {
+                    this.drawEntry(
+                        chart,
+                        gl,
+                        cache,
+                        s,
+                        projLeft,
+                        projRight,
+                        over,
+                    );
+                }
             }
 
-            if (
-                splitFilter !== undefined &&
-                chart._series[s.seriesId].splitIdx !== splitFilter
-            ) {
+            return;
+        }
+
+        for (const s of buf.series) {
+            if (hidden.has(s.seriesId)) {
                 continue;
             }
 
@@ -232,31 +254,58 @@ export class AreaGlyph {
                 continue;
             }
 
-            gl.uniformMatrix4fv(
-                cache.u_projection,
-                false,
-                s.axis === 1 ? projRight : projLeft,
-            );
+            this.drawEntry(chart, gl, cache, s, projLeft, projRight, over);
+        }
+    }
+
+    private drawEntry(
+        chart: SeriesChart,
+        gl: GL,
+        cache: AreaProgramCache,
+        s: AreaSeriesEntry,
+        projLeft: Float32Array,
+        projRight: Float32Array,
+        over?: Float32Array | null,
+    ): void {
+        gl.uniformMatrix4fv(
+            cache.u_projection,
+            false,
+            s.axis === 1 ? projRight : projLeft,
+        );
+
+        if (over) {
+            const o = s.seriesId * 3;
+            gl.uniform3f(cache.u_color, over[o], over[o + 1], over[o + 2]);
+        } else {
             const color = chart._series[s.seriesId].color;
             gl.uniform3f(cache.u_color, color[0], color[1], color[2]);
-
-            gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuBuffer);
-            gl.enableVertexAttribArray(cache.a_position);
-            gl.vertexAttribPointer(cache.a_position, 2, gl.FLOAT, false, 0, 0);
-
-            for (const strip of s.strips) {
-                gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuBuffer);
-                gl.vertexAttribPointer(
-                    cache.a_position,
-                    2,
-                    gl.FLOAT,
-                    false,
-                    0,
-                    strip.offsetBytes,
-                );
-                gl.drawArrays(gl.TRIANGLE_STRIP, 0, strip.vertexCount);
-            }
         }
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuBuffer);
+        gl.enableVertexAttribArray(cache.a_position);
+        gl.vertexAttribPointer(cache.a_position, 2, gl.FLOAT, false, 0, 0);
+
+        for (const strip of s.strips) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuBuffer);
+            gl.vertexAttribPointer(
+                cache.a_position,
+                2,
+                gl.FLOAT,
+                false,
+                0,
+                strip.offsetBytes,
+            );
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, strip.vertexCount);
+        }
+    }
+
+    /**
+     * The GPU buffer and strip descriptors of one series, or `undefined` when it has no area strips.
+     */
+    stripsOf(
+        seriesId: number,
+    ): { gpuBuffer: WebGLBuffer; strips: readonly AreaStrip[] } | undefined {
+        return this._buffers?.bySeries[seriesId];
     }
 
     destroy(chart: SeriesChart): void {
@@ -276,9 +325,8 @@ interface CollectedStrips {
  * descriptors. Each contiguous run of present cells becomes one
  * `TRIANGLE_STRIP` with `[x,bot, x,top, ...]` layout.
  *
- * Reads stacked y0/y1 from the pre-built `barIndex` (cached on the
- * chart at data load) so this hot path doesn't rebuild the map each
- * call.
+ * Reads stacked y0/y1 through the pre-built `slotOf` index (cached on
+ * the chart at data load).
  *
  * The "present" predicate is mode-aware for the unstacked branch:
  *
@@ -292,7 +340,7 @@ interface CollectedStrips {
  *     them — use `sampleValid` as the "is present" check, matching
  *     the pre-feature behavior.
  *
- * The stacked branch is unchanged: the `barIndex` lookup already
+ * The stacked branch is unchanged: the `slotOf` lookup already
  * encodes presence post-stacking.
  */
 function collectAreaStrips(
@@ -301,7 +349,7 @@ function collectAreaStrips(
     S: number,
     samples: Float32Array,
     valid: Uint8Array,
-    barIndex: Map<number, number> | null,
+    slotOf: Int32Array,
     barY0: Float64Array,
     barY1: Float64Array,
     positions: Float64Array | null,
@@ -312,7 +360,6 @@ function collectAreaStrips(
 ): CollectedStrips {
     const scratch = ensureStripScratch(N * 4);
     const descriptors: AreaStrip[] = [];
-    const seriesBase = s.seriesId * 1_000_000_000;
     const trustRange = interpolateMode !== "skip";
 
     let write = 0;
@@ -324,8 +371,8 @@ function collectAreaStrips(
         let present = false;
 
         if (s.stack) {
-            const idx = barIndex?.get(seriesBase + c);
-            if (idx !== undefined) {
+            const idx = slotOf[c * S + s.seriesId];
+            if (idx >= 0) {
                 bot = barY0[idx];
                 top = barY1[idx];
                 present = true;

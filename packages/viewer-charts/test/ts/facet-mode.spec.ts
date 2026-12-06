@@ -46,7 +46,7 @@ const BAND_CHARTS = [
         columns: ["Sales", "Profit", "Quantity", "Discount"],
     },
     { plugin: "OHLC", columns: ["Sales", "Profit", "Quantity", "Discount"] },
-    { plugin: "Box Plot", columns: ["Sales", "Profit", "Quantity"] },
+    { plugin: "Box", columns: ["Sales", "Profit", "Quantity"] },
 ];
 
 const REGIONS = ["Central", "East", "South", "West"];
