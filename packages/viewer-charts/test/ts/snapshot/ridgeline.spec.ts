@@ -20,7 +20,8 @@ test.describe("Ridgeline", () => {
 
     test("bucketed distribution", async ({ page }) => {
         await renderAndCapture(page, {
-            plugin: "Ridgeline",
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
             columns: ["Profit"],
             aggregates: { Profit: "count" },
             group_by: ["Profit Bin"],
@@ -36,7 +37,8 @@ test.describe("Ridgeline", () => {
 
     test("bucketed date series", async ({ page }) => {
         await renderAndCapture(page, {
-            plugin: "Ridgeline",
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
             columns: ["Sales"],
             group_by: ["bucket(\"Order Date\", 'M')"],
             split_by: ["Region"],
@@ -49,7 +51,8 @@ test.describe("Ridgeline", () => {
     for (const color_mode of ["gradient", "series"]) {
         test(`${color_mode} colors`, async ({ page }) => {
             await renderAndCapture(page, {
-                plugin: "Ridgeline",
+                plugin: "Y Area",
+                plugin_config: { facet_mode: "ridge" },
                 columns: ["Sales"],
                 group_by: ["Category"],
                 split_by: ["Sub-Category"],
@@ -60,7 +63,8 @@ test.describe("Ridgeline", () => {
 
     test("two split_by levels", async ({ page }) => {
         await renderAndCapture(page, {
-            plugin: "Ridgeline",
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
             columns: ["Sales"],
             group_by: ["Category"],
             split_by: ["Region", "Segment"],
@@ -69,7 +73,8 @@ test.describe("Ridgeline", () => {
 
     test("bar ridges", async ({ page }) => {
         await renderAndCapture(page, {
-            plugin: "Ridgeline",
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
             columns: ["Profit"],
             aggregates: { Profit: "count" },
             group_by: ["Profit Bin"],

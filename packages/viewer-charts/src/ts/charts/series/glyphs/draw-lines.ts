@@ -20,6 +20,9 @@ import { compileProgram } from "../../../webgl/program-cache.ts";
 import lineVert from "../../../shaders/line-uniform.vert.glsl";
 import lineFrag from "../../../shaders/line-uniform.frag.glsl";
 import type { InterpolateMode } from "../series-type.ts";
+import type { PluginConfig } from "../../chart.ts";
+import type { SeriesInfo } from "../series-build.ts";
+import { ScatterGlyph } from "./draw-scatter.ts";
 
 type GL = WebGL2RenderingContext | WebGLRenderingContext;
 
@@ -31,6 +34,7 @@ interface LineProgramCache {
     u_resolution: WebGLUniformLocation | null;
     u_line_width: WebGLUniformLocation | null;
     u_interp_alpha: WebGLUniformLocation | null;
+    u_cap: WebGLUniformLocation | null;
     a_start: number;
     a_end: number;
     a_corner: number;
@@ -87,6 +91,11 @@ interface LineBuffers {
      * The same entries indexed by `seriesId`.
      */
     bySeries: (LineSeriesEntry | undefined)[];
+
+    /**
+     * Whether the buffers hold step corners, which draw with square caps.
+     */
+    stepped: boolean;
 }
 
 /**
@@ -116,6 +125,78 @@ function ensureRealScratch(n: number): Uint8Array {
     return _realScratch;
 }
 
+/**
+ * Append the corner point(s) a step `shape` puts between the last written point and `(x1, y1)`, returning the new write index.
+ */
+function writeStepCorners(
+    pos: Float32Array,
+    real: Uint8Array,
+    write: number,
+    shape: PluginConfig["line_shape"],
+    x1: number,
+    y1: number,
+    real1: number,
+): number {
+    const x0 = pos[(write - 1) * 2];
+    const y0 = pos[(write - 1) * 2 + 1];
+    const flag = real[write - 1] & real1;
+    const push = (x: number, y: number) => {
+        pos[write * 2] = x;
+        pos[write * 2 + 1] = y;
+        real[write] = flag;
+        write++;
+    };
+
+    if (shape === "step-after") {
+        push(x1, y0);
+    } else if (shape === "step-before") {
+        push(x0, y1);
+    } else if (shape === "step-middle") {
+        const xm = (x0 + x1) / 2;
+        push(xm, y0);
+        push(xm, y1);
+    }
+
+    return write;
+}
+
+/**
+ * Whether real cell `c` of line series `s` draws no visible segment: its series has one cell, or (in `"skip"` mode) neither neighbour is real.
+ */
+function isIsolated(chart: SeriesChart, s: SeriesInfo, c: number): boolean {
+    const info = chart._series[s.seriesId];
+    if (c < info.start || c > info.end) {
+        return false;
+    }
+
+    if (info.start === info.end) {
+        return true;
+    }
+
+    if (info.interpolateMode !== "skip") {
+        return false;
+    }
+
+    return (
+        !isRealAt(chart, info, s.seriesId, c - 1) &&
+        !isRealAt(chart, info, s.seriesId, c + 1)
+    );
+}
+
+function isRealAt(
+    chart: SeriesChart,
+    info: SeriesInfo,
+    seriesId: number,
+    c: number,
+): boolean {
+    if (c < info.start || c > info.end) {
+        return false;
+    }
+
+    const idx = c * chart._series.length + seriesId;
+    return ((chart._sampleValid[idx >> 3] >> (idx & 7)) & 1) === 1;
+}
+
 function alphaForMode(mode: InterpolateMode): number {
     if (mode === "solid") {
         return 1.0;
@@ -137,6 +218,11 @@ export class LineGlyph {
     private _program: LineProgramCache | null = null;
     private _buffers: LineBuffers | null = null;
 
+    /** Points for real values that no visible segment touches, drawn as scatter points. */
+    private _isolated = new ScatterGlyph(
+        (chart) => chart._pluginConfig.line_width_px * 2,
+    );
+
     private ensureProgram(glManager: WebGLContextManager): LineProgramCache {
         if (this._program) {
             return this._program;
@@ -154,6 +240,7 @@ export class LineGlyph {
                 "u_resolution",
                 "u_line_width",
                 "u_interp_alpha",
+                "u_cap",
             ],
             ["a_start", "a_end", "a_corner", "a_real_start", "a_real_end"],
         );
@@ -166,6 +253,7 @@ export class LineGlyph {
      * the next `rebuildBuffers` call.
      */
     invalidateBuffers(chart: SeriesChart): void {
+        this._isolated.invalidateBuffers(chart);
         const buf = this._buffers;
         if (!buf || !chart._glManager) {
             this._buffers = null;
@@ -198,14 +286,20 @@ export class LineGlyph {
         const lineSeries = chart._lineSeries;
         if (lineSeries.length === 0) {
             this._buffers = null;
+            this._isolated.invalidateBuffers(chart);
             return;
         }
 
         const N = chart._numCategories;
         if (N === 0) {
             this._buffers = null;
+            this._isolated.invalidateBuffers(chart);
             return;
         }
+
+        this._isolated.rebuildBuffers(chart, glManager, lineSeries, (s, c) =>
+            isIsolated(chart, s, c),
+        );
 
         this.ensureProgram(glManager);
         const gl = glManager.gl;
@@ -215,6 +309,9 @@ export class LineGlyph {
         const positions = chart._categoryPositions;
         const S = chart._series.length;
 
+        const shape = chart._pluginConfig.line_shape ?? "linear";
+        const corners =
+            shape === "step-middle" ? 2 : shape === "linear" ? 0 : 1;
         const entries: LineSeriesEntry[] = [];
         const bySeries: (LineSeriesEntry | undefined)[] = new Array(S);
         for (const s of lineSeries) {
@@ -227,19 +324,33 @@ export class LineGlyph {
 
             const count = end - start + 1;
             if (count < 2) {
-                // A 1-point "line" has no segments to draw.
                 continue;
             }
 
-            const posScratch = ensureLineScratch(count * 2);
-            const realScratch = ensureRealScratch(count);
+            const points = count + (count - 1) * corners;
+            const posScratch = ensureLineScratch(points * 2);
+            const realScratch = ensureRealScratch(points);
             let write = 0;
             for (let c = start; c <= end; c++) {
                 const x = positions ? positions[c] - xOrigin : c;
                 const idx = c * S + s.seriesId;
+                const y = samples[idx];
+                const real = (valid[idx >> 3] >> (idx & 7)) & 1;
+                if (corners > 0 && write > 0) {
+                    write = writeStepCorners(
+                        posScratch,
+                        realScratch,
+                        write,
+                        shape,
+                        x,
+                        y,
+                        real,
+                    );
+                }
+
                 posScratch[write * 2] = x;
-                posScratch[write * 2 + 1] = samples[idx];
-                realScratch[write] = (valid[idx >> 3] >> (idx & 7)) & 1;
+                posScratch[write * 2 + 1] = y;
+                realScratch[write] = real;
                 write++;
             }
 
@@ -265,7 +376,7 @@ export class LineGlyph {
                 color: [s.color[0], s.color[1], s.color[2]],
                 gpuBuffer: posBuf,
                 gpuRealBuffer: realBuf,
-                count,
+                count: write,
                 interpolateMode: seriesInfo.interpolateMode,
             };
 
@@ -273,7 +384,7 @@ export class LineGlyph {
             bySeries[s.seriesId] = entry;
         }
 
-        this._buffers = { series: entries, bySeries };
+        this._buffers = { series: entries, bySeries, stepped: corners > 0 };
     }
 
     /**
@@ -283,9 +394,39 @@ export class LineGlyph {
      * series. `splitFilter` (faceted frames) draws only the series
      * whose `splitIdx` matches — one call per facet. `aggRange` (mixed
      * glyph-run frames) draws only the series whose `aggIdx` lies in
-     * the inclusive run span.
+     * the inclusive run span. Real values that no visible segment touches
+     * then draw as scatter points `line_width_px * 2` across.
      */
     draw(
+        chart: SeriesChart,
+        gl: GL,
+        glManager: WebGLContextManager,
+        projLeft: Float32Array,
+        projRight: Float32Array,
+        splitFilter?: number,
+        aggRange?: { start: number; end: number },
+    ): void {
+        this.drawSegments(
+            chart,
+            gl,
+            glManager,
+            projLeft,
+            projRight,
+            splitFilter,
+            aggRange,
+        );
+        this._isolated.draw(
+            chart,
+            gl,
+            glManager,
+            projLeft,
+            projRight,
+            splitFilter,
+            aggRange,
+        );
+    }
+
+    private drawSegments(
         chart: SeriesChart,
         gl: GL,
         glManager: WebGLContextManager,
@@ -308,6 +449,7 @@ export class LineGlyph {
             chart._pluginConfig.line_width_px * dpr,
         );
 
+        gl.uniform1f(cache.u_cap, buf.stepped ? 1.0 : 0.0);
         const instancing = getInstancing(glManager);
         const { setDivisor } = instancing;
 
@@ -463,6 +605,7 @@ export class LineGlyph {
         gl.uniformMatrix4fv(cache.u_projection, false, proj);
         gl.uniform4f(cache.u_color, color[0], color[1], color[2], 1.0);
         gl.uniform1f(cache.u_interp_alpha, 1.0);
+        gl.uniform1f(cache.u_cap, 0.0);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, cache.cornerBuffer);
         gl.enableVertexAttribArray(cache.a_corner);
@@ -502,6 +645,7 @@ export class LineGlyph {
     }
 
     destroy(chart: SeriesChart): void {
+        this._isolated.destroy(chart);
         const gl = chart._glManager?.gl;
         if (gl) {
             this.invalidateBuffers(chart);

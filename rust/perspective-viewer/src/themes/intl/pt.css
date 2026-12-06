@@ -37,7 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "Dispersão X/Y";
     --psp-plugin-name--y-scatter--content: "Dispersão Y";
     --psp-plugin-name--y-area--content: "Área Y";
-    --psp-plugin-name--ridgeline--content: "Cristas";
+    /* --psp-plugin-name--ridgeline--content: "Cristas"; */
     --psp-plugin-name--box--content: "Diagrama de caixa";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "Candlestick";
@@ -209,6 +209,7 @@ perspective-viewer {
     --psp-label--facet-zoom-mode--content: "Zoom de faceta";
     --psp-label--series-zoom-mode--content: "Zoom de séries";
     --psp-label--line-width-px--content: "Largura da linha";
+    --psp-label--line-shape--content: "Forma da linha";
     --psp-label--point-size-px--content: "Tamanho do ponto";
     --psp-label--band-inner-frac--content: "Largura da banda";
     --psp-label--bar-inner-pad--content: "Espaçamento das barras";

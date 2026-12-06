@@ -39,4 +39,15 @@ test.describe("Y Line", () => {
             split_by: ["Region"],
         });
     });
+
+    for (const line_shape of ["step-before", "step-after", "step-middle"]) {
+        test(`line_shape ${line_shape}`, async ({ page }) => {
+            await renderAndCapture(page, {
+                plugin: "Y Line",
+                columns: ["Sales"],
+                group_by: ["Sub-Category"],
+                plugin_config: { line_shape },
+            });
+        });
+    }
 });

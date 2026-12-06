@@ -118,7 +118,8 @@ export const CASES = [
     {
         name: "Ridgeline",
         config: {
-            plugin: "Ridgeline",
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
             columns: ["Profit"],
             aggregates: { Profit: "count" },
             group_by: ["Bin"],

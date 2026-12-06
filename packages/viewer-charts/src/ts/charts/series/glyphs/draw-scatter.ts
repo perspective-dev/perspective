@@ -12,6 +12,7 @@
 
 import type { WebGLContextManager } from "../../../webgl/context-manager.ts";
 import type { SeriesChart } from "../series.ts";
+import type { SeriesInfo } from "../series-build.ts";
 import { compileProgram } from "../../../webgl/program-cache.ts";
 import scatterVert from "../../../shaders/y-scatter.vert.glsl";
 import scatterFrag from "../../../shaders/y-scatter.frag.glsl";
@@ -81,6 +82,16 @@ export class ScatterGlyph {
     private _program: ScatterProgramCache | null = null;
     private _buffers: ScatterBuffers | null = null;
 
+    private readonly _sizePx: (chart: SeriesChart) => number;
+
+    /** `sizePx` gives the point diameter in CSS pixels, `point_size_px` by default. */
+    constructor(
+        sizePx: (chart: SeriesChart) => number = (chart) =>
+            chart._pluginConfig.point_size_px,
+    ) {
+        this._sizePx = sizePx;
+    }
+
     private ensureProgram(glManager: WebGLContextManager): ScatterProgramCache {
         if (this._program) {
             return this._program;
@@ -126,10 +137,15 @@ export class ScatterGlyph {
      * Build merged per-axis (position, color) buffers for every visible
      * scatter series and upload them. Hidden series are excluded — call
      * this from data-load and from the legend-toggle path so the GPU
-     * buffers always reflect the current visible mask.
+     * buffers always reflect the current visible mask. `series` and `keep`
+     * let another glyph draw a subset of its own real cells as points.
      */
-    rebuildBuffers(chart: SeriesChart, glManager: WebGLContextManager): void {
-        const scatterSeries = chart._scatterSeries;
+    rebuildBuffers(
+        chart: SeriesChart,
+        glManager: WebGLContextManager,
+        scatterSeries: readonly SeriesInfo[] = chart._scatterSeries,
+        keep?: (s: SeriesInfo, c: number) => boolean,
+    ): void {
         if (scatterSeries.length === 0) {
             this._buffers = null;
             return;
@@ -163,7 +179,10 @@ export class ScatterGlyph {
 
             for (let c = 0; c < N; c++) {
                 const idx = c * S + s.seriesId;
-                if (!((valid[idx >> 3] >> (idx & 7)) & 1)) {
+                if (
+                    !((valid[idx >> 3] >> (idx & 7)) & 1) ||
+                    (keep && !keep(s, c))
+                ) {
                     continue;
                 }
 
@@ -202,7 +221,10 @@ export class ScatterGlyph {
             const b = s.color[2];
             for (let c = 0; c < N; c++) {
                 const idx = c * S + s.seriesId;
-                if (!((valid[idx >> 3] >> (idx & 7)) & 1)) {
+                if (
+                    !((valid[idx >> 3] >> (idx & 7)) & 1) ||
+                    (keep && !keep(s, c))
+                ) {
                     continue;
                 }
 
@@ -300,10 +322,7 @@ export class ScatterGlyph {
 
         const dpr = glManager.dpr;
         gl.useProgram(cache.program);
-        gl.uniform1f(
-            cache.u_point_size,
-            chart._pluginConfig.point_size_px * dpr,
-        );
+        gl.uniform1f(cache.u_point_size, this._sizePx(chart) * dpr);
 
         if (splitFilter !== undefined) {
             const P = Math.max(1, chart._splitPrefixes.length);

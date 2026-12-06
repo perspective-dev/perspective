@@ -27,7 +27,7 @@ import {
     maxDictLength,
 } from "../../axis/categorical-axis-core.ts";
 import type { RidgeStack } from "../../layout/ridge-stack.ts";
-import type { PluginConfig } from "../chart.ts";
+import { isLastGroupByMode, isRidgeMode, type PluginConfig } from "../chart.ts";
 import {
     BAR_TYPE_BAR,
     buildSeriesPipeline,
@@ -135,16 +135,14 @@ export interface CachedLocations {
 export class SeriesChart extends CategoricalYChart {
     readonly _isHorizontal: boolean;
 
-    /** Whether split series render as stacked, overlapping ridges instead of a facet grid. */
-    readonly _ridgeline: boolean;
+    /**
+     * Whether the CURRENT build lays faceted splits out as overlapping ridges (a ridge `facet_mode` on a vertical chart), stamped at build time like `_facetActive`.
+     */
+    _ridgeline = false;
 
-    constructor(
-        orientation: "vertical" | "horizontal" = "vertical",
-        ridgeline = false,
-    ) {
+    constructor(orientation: "vertical" | "horizontal" = "vertical") {
         super();
         this._isHorizontal = orientation === "horizontal";
-        this._ridgeline = ridgeline;
     }
 
     /**
@@ -285,16 +283,16 @@ export class SeriesChart extends CategoricalYChart {
     /** The furthest any bar record reaches from its category center, in category-axis units. */
     _slotReach = 0;
 
-    /** The ridge labels of the current Ridgeline build, one row per split. */
+    /** The ridge labels of the current ridge-mode build, one row per split. */
     _ridgeDomain: CategoricalDomain | null = null;
 
-    /** The largest value of each ridge in the current Ridgeline build. */
+    /** The largest value of each ridge in the current ridge-mode build. */
     _ridgeMax: Float64Array | null = null;
 
     /** The baseline row coordinate of each ridge, `0..P-1`. */
     _ridgeTicks: number[] = [];
 
-    /** The ridge layout of the most recent Ridgeline frame. */
+    /** The ridge layout of the most recent ridge-mode frame. */
     _ridgeStack: RidgeStack | null = null;
 
     /** Opaque ridge fill colors at `seriesId * 3`, keyed by the palette and theme they were mixed from. */
@@ -717,20 +715,18 @@ export class SeriesChart extends CategoricalYChart {
         const levelTypes = this._groupBy.map(
             (name) => this._groupByTypes[name] ?? "string",
         );
-        const lastSplit =
-            this._pluginConfig.facet_mode === "last_group_by_grid" ||
-            this._pluginConfig.facet_mode === "last_group_by_overlay"
-                ? lastGroupBySplit(
-                      columns,
-                      endRow,
-                      this._groupBy,
-                      levelTypes,
-                      this._columnDateModifiers.get(
-                          this._groupBy[this._groupBy.length - 1],
-                      ),
-                      this._lastGroupByScratch,
-                  )
-                : null;
+        const lastSplit = isLastGroupByMode(this._pluginConfig.facet_mode)
+            ? lastGroupBySplit(
+                  columns,
+                  endRow,
+                  this._groupBy,
+                  levelTypes,
+                  this._columnDateModifiers.get(
+                      this._groupBy[this._groupBy.length - 1],
+                  ),
+                  this._lastGroupByScratch,
+              )
+            : null;
 
         this._lastGroupBySplit = lastSplit;
         this._effectiveGroupBy = lastSplit?.groupBy ?? this._groupBy;
@@ -739,8 +735,7 @@ export class SeriesChart extends CategoricalYChart {
             : this._splitBy;
 
         const facetSplits =
-            splitBy.length > 0 &&
-            (this._ridgeline || this._facetConfig.facet_mode === "grid");
+            splitBy.length > 0 && this._facetConfig.facet_mode === "grid";
 
         const result = buildSeriesPipeline({
             columns: lastSplit?.columns ?? columns,
@@ -807,6 +802,8 @@ export class SeriesChart extends CategoricalYChart {
         // the geometry was actually built for. A single "" prefix means
         // no real splits — facet mode degenerates to the single plot.
         this._facetActive = facetSplits && result.splitPrefixes.length > 1;
+        this._ridgeline =
+            !this._isHorizontal && isRidgeMode(this._pluginConfig.facet_mode);
         this._rowPaths = result.rowPaths;
         this._numCategories = result.numCategories;
         this._rowOffset = result.rowOffset;
@@ -968,6 +965,7 @@ export class SeriesChart extends CategoricalYChart {
         this._locations = null;
         this._cornerBuffer = null;
         this._facetActive = false;
+        this._ridgeline = false;
         this._facetGrid = null;
         this._facetBarRanges = null;
         this._facetBarAggRanges = null;
@@ -1035,11 +1033,12 @@ function buildSlotIndex(chart: SeriesChart): void {
 }
 
 /**
- * Build the ridge labels, baselines and per-ridge maxima of a Ridgeline build, or clear them for any other build.
+ * Build the ridge labels, baselines and per-ridge maxima of a ridge-mode build, or clear them (and the last ridge layout) for any other build.
  */
 function buildRidgeState(chart: SeriesChart): void {
     chart._ridgeFill = null;
     if (!chart._ridgeline || !chart._facetActive) {
+        chart._ridgeStack = null;
         chart._ridgeDomain = null;
         chart._ridgeMax = null;
         chart._ridgeTicks = [];
@@ -1257,14 +1256,5 @@ function destroyGlyphBuffers(chart: SeriesChart): void {
 export class XBarChart extends SeriesChart {
     constructor() {
         super("horizontal");
-    }
-}
-
-/**
- * Ridgeline chart: one stacked, overlapping ridge per split.
- */
-export class RidgelineChart extends SeriesChart {
-    constructor() {
-        super("vertical", true);
     }
 }

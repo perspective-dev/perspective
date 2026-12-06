@@ -30,6 +30,7 @@ import {
     DEFAULT_FACET_CONFIG,
     DEFAULT_PLUGIN_CONFIG,
     facetLayout,
+    isRidgeMode,
     type FacetConfig,
     type PluginConfig,
 } from "../charts/chart.ts";
@@ -115,11 +116,13 @@ const FIELD_SCHEMAS: Record<PluginConfigField, FieldSpec | (() => FieldSpec)> =
             variants: [
                 { value: "grid", label: "Grid" },
                 { value: "overlay", label: "Overlay" },
+                { value: "ridge", label: "Ridge" },
                 { value: "last_group_by_grid", label: "Last Group By Grid" },
                 {
                     value: "last_group_by_overlay",
                     label: "Last Group By Overlay",
                 },
+                { value: "last_group_by_ridge", label: "Last Group By Ridge" },
             ],
         },
         facet_zoom_mode: {
@@ -137,6 +140,15 @@ const FIELD_SCHEMAS: Record<PluginConfigField, FieldSpec | (() => FieldSpec)> =
             ],
         },
         line_width_px: { kind: "Number", min: 0.5, step: 0.5, max: 16 },
+        line_shape: {
+            kind: "Enum",
+            variants: [
+                { value: "linear", label: "Linear" },
+                { value: "step-before", label: "Step before" },
+                { value: "step-after", label: "Step after" },
+                { value: "step-middle", label: "Step middle" },
+            ],
+        },
         point_size_px: { kind: "Number", min: 1, max: 32 },
         band_inner_frac: { kind: "Number", min: 0.1, max: 1, step: 0.01 },
         bar_inner_pad: { kind: "Number", min: 0, max: 0.9, step: 0.01 },
@@ -241,6 +253,7 @@ const PLUGIN_FIELD_GROUPS: ReadonlyArray<{
         key: "glyph",
         fields: [
             "line_width_px",
+            "line_shape",
             "point_size_px",
             "band_inner_frac",
             "bar_inner_pad",
@@ -652,7 +665,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
             split_by?: string[];
             group_rollup_mode?: string;
         },
-        _plugin_config?: Record<string, unknown> | null,
+        plugin_config?: Record<string, unknown> | null,
         role?: "column" | "group_by" | "split_by",
     ) {
         const fields: Array<Record<string, unknown> & { kind: string }> = [];
@@ -698,11 +711,11 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                 def === "scatter" ||
                 def === "area";
 
-            const ridge_color_mode =
-                this._chartType.tag === "ridgeline"
-                    ? ((current_value?.color_mode as string | undefined) ??
-                      "single")
-                    : null;
+            const ridge = this._isRidge(plugin_config);
+            const ridge_color_mode = ridge
+                ? ((current_value?.color_mode as string | undefined) ??
+                  "single")
+                : null;
 
             if (ridge_color_mode !== null) {
                 fields.push({
@@ -739,8 +752,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                 });
             } else if (is_series_glyph) {
                 const has_split =
-                    (viewer_config?.split_by?.length ?? 0) > 0 &&
-                    this._chartType.tag !== "ridgeline";
+                    (viewer_config?.split_by?.length ?? 0) > 0 && !ridge;
                 if (has_split) {
                     fields.push({
                         kind: "Palette",
@@ -783,7 +795,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                 });
             }
 
-            if (is_series_glyph && this._chartType.tag !== "ridgeline") {
+            if (is_series_glyph && !ridge) {
                 fields.push({
                     kind: "Bool",
                     key: "alt_axis",
@@ -825,13 +837,21 @@ export class HTMLPerspectiveViewerWebGLPluginElement
         return { fields };
     }
 
-    plugin_config_schema(_view_config?: {
-        group_by?: string[];
-        group_rollup_mode?: string;
-    }) {
+    plugin_config_schema(
+        _view_config?: {
+            group_by?: string[];
+            group_rollup_mode?: string;
+        },
+        current_value?: Record<string, unknown> | null,
+    ) {
         const defaults = this._effectiveDefaults();
+        const ridge = this._isRidge(current_value);
         const applicable = this._chartType.applicable_plugin_fields.filter(
-            (k) => k !== "tooltip_commands" || this._hasTooltipCommandScope(),
+            (k) =>
+                (k !== "tooltip_commands" || this._hasTooltipCommandScope()) &&
+                (ridge
+                    ? k !== "auto_alt_y_axis"
+                    : k !== "ridge_overlap" && k !== "ridge_scale"),
         );
 
         const present = new Set(applicable);
@@ -861,6 +881,19 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                 .map((k) => fieldSpec(k, defaults, this._chartType));
 
         return { fields: [...fields, ...groups] };
+    }
+
+    /**
+     * Whether `config` (the viewer's stored `plugin_config`, or this chart's live one when absent) selects a ridge `facet_mode` this chart type offers.
+     */
+    private _isRidge(config?: Record<string, unknown> | null): boolean {
+        const mode = config
+            ? ((config.facet_mode as PluginConfig["facet_mode"] | undefined) ??
+              this._effectiveDefaults().facet_mode)
+            : this._pluginConfig.facet_mode;
+        return (
+            isRidgeMode(mode) && !!this._chartType.facet_modes?.includes(mode)
+        );
     }
 
     /**

@@ -8,7 +8,7 @@ for `<perspective-viewer>`.
 Perspective is an open-source data grid, pivot table and charting component for 
 large, real-time and streaming datasets.
 
-Chart types: X Bar, Y Bar, Y Line, Y Area, Y Scatter, Ridgeline, Box,
+Chart types: X Bar, Y Bar, Y Line, Y Area, Y Scatter, Box,
 X/Y Scatter, X/Y Line, Heatmap, Treemap, Sunburst, Candlestick, OHLC, and
 tile-based Map Scatter, Map Line and Map Density.
 
@@ -51,13 +51,16 @@ import "@perspective-dev/viewer-charts";
 await viewer.restore({ plugin: "Treemap", group_by: ["Category", "Sub-Category"], columns: ["Sales"] });
 ```
 
-`Ridgeline` draws one ridge per `split_by` value, stacked down the plot so that
-each ridge overlaps the one above it. The X axis is `group_by`. For a
-distribution per category, bucket the value in `group_by` and count it:
+`plugin_config.facet_mode: "ridge"` draws a ridgeline chart: one ridge per
+`split_by` value, stacked down the plot so that each ridge overlaps the one
+above it. `Y Bar`, `Y Line`, `Y Scatter` and `Y Area` offer it (`X Bar` does
+not), and `Y Area` gives the classic filled ridges. The X axis is `group_by`.
+For a distribution per category, bucket the value in `group_by` and count it:
 
 ```javascript
 await viewer.restore({
-    plugin: "Ridgeline",
+    plugin: "Y Area",
+    plugin_config: { facet_mode: "ridge" },
     group_by: ["Profit Bin"],
     split_by: ["Sub-Category"],
     columns: ["Profit"],
@@ -77,8 +80,9 @@ and `ridge_scale: "independent"` scales each ridge to its own maximum. Each
 column colors every ridge alike by default; `columns_config[col].color_mode`
 `"gradient"` samples `gradient` from the top ridge to the bottom one, and
 `"series"` takes one `palette` color per ridge. Both fall back to the theme. With
-`facet_mode: "last_group_by_grid"`, the last `group_by` level becomes the
-ridges instead of `split_by`.
+`facet_mode: "last_group_by_ridge"`, the last `group_by` level becomes the
+ridges instead of `split_by`. `ridge_overlap`, `ridge_scale` and `color_mode`
+appear in the settings only while a ridge mode is selected.
 
 `Box` draws its median, quartiles and whiskers from five column slots
 (`Median`, `Q1`, `Q3`, `Low`, `High`), each an aggregate the engine computes.

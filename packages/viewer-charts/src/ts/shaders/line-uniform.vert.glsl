@@ -41,6 +41,9 @@ uniform float u_line_width;
 //   0.5 = transparent (50% opacity on segments touching synthesized cells)
 uniform float u_interp_alpha;
 
+// 1.0 extends each segment by its half width at both ends (square caps, closing step corners); 0.0 leaves butt ends.
+uniform float u_cap;
+
 varying float v_edge_dist;
 varying float v_seg_alpha;
 
@@ -63,7 +66,8 @@ void main() {
     vec4 clipPos = mix(clipStart, clipEnd, isEnd);
 
     float halfWidth = (u_line_width + 1.5) * 0.5;
-    vec2 clipOffset = (normal * side * halfWidth) / (u_resolution * 0.5);
+    float along = (isEnd * 2.0 - 1.0) * halfWidth * u_cap;
+    vec2 clipOffset = (normal * side * halfWidth + dir * along) / (u_resolution * 0.5);
 
     gl_Position = clipPos + vec4(clipOffset, 0.0, 0.0);
     v_edge_dist = side;
