@@ -30,6 +30,7 @@ perspective-viewer [theme="Phosphor"] {
     --theme-green-mid: #20cc20;
     --theme-green-dim: #0d660d;
     --theme-green-dark: #0a3a0a;
+    --theme-green-muted: #137013;
     --theme-amber: #ffb000;
     --theme-red: #ff3333;
 
@@ -38,7 +39,7 @@ perspective-viewer [theme="Phosphor"] {
     --psp--color: var(--theme-green-mid);
     --psp-active--color: var(--theme-green-bright);
     --psp-error--color: var(--theme-red);
-    --psp-inactive--color: var(--theme-green-dark);
+    --psp-inactive--color: var(--theme-green-muted);
     --psp-inactive--border-color: var(--theme-green-dark);
     --psp--background-color: var(--theme-bg1);
     --psp-active--background: rgba(51, 255, 51, 0.3);
@@ -55,7 +56,7 @@ perspective-viewer [theme="Phosphor"] {
     --psp-code-editor--symbol--color: var(--theme-green-mid);
     --psp-code-editor--literal--color: var(--theme-green-bright);
     --psp-code-editor--operator--color: var(--theme-amber);
-    --psp-code-editor--comment--color: var(--theme-green-dark);
+    --psp-code-editor--comment--color: var(--theme-green-muted);
     --psp-code-editor--column--color: var(--theme-green-bright);
 
     --psp-status-icon--connected--color: var(--theme-green-bright);

@@ -111,8 +111,8 @@ perspective-viewer [theme="Vaporwave"] {
     color: #49acff;
     background-color: rgb(7, 8, 29) !important;
     --psp--color: #49acff;
-    --psp-inactive--color: rgb(19, 33, 50) !important;
-    --psp-inactive--border-color: var(--psp-inactive--color);
+    --psp-inactive--color: #386294 !important;
+    --psp-inactive--border-color: #1e3a5c;
     --psp--background-color: rgb(7, 8, 29) !important;
 
     /* perspective-viewer-vaporwave--animation */

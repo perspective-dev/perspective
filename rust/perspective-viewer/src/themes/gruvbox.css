@@ -52,7 +52,16 @@ perspective-viewer [theme="Gruvbox Light"] {
     color: var(--theme-fg1);
     background-color: var(--theme-bg1);
     --psp--color: var(--theme-fg0);
+    --psp-active--color: var(--theme-alt-blue);
+    --psp-error--color: var(--theme-red);
     --psp-inactive--color: var(--theme-fg2);
+    --psp-warning--color: var(--theme-bg0);
+    --psp-warning--background: var(--theme-fg1);
+    --psp-code-editor--symbol--color: var(--theme-fg0);
+    --psp-code-editor--literal--color: var(--theme-alt-purple);
+    --psp-code-editor--operator--color: var(--theme-alt-orange);
+    --psp-code-editor--comment--color: var(--theme-gray);
+    --psp-code-editor--column--color: #74700d;
     --psp-inactive--border-color: var(--theme-bg2);
     --psp--background-color: var(--theme-bg0);
     --psp-status-icon--connected--color: var(--theme-aqua);
@@ -60,12 +69,17 @@ perspective-viewer [theme="Gruvbox Light"] {
     --psp-status-icon--psp-error--color: var(--theme-red);
 
     /* perspective-viewer-gruvbox-light--datagrid */
-    --psp-datagrid--pos-cell--color: var(--theme-blue);
+    --psp-datagrid--pos-cell--color: var(--theme-alt-blue);
     --psp-datagrid--neg-cell--color: var(--theme-red);
 
     /* perspective-viewer-gruvbox-light--webgl */
     --psp-charts--axis-ticks--color: var(--theme-fg1);
     --psp-charts--gridline--color: var(--theme-gridline);
+    --psp-charts--axis-lines--color: var(--theme-bg2);
+    --psp-charts--legend--color: var(--theme-fg1);
+    --psp-charts--tooltip--color: var(--theme-fg0);
+    --psp-charts--tooltip--background: var(--theme-bg0);
+    --psp-charts--tooltip--border-color: var(--theme-bg2);
     --psp-charts--series--color: var(--theme-blue);
     --psp-charts--series-1--color: var(--theme-blue);
     --psp-charts--series-2--color: var(--theme-red);

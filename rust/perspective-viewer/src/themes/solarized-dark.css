@@ -24,11 +24,11 @@ perspective-viewer [theme="Solarized Dark"] {
     color: #586e75;
     background-color: #eee8d5;
     color-scheme: dark;
-    --psp--color: #586e75;
+    --psp--color: #93a1a1;
     --psp-active--color: #268bd2;
-    --psp-error--color: #cb4b16;
+    --psp-error--color: #ec7b4c;
     --psp-inactive--color: #93a1a1;
-    --psp-inactive--border-color: var(--psp-inactive--color);
+    --psp-inactive--border-color: #586e75;
     --psp--background-color: #fdf6e3;
     --psp-column-type--float--color: #268bd2;
     --psp-column-type--string--color: #cb4b16;
@@ -36,8 +36,8 @@ perspective-viewer [theme="Solarized Dark"] {
     --psp-column-type--boolean--color: #b58900;
 
     /* perspective-viewer-solarized--datagrid */
-    --psp-datagrid--pos-cell--color: #268bd2 !important;
-    --psp-datagrid--neg-cell--color: #cb4b16 !important;
+    --psp-datagrid--pos-cell--color: #4aa1de !important;
+    --psp-datagrid--neg-cell--color: #ec7b4c !important;
     --psp-datagrid--hover--border-color: #ccc;
     --psp-datagrid--border-color: #93a1a1;
 
@@ -65,9 +65,19 @@ perspective-viewer [theme="Solarized Dark"] {
     color: #93a1a1;
     background-color: #002b36;
 
-    --psp-inactive--color: #586e75;
-    --psp-inactive--border-color: var(--psp-inactive--color);
+    --psp-inactive--color: #668088;
+    --psp-inactive--border-color: #586e75;
     --psp--background-color: #073642;
+    --psp-warning--color: #002b36;
+    --psp-warning--background: #93a1a1;
+    --psp-code-editor--symbol--color: #93a1a1;
+    --psp-code-editor--literal--color: #e177aa;
+    --psp-code-editor--operator--color: #8ea300;
+    --psp-code-editor--comment--color: #668088;
+    --psp-code-editor--column--color: #4aa1de;
+    --psp-charts--tooltip--color: #93a1a1;
+    --psp-charts--tooltip--background: #002b36;
+    --psp-charts--tooltip--border-color: #586e75;
 
     /* perspective-viewer-solarized-dark--webgl */
     --psp-charts--treemap--labels: white;

@@ -456,15 +456,15 @@ perspective-viewer,
 
     --psp-active--background: initial;
     --psp-calendar--filter: initial;
-    --psp-charts--legend--color: initial;
+    --psp-charts--legend--color: var(--psp--color);
     --psp-charts--tooltip--background: initial;
     --psp-charts--treemap--hover-highlight: initial;
     --psp-charts--treemap--labels: initial;
-    --psp-code-editor--column--color: initial;
-    --psp-code-editor--comment--color: initial;
-    --psp-code-editor--literal--color: initial;
-    --psp-code-editor--operator--color: initial;
-    --psp-code-editor--symbol--color: initial;
+    --psp-code-editor--column--color: var(--psp--color);
+    --psp-code-editor--comment--color: var(--psp--color);
+    --psp-code-editor--literal--color: var(--psp--color);
+    --psp-code-editor--operator--color: var(--psp--color);
+    --psp-code-editor--symbol--color: var(--psp--color);
     --psp-expression--error--color: initial;
     --psp-expression--function--color: initial;
     --psp-expression--operator--color: initial;

@@ -13,10 +13,10 @@
 @mixin pro {
     --psp--color: light-dark(#161616, white);
     color: var(--psp--color);
-    --psp-inactive--color: light-dark(#ababab, #61656e);
+    --psp-inactive--color: light-dark(#929292, #6d717c);
     --psp-inactive--border-color: light-dark(#dadada, #4c505b);
-    --psp-active--color: light-dark(#2670a9, #2770a9);
-    --psp-error--color: light-dark(#ff471e, #ff9485);
+    --psp-active--color: light-dark(#2670a9, #2975b1);
+    --psp-error--color: light-dark(#e22900, #ff9485);
     --psp--background-color: light-dark(#ffffff, #242526);
     --psp-icon-overflow-hint--color: rgba(0, 0, 0, 0.2);
     --psp-select--background-color: none;
@@ -46,7 +46,7 @@
     --psp-code-editor--symbol--color: light-dark(#242526, white);
     --psp-code-editor--literal--color: light-dark(blue, #7dc3f0);
     --psp-code-editor--operator--color: light-dark(green, rgb(23, 166, 123));
-    --psp-code-editor--comment--color: light-dark(orange, rgb(204, 120, 48));
+    --psp-code-editor--comment--color: light-dark(#c98200, rgb(204, 120, 48));
     --psp-code-editor--column--color: light-dark(purple, #e18ee1);
 
     --psp-label--webgl-y1--content: "arrow_upward";
@@ -101,6 +101,6 @@
         var(--psp-charts--gradient-stop-7--color) 100%
     );
 
-    --psp-datagrid--pos-cell--color: light-dark(#338dcd, #7dc3f0);
-    --psp-datagrid--neg-cell--color: light-dark(#ff471e, #ff9485);
+    --psp-datagrid--pos-cell--color: light-dark(#2b79b1, #7dc3f0);
+    --psp-datagrid--neg-cell--color: light-dark(#e22900, #ff9485);
 }
