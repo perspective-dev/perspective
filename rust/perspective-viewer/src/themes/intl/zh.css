@@ -37,7 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y 散点图";
     --psp-plugin-name--y-scatter--content: "Y 散点图";
     --psp-plugin-name--y-area--content: "Y 面积图";
-    --psp-plugin-name--ridgeline--content: "山脊图";
+    /* --psp-plugin-name--ridgeline--content: "山脊图"; */
     --psp-plugin-name--box--content: "箱线图";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "蜡烛图";
@@ -209,6 +209,7 @@ perspective-viewer {
     --psp-label--facet-zoom-mode--content: "缩放模式";
     --psp-label--series-zoom-mode--content: "系列缩放模式";
     --psp-label--line-width-px--content: "线宽";
+    --psp-label--line-shape--content: "线条形状";
     --psp-label--point-size-px--content: "点大小";
     --psp-label--band-inner-frac--content: "带宽";
     --psp-label--bar-inner-pad--content: "条形间距";

@@ -68,8 +68,8 @@
     },
     {
         "columns_config": {},
-        "plugin": "Ridgeline",
-        "plugin_config": {},
+        "plugin": "Y Area",
+        "plugin_config": { "facet_mode": "ridge" },
         "table": "webcam",
         "title": "Downsampled Ridgeline Cam",
         "group_by": ["x"],

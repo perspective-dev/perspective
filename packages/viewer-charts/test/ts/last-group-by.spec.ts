@@ -255,8 +255,10 @@ test.describe("facet_mode last_group_by", () => {
         expect(facet.variants.map((v: any) => v.value)).toEqual([
             "grid",
             "overlay",
+            "ridge",
             "last_group_by_grid",
             "last_group_by_overlay",
+            "last_group_by_ridge",
         ]);
     });
 

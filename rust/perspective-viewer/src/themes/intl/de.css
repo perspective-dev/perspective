@@ -37,7 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y-Streuung";
     --psp-plugin-name--y-scatter--content: "Y-Streuung";
     --psp-plugin-name--y-area--content: "Y-Fläche";
-    --psp-plugin-name--ridgeline--content: "Ridgeline";
+    /* --psp-plugin-name--ridgeline--content: "Ridgeline"; */
     --psp-plugin-name--box--content: "Boxplot";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "Kerzenchart";
@@ -209,6 +209,7 @@ perspective-viewer {
     --psp-label--facet-zoom-mode--content: "Zoom-Modus";
     --psp-label--series-zoom-mode--content: "Serien-Zoom-Modus";
     --psp-label--line-width-px--content: "Linienbreite";
+    --psp-label--line-shape--content: "Linienform";
     --psp-label--point-size-px--content: "Punktgröße";
     --psp-label--band-inner-frac--content: "Bandbreite";
     --psp-label--bar-inner-pad--content: "Balkenabstand";

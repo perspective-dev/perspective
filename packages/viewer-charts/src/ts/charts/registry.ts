@@ -17,7 +17,7 @@ import {
 } from "./cartesian/cartesian.ts";
 import { TreemapChart } from "./treemap/treemap.ts";
 import { SunburstChart } from "./sunburst/sunburst.ts";
-import { RidgelineChart, SeriesChart, XBarChart } from "./series/series.ts";
+import { SeriesChart, XBarChart } from "./series/series.ts";
 import { HeatmapChart } from "./heatmap/heatmap.ts";
 import { CandlestickChart } from "./candlestick/candlestick.ts";
 import type { ChartImplementation } from "./chart.ts";
@@ -42,17 +42,17 @@ export const CHART_IMPLS: Record<string, () => Promise<ChartImplCtor>> = {
     sunburst: async () => SunburstChart,
     heatmap: async () => HeatmapChart,
 
-    // All four Y-series plugins share BarChart; they differ only in the
+    // All Y-series plugins share SeriesChart; they differ only in the
     // per-plugin default `chart_type` forwarded via `setDefaultChartType`
     // during plugin setup.
     "y-bar": async () => SeriesChart,
     "y-line": async () => SeriesChart,
     "y-scatter": async () => SeriesChart,
     "y-area": async () => SeriesChart,
+    // ridgeline: async () => SeriesChart,
 
     // X Bar is the horizontal orientation of the same chart class.
     "x-bar": async () => XBarChart,
-    ridgeline: async () => RidgelineChart,
 
     // Both candlestick-family plugins share one impl; the render path
     // branches on `_defaultChartType` (set from `default_chart_type` in

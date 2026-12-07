@@ -23,6 +23,27 @@ import {
     waitOneFrame,
 } from "./helpers";
 
+async function schemaKeys(page: Page): Promise<string[]> {
+    return await page.evaluate(async () => {
+        const viewer = document.querySelector("perspective-viewer")!;
+        const plugin = await (viewer as any).getPlugin();
+        const schema = plugin.plugin_config_schema({});
+        const keys: string[] = [];
+        const walk = (fields: any[]) => {
+            for (const f of fields) {
+                if (f.kind === "Group") {
+                    walk(f.fields);
+                } else {
+                    keys.push(f.key);
+                }
+            }
+        };
+
+        walk(schema.fields);
+        return keys;
+    });
+}
+
 async function loadTwoRidges(
     page: Page,
     config: Record<string, unknown>,
@@ -41,7 +62,7 @@ async function loadTwoRidges(
         const viewer = document.querySelector("perspective-viewer") as any;
         await viewer.restore({
             table: "ridges",
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             columns: ["v"],
             group_by: ["x"],
             split_by: ["ridge"],
@@ -86,13 +107,15 @@ async function captureClicks(page: Page): Promise<void> {
     });
 }
 
-test.describe("Ridgeline", () => {
+test.describe("Ridge facet_mode", () => {
     test.beforeEach(async ({ page }) => {
         await gotoBasic(page);
     });
 
     test("the lower ridge wins where two ridges overlap", async ({ page }) => {
-        await loadTwoRidges(page, { plugin_config: { ridge_overlap: 4 } });
+        await loadTwoRidges(page, {
+            plugin_config: { facet_mode: "ridge", ridge_overlap: 4 },
+        });
         for (const fy of [0.35, 0.5, 0.65]) {
             expect(await splitAt(page, 0.5, fy)).toBe("front");
         }
@@ -100,14 +123,14 @@ test.describe("Ridgeline", () => {
         expect(await splitAt(page, 0.5, 0.08)).toBe("back");
     });
 
-    test("clicking a ridge from last_group_by_grid filters by its row and ridge value", async ({
+    test("clicking a ridge from last_group_by_ridge filters by its row and ridge value", async ({
         page,
     }) => {
         await restoreChart(page, {
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             columns: ["Sales"],
             group_by: ["Category", "Region"],
-            plugin_config: { facet_mode: "last_group_by_grid" },
+            plugin_config: { facet_mode: "last_group_by_ridge" },
         } as ViewerConfigUpdate);
 
         await captureClicks(page);
@@ -130,7 +153,7 @@ test.describe("Ridgeline", () => {
         expect(typeof detail.row).toBe("object");
     });
 
-    test("without split_by it draws the same plot as Y Area", async ({
+    test("without split_by, ridge draws the same plot as overlay", async ({
         page,
     }) => {
         const view = {
@@ -146,10 +169,53 @@ test.describe("Ridgeline", () => {
         const reference = await calibratePlotBaseline(page);
 
         await restoreChart(page, {
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             ...view,
+            plugin_config: { facet_mode: "ridge" },
         } as ViewerConfigUpdate);
         await waitOneFrame(page);
         expect(await calibratePlotBaseline(page)).toEqual(reference);
+    });
+
+    test("ridge options show only in a ridge facet_mode, and X Bar has none", async ({
+        page,
+    }) => {
+        await restoreChart(page, {
+            plugin: "Y Line",
+            columns: ["Sales"],
+            group_by: ["Category"],
+            split_by: ["Region"],
+        } as ViewerConfigUpdate);
+        await waitOneFrame(page);
+        let keys = await schemaKeys(page);
+        expect(keys).not.toContain("ridge_overlap");
+        expect(keys).toContain("auto_alt_y_axis");
+
+        await restoreChart(page, {
+            plugin_config: { facet_mode: "ridge", ridge_overlap: 2 },
+        } as ViewerConfigUpdate);
+        await waitOneFrame(page);
+        keys = await schemaKeys(page);
+        expect(keys).toContain("ridge_overlap");
+        expect(keys).toContain("ridge_scale");
+        expect(keys).not.toContain("auto_alt_y_axis");
+
+        await restoreChart(page, {
+            plugin: "X Bar",
+        } as ViewerConfigUpdate);
+        await waitOneFrame(page);
+        const error = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")!;
+            try {
+                await (viewer as any).restore({
+                    plugin_config: { facet_mode: "ridge" },
+                });
+                return null;
+            } catch (e: any) {
+                return e.message ?? String(e);
+            }
+        });
+
+        expect(error).toContain("Invalid `plugin_config.facet_mode`");
     });
 });

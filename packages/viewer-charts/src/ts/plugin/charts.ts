@@ -145,6 +145,15 @@ const SERIES_FIELDS: readonly PluginConfigField[] = [
     ...TOOLTIP_FIELDS,
 ];
 
+// Vertical series charts add step lines and the ridge `facet_mode`
+// knobs, which the schema shows only while a ridge mode is active.
+const SERIES_Y_FIELDS: readonly PluginConfigField[] = [
+    ...SERIES_FIELDS,
+    "line_shape",
+    "ridge_overlap",
+    "ridge_scale",
+];
+
 // The band pipeline's historical split_by rendering is a single plot
 // (splits stacked / colored in place), so the series family defaults
 // `facet_mode` to "overlay" — grid faceting is the opt-in. Cartesian
@@ -156,10 +165,18 @@ export const FACET_MODES: readonly PluginConfig["facet_mode"][] = [
     "overlay",
 ];
 
-const SERIES_FACET_MODES: readonly PluginConfig["facet_mode"][] = [
+const SERIES_X_FACET_MODES: readonly PluginConfig["facet_mode"][] = [
     ...FACET_MODES,
     "last_group_by_grid",
     "last_group_by_overlay",
+];
+
+const SERIES_Y_FACET_MODES: readonly PluginConfig["facet_mode"][] = [
+    ...FACET_MODES,
+    "ridge",
+    "last_group_by_grid",
+    "last_group_by_overlay",
+    "last_group_by_ridge",
 ];
 
 // Bar / area series glyphs grow from the zero baseline, so the value
@@ -202,21 +219,6 @@ const BOX_FIELDS: readonly PluginConfigField[] = [
     "band_inner_frac",
     "bar_inner_pad",
     "wick_width_px",
-    ...LEGEND_FIELDS,
-    ...TOOLTIP_FIELDS,
-];
-
-const RIDGELINE_FIELDS: readonly PluginConfigField[] = [
-    "facet_mode",
-    "series_zoom_mode",
-    "domain_mode",
-    "ridge_overlap",
-    "ridge_scale",
-    "line_width_px",
-    "point_size_px",
-    "band_inner_frac",
-    "bar_inner_pad",
-    "group_pad",
     ...LEGEND_FIELDS,
     ...TOOLTIP_FIELDS,
 ];
@@ -348,12 +350,12 @@ const MAP_AGGREGATES = ["avg", "avg"];
 const SERIES_Y_ROLES = {
     group_by_role: "X Axis",
     split_by_role: "Series",
-    facet_modes: SERIES_FACET_MODES,
+    facet_modes: SERIES_Y_FACET_MODES,
 };
 const SERIES_X_ROLES = {
     group_by_role: "Y Axis",
     split_by_role: "Series",
-    facet_modes: SERIES_FACET_MODES,
+    facet_modes: SERIES_X_FACET_MODES,
 };
 const CART_ROLES = {};
 const HIER_ROLES = { group_by_role: "Hierarchy", split_by_role: "Facets" };
@@ -367,42 +369,35 @@ const CHARTS: ChartTypeConfig[] = [
         default_chart_type: "bar",
         plugin_field_defaults: ZERO_ANCHORED_DEFAULTS,
     }),
-    make("Y Bar", "y-bar", SERIES, SELECT, 1, Y_AXIS, SERIES_FIELDS, {
+    make("Y Bar", "y-bar", SERIES, SELECT, 1, Y_AXIS, SERIES_Y_FIELDS, {
         ...SERIES_Y_ROLES,
         default_chart_type: "bar",
         plugin_field_defaults: ZERO_ANCHORED_DEFAULTS,
     }),
-    make("Y Line", "y-line", SERIES, SELECT, 1, Y_AXIS, SERIES_FIELDS, {
+    make("Y Line", "y-line", SERIES, SELECT, 1, Y_AXIS, SERIES_Y_FIELDS, {
         ...SERIES_Y_ROLES,
         default_chart_type: "line",
         plugin_field_defaults: SERIES_DEFAULTS,
     }),
-    make("Y Scatter", "y-scatter", SERIES, SELECT, 1, Y_AXIS, SERIES_FIELDS, {
+    make("Y Scatter", "y-scatter", SERIES, SELECT, 1, Y_AXIS, SERIES_Y_FIELDS, {
         ...SERIES_Y_ROLES,
         default_chart_type: "scatter",
         plugin_field_defaults: SERIES_DEFAULTS,
     }),
-    make("Y Area", "y-area", SERIES, SELECT, 1, Y_AXIS, SERIES_FIELDS, {
+    make("Y Area", "y-area", SERIES, SELECT, 1, Y_AXIS, SERIES_Y_FIELDS, {
         ...SERIES_Y_ROLES,
         default_chart_type: "area",
         plugin_field_defaults: ZERO_ANCHORED_DEFAULTS,
     }),
-    make(
-        "Ridgeline",
-        "ridgeline",
-        SERIES,
-        SELECT,
-        1,
-        Y_AXIS,
-        RIDGELINE_FIELDS,
-        {
-            group_by_role: "X Axis",
-            split_by_role: "Ridges",
-            facet_modes: ["grid", "last_group_by_grid"],
-            default_chart_type: "area",
-            plugin_field_defaults: { facet_mode: "grid", include_zero: true },
-        },
-    ),
+    // make("Ridgeline", "ridgeline", SERIES, SELECT, 1, Y_AXIS, SERIES_Y_FIELDS, {
+    //     ...SERIES_Y_ROLES,
+    //     split_by_role: "Ridges",
+    //     default_chart_type: "area",
+    //     plugin_field_defaults: {
+    //         ...ZERO_ANCHORED_DEFAULTS,
+    //         facet_mode: "ridge",
+    //     },
+    // }),
     make(
         "X/Y Scatter",
         "scatter",

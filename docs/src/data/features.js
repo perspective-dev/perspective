@@ -1513,10 +1513,11 @@ export default [
     {
         name: "Ridgeline",
         description:
-            "Ridgeline. One ridge per Sub-Category. X is Profit, bucketed by 20. Height is the count of orders.",
+            "Y Area in Ridge split mode. One ridge per Sub-Category. X is Profit, bucketed by 20. Height is the count of orders.",
         config: {
             title: "Ridgeline",
-            plugin: "Ridgeline",
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
             group_by: ["Profit Bin"],
             split_by: ["Sub-Category"],
             columns: ["Profit"],
@@ -1532,26 +1533,27 @@ export default [
     {
         name: "Ridgeline Over Time",
         description:
-            "Ridgeline. One ridge per Region. X is order date, bucketed by month. Height is Sales.",
+            "Y Area in Ridge split mode. One ridge per Region. X is order date, bucketed by month. Height is Sales.",
         config: {
             title: "Ridgeline Over Time",
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             group_by: ["bucket(\"Order Date\", 'M')"],
             split_by: ["Region"],
             columns: ["Sales"],
             expressions: {
                 "bucket(\"Order Date\", 'M')": "bucket(\"Order Date\", 'M')",
             },
-            plugin_config: { ridge_overlap: 0.5 },
+            plugin_config: { facet_mode: "ridge", ridge_overlap: 0.5 },
         },
     },
     {
         name: "Ridgeline Histogram",
         description:
-            "Ridgeline drawn as bars. One ridge per Category. X is Sales, bucketed by 100. Height is the count of orders.",
+            "Y Area in Ridge split mode, drawn as bars. One ridge per Category. X is Sales, bucketed by 100. Height is the count of orders.",
         config: {
             title: "Ridgeline Histogram",
-            plugin: "Ridgeline",
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
             group_by: ["Sales Bin"],
             split_by: ["Category"],
             columns: ["Sales"],
@@ -1564,45 +1566,46 @@ export default [
     {
         name: "Ridgeline Last Group By",
         description:
-            "Ridgeline. The last group_by level, Sub-Category, becomes the ridges. X is Quantity. Height is the count of orders.",
+            "Y Area in Ridge split mode. The last group_by level, Sub-Category, becomes the ridges. X is Quantity. Height is the count of orders.",
         config: {
             title: "Ridgeline Last Group By",
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             group_by: ["Quantity", "Sub-Category"],
             columns: ["Profit"],
             aggregates: { Profit: "count" },
             columns_config: { Profit: { interpolate: "zero" } },
-            plugin_config: { facet_mode: "last_group_by_grid" },
+            plugin_config: { facet_mode: "last_group_by_ridge" },
         },
     },
     {
         name: "Ridgeline Two Levels",
         description:
-            "Ridgeline. One ridge per Region and Segment, labelled in two levels. X is order date, bucketed by quarter. Height is Profit.",
+            "Y Area in Ridge split mode. One ridge per Region and Segment, labelled in two levels. X is order date, bucketed by quarter. Height is Profit.",
         config: {
             title: "Ridgeline Two Levels",
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             group_by: ["bucket(\"Order Date\", '3M')"],
             split_by: ["Region", "Segment"],
             columns: ["Profit"],
             expressions: {
                 "bucket(\"Order Date\", '3M')": "bucket(\"Order Date\", '3M')",
             },
-            plugin_config: { ridge_overlap: 0.8 },
+            plugin_config: { facet_mode: "ridge", ridge_overlap: 0.8 },
         },
     },
     {
         name: "Ridgeline Gradient",
         description:
-            "Ridgeline. One ridge per Sub-Category, each scaled to its own peak and colored along a gradient. X is order date, bucketed by month. Height is Sales.",
+            "Y Area in Ridge split mode. One ridge per Sub-Category, each scaled to its own peak and colored along a gradient. X is order date, bucketed by month. Height is Sales.",
         config: {
             columns_config: {
                 Sales: {
                     color_mode: "gradient",
                 },
             },
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             plugin_config: {
+                facet_mode: "ridge",
                 ridge_scale: "independent",
                 ridge_overlap: 1.5,
             },
@@ -1624,15 +1627,16 @@ export default [
     {
         name: "Ridgeline Series",
         description:
-            "Ridgeline. One ridge per Sub-Category, each scaled to its own peak and colored from the series palette. X is order date, bucketed by month. Height is Sales.",
+            "Y Area in Ridge split mode. One ridge per Sub-Category, each scaled to its own peak and colored from the series palette. X is order date, bucketed by month. Height is Sales.",
         config: {
             columns_config: {
                 Sales: {
                     color_mode: "series",
                 },
             },
-            plugin: "Ridgeline",
+            plugin: "Y Area",
             plugin_config: {
+                facet_mode: "ridge",
                 ridge_scale: "independent",
                 ridge_overlap: 1.5,
             },

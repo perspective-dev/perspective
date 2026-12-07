@@ -29,7 +29,7 @@ impl PluginMigration for Charts {
             "Y Line",
             "Y Scatter",
             "Y Area",
-            "Ridgeline",
+            // "Ridgeline",
             "Box",
             "X/Y Scatter",
             "X/Y Line",

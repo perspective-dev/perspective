@@ -37,7 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "Dispersion X/Y";
     --psp-plugin-name--y-scatter--content: "Dispersion Y";
     --psp-plugin-name--y-area--content: "Aire Y";
-    --psp-plugin-name--ridgeline--content: "Crêtes";
+    /* --psp-plugin-name--ridgeline--content: "Crêtes"; */
     --psp-plugin-name--box--content: "Boîte à moustaches";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "Chandeliers";
@@ -209,6 +209,7 @@ perspective-viewer {
     --psp-label--facet-zoom-mode--content: "Zoom facette";
     --psp-label--series-zoom-mode--content: "Zoom séries";
     --psp-label--line-width-px--content: "Épaisseur de ligne";
+    --psp-label--line-shape--content: "Forme de ligne";
     --psp-label--point-size-px--content: "Taille du point";
     --psp-label--band-inner-frac--content: "Largeur de bande";
     --psp-label--bar-inner-pad--content: "Espacement des barres";

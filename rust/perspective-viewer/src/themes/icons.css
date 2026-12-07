@@ -83,7 +83,7 @@ perspective-viewer-tab {
     --psp-plugin-selector--map-line--content: url(../svg/mega-menu-icons-map-line.svg);
     --psp-plugin-selector--map-density--content: url(../svg/mega-menu-icons-map-density.svg);
     --psp-plugin-selector--ohlc--content: url(../svg/mega-menu-icons-ohlc.svg);
-    --psp-plugin-selector--ridgeline--content: url(../svg/mega-menu-icons-ridgeline.svg);
+    /* --psp-plugin-selector--ridgeline--content: url(../svg/mega-menu-icons-ridgeline.svg); */
     --psp-plugin-selector--sunburst--content: url(../svg/mega-menu-icons-sunburst.svg);
     --psp-plugin-selector--treemap--content: url(../svg/mega-menu-icons-treemap.svg);
     --psp-plugin-selector--x-bar--content: url(../svg/mega-menu-icons-x-bar.svg);

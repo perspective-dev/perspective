@@ -28,7 +28,7 @@ pub(crate) const REGISTRATION_ORDER: &[&str] = &[
     "Y Line",
     "Y Scatter",
     "Y Area",
-    "Ridgeline",
+    // "Ridgeline",
     "Box",
     "X/Y Scatter",
     "X/Y Line",

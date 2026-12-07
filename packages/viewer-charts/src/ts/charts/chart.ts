@@ -224,6 +224,24 @@ export function facetLayout(
         : "grid";
 }
 
+/**
+ * Whether a `PluginConfig.facet_mode` value lays splits out as overlapping ridges.
+ */
+export function isRidgeMode(mode: PluginConfig["facet_mode"]): boolean {
+    return mode === "ridge" || mode === "last_group_by_ridge";
+}
+
+/**
+ * Whether a `PluginConfig.facet_mode` value moves the last `group_by` level into the series dimension.
+ */
+export function isLastGroupByMode(mode: PluginConfig["facet_mode"]): boolean {
+    return (
+        mode === "last_group_by_grid" ||
+        mode === "last_group_by_overlay" ||
+        mode === "last_group_by_ridge"
+    );
+}
+
 export interface FacetConfig {
     /**
      * "grid" = small multiples (default); "overlay" = legacy single-plot.
@@ -302,6 +320,10 @@ export interface PluginConfig {
      *   series dimension (as if appended to `split_by`) and the
      *   remaining levels form the category axis; `split_by` then
      *   facets (grid) or overlays exactly as the two modes above.
+     * - `"ridge"` / `"last_group_by_ridge"` — vertical series charts
+     *   only. Each split is one ridge, stacked in a single plot and
+     *   overlapping by `ridge_overlap` rows; the facet geometry is the
+     *   grid's (see {@link isRidgeMode}).
      *
      * Synced into `_facetConfig.facet_mode` via {@link facetLayout}.
      *
@@ -315,7 +337,12 @@ export interface PluginConfig {
      * baseline.
      */
     facet_mode:
-        "grid" | "overlay" | "last_group_by_grid" | "last_group_by_overlay";
+        | "grid"
+        | "overlay"
+        | "ridge"
+        | "last_group_by_grid"
+        | "last_group_by_overlay"
+        | "last_group_by_ridge";
 
     /**
      * Faceted-cartesian zoom routing. `"shared"` — one viewport across
@@ -376,6 +403,9 @@ export interface PluginConfig {
      */
     line_width_px: number;
 
+    /** How series line glyphs join consecutive points: straight, or a horizontal-vertical step turning before, after or midway between them. */
+    line_shape: "linear" | "step-before" | "step-after" | "step-middle";
+
     /**
      * Diameter of scatter point glyphs in CSS pixels. Replaces
      * `POINT_SIZE_PX`.
@@ -413,10 +443,10 @@ export interface PluginConfig {
      */
     ohlc_line_width_px: number;
 
-    /** How many rows above its baseline a Ridgeline ridge reaches, beyond its own row. */
+    /** How many rows above its baseline a ridge reaches, beyond its own row, in a ridge `facet_mode`. */
     ridge_overlap: number;
 
-    /** Whether Ridgeline ridges share one value domain or each scale to their own maximum. */
+    /** Whether ridges share one value domain or each scale to their own maximum, in a ridge `facet_mode`. */
     ridge_scale: "shared" | "independent";
 
     /**
@@ -586,6 +616,7 @@ export const DEFAULT_PLUGIN_CONFIG: PluginConfig = {
     include_zero: false,
     domain_mode: "expand",
     line_width_px: 2.0,
+    line_shape: "linear",
     point_size_px: 8.0,
     band_inner_frac: 0.75,
     bar_inner_pad: 0.1,

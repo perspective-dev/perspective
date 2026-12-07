@@ -244,6 +244,7 @@
                 }
             }
 
+            /*
             .plugin-select-item[data-plugin="Ridgeline"] > .icon {
                 -webkit-mask-image: var(
                     --psp-plugin-selector--ridgeline--content
@@ -254,6 +255,7 @@
                     visibility: hidden;
                 }
             }
+            */
 
             .plugin-select-item[data-plugin="Y Area"] > .icon {
                 -webkit-mask-image: var(--psp-plugin-selector--y-area--content);

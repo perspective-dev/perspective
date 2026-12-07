@@ -35,7 +35,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "تشتت X/Y";
     --psp-plugin-name--y-scatter--content: "تشتت Y";
     --psp-plugin-name--y-area--content: "مساحة Y";
-    --psp-plugin-name--ridgeline--content: "مخطط التلال";
+    /* --psp-plugin-name--ridgeline--content: "مخطط التلال"; */
     --psp-plugin-name--box--content: "مخطط صندوقي";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "شموع يابانية";
@@ -211,6 +211,7 @@ perspective-viewer {
     --psp-label--facet-zoom-mode--content: "وضع التكبير";
     --psp-label--series-zoom-mode--content: "وضع تكبير السلسلة";
     --psp-label--line-width-px--content: "عرض الخط";
+    --psp-label--line-shape--content: "شكل الخط";
     --psp-label--point-size-px--content: "حجم النقطة";
     --psp-label--band-inner-frac--content: "عرض النطاق";
     --psp-label--bar-inner-pad--content: "تباعد الأعمدة";

@@ -65,18 +65,18 @@ export interface ColumnChartConfig {
     palette?: string;
 
     /**
-     * Ridgeline only: one `color` for every ridge (`"single"`, the default), one `gradient` sample per ridge, or one `palette` entry per ridge.
+     * Ridge `facet_mode` only: one `color` for every ridge (`"single"`, the default), one `gradient` sample per ridge, or one `palette` entry per ridge.
      */
     color_mode?: RidgeColorMode;
 
     /**
-     * Ridgeline `color_mode: "gradient"`: the gradient sampled top ridge to bottom.
+     * Ridge `color_mode: "gradient"`: the gradient sampled top ridge to bottom.
      */
     gradient?: string;
 }
 
 /**
- * How a Ridgeline column colors its ridges.
+ * How a column colors its ridges in a ridge `facet_mode`.
  */
 export type RidgeColorMode = "single" | "gradient" | "series";
 
@@ -226,7 +226,7 @@ function parseGradientCached(src: string): GradientStop[] | null {
 }
 
 /**
- * A Ridgeline series color under its column's `color_mode`: the column `color` (else `themed`), a `palette` entry per ridge, or a `gradient` sample at the ridge's position from top to bottom, where the default gradient fans `themed` across a little hue.
+ * A ridge-mode series color under its column's `color_mode`: the column `color` (else `themed`), a `palette` entry per ridge, or a `gradient` sample at the ridge's position from top to bottom, where the default gradient fans `themed` across a little hue.
  */
 export function resolveRidgeColor(
     series: { aggName: string; splitIdx: number },

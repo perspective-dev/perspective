@@ -37,7 +37,7 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y 散布図";
     --psp-plugin-name--y-scatter--content: "Y散布図";
     --psp-plugin-name--y-area--content: "Y 面";
-    --psp-plugin-name--ridgeline--content: "リッジライン";
+    /* --psp-plugin-name--ridgeline--content: "リッジライン"; */
     --psp-plugin-name--box--content: "箱ひげ図";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "ローソク足";
@@ -209,6 +209,7 @@ perspective-viewer {
     --psp-label--facet-zoom-mode--content: "ズームモード";
     --psp-label--series-zoom-mode--content: "系列ズームモード";
     --psp-label--line-width-px--content: "線の幅";
+    --psp-label--line-shape--content: "線の形";
     --psp-label--point-size-px--content: "点のサイズ";
     --psp-label--band-inner-frac--content: "バンド幅";
     --psp-label--bar-inner-pad--content: "バー間隔";

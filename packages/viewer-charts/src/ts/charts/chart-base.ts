@@ -691,7 +691,7 @@ export abstract class AbstractChart implements ChartImplementation {
      * `wick_width_px`, `ohlc_line_width_px`) are read directly from
      * `_pluginConfig` by their respective glyphs on each draw — no
      * sync needed. Build-time fields (`auto_alt_y_axis`,
-     * `band_inner_frac`, `bar_inner_pad`, `group_pad`) are read by
+     * `band_inner_frac`, `bar_inner_pad`, `group_pad`, `line_shape`) are read by
      * the pipeline inputs in `uploadAndRender`; they take effect on next
      * data load.
      */
