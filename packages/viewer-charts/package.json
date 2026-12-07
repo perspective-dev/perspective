@@ -1,6 +1,6 @@
 {
     "name": "@perspective-dev/viewer-charts",
-    "version": "5.11.0",
+    "version": "5.12.0",
     "description": "WebGL charts for `<perspective-viewer>`: bar, line, scatter, box plot, heatmap, treemap, sunburst, candlestick and map plugins for large, streaming datasets.",
     "keywords": [
         "perspective",

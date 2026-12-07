@@ -1,3 +1,20 @@
+# [v5.12.0](https://github.com/perspective-dev/perspective/releases/tag/v5.12.0)
+
+_7 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.11.0...v5.12.0))
+
+Features
+
+- Step plots [#3313](https://github.com/perspective-dev/perspective/pull/3313)
+- Ridgeline Charts [#3312](https://github.com/perspective-dev/perspective/pull/3312)
+- Box plots [#3310](https://github.com/perspective-dev/perspective/pull/3310)
+- Aggregate hints [#3309](https://github.com/perspective-dev/perspective/pull/3309)
+- Add shift+drag, column duplication to perspective-viewer [#3308](https://github.com/perspective-dev/perspective/pull/3308)
+- Client disambiguation [#3307](https://github.com/perspective-dev/perspective/pull/3307)
+
+Fixes
+
+- Themes jamboree [#3314](https://github.com/perspective-dev/perspective/pull/3314)
+
 # [v5.11.0](https://github.com/perspective-dev/perspective/releases/tag/v5.11.0)
 
 _3 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.10.0...v5.11.0))
@@ -13,6 +30,7 @@ Fixes
 
 Misc
 
+- Fix CI benchmarks [#3306](https://github.com/perspective-dev/perspective/pull/3306)
 - Add `metadata-example` [#3305](https://github.com/perspective-dev/perspective/pull/3305)
 
 # [v5.10.0](https://github.com/perspective-dev/perspective/releases/tag/v5.10.0)

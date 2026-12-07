@@ -52,12 +52,11 @@ perspective_bench.suite(
         let client, metadata;
         if (path.startsWith("ws://")) {
             console.log(path);
-            const { default: perspective } = await import(
-                "@perspective-dev/client"
-            );
+            const { default: perspective } =
+                await import("@perspective-dev/client");
             client = await perspective.websocket(path);
             metadata = {
-                version: "5.11.0",
+                version: "5.12.0",
                 version_idx,
             };
         } else {

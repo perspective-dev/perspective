@@ -1,7 +1,7 @@
 {
     "name": "trading-terminal",
     "private": true,
-    "version": "5.11.0",
+    "version": "5.12.0",
     "description": "A simulated trading terminal built on `<perspective-viewer>` command schemas.",
     "scripts": {
         "build": "node build.js",

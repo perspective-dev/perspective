@@ -1,6 +1,6 @@
 {
     "name": "@perspective-dev/metadata",
-    "version": "5.11.0",
+    "version": "5.12.0",
     "description": "Benchmark utility based on perspective",
     "private": true,
     "files": [

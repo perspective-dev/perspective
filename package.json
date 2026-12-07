@@ -4,7 +4,7 @@
         "type": "git",
         "url": "git+https://github.com/perspective-dev/perspective.git"
     },
-    "version": "5.11.0",
+    "version": "5.12.0",
     "changelog": {
         "labels": {
             "enhancement": "Added",
