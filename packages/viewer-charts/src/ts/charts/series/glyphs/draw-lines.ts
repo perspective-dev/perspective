@@ -82,6 +82,11 @@ interface LineBuffers {
      * One entry per line series (hidden series included; draw skips them).
      */
     series: LineSeriesEntry[];
+
+    /**
+     * The same entries indexed by `seriesId`.
+     */
+    bySeries: (LineSeriesEntry | undefined)[];
 }
 
 /**
@@ -211,6 +216,7 @@ export class LineGlyph {
         const S = chart._series.length;
 
         const entries: LineSeriesEntry[] = [];
+        const bySeries: (LineSeriesEntry | undefined)[] = new Array(S);
         for (const s of lineSeries) {
             const seriesInfo = chart._series[s.seriesId];
             const start = seriesInfo.start;
@@ -253,7 +259,7 @@ export class LineGlyph {
                 gl.STATIC_DRAW,
             );
 
-            entries.push({
+            const entry: LineSeriesEntry = {
                 seriesId: s.seriesId,
                 axis: s.axis,
                 color: [s.color[0], s.color[1], s.color[2]],
@@ -261,10 +267,13 @@ export class LineGlyph {
                 gpuRealBuffer: realBuf,
                 count,
                 interpolateMode: seriesInfo.interpolateMode,
-            });
+            };
+
+            entries.push(entry);
+            bySeries[s.seriesId] = entry;
         }
 
-        this._buffers = { series: entries };
+        this._buffers = { series: entries, bySeries };
     }
 
     /**
@@ -300,103 +309,196 @@ export class LineGlyph {
         );
 
         const instancing = getInstancing(glManager);
-        const { setDivisor, drawArraysInstanced } = instancing;
+        const { setDivisor } = instancing;
 
         gl.bindBuffer(gl.ARRAY_BUFFER, cache.cornerBuffer);
         gl.enableVertexAttribArray(cache.a_corner);
         gl.vertexAttribPointer(cache.a_corner, 1, gl.FLOAT, false, 0, 0);
         setDivisor(cache.a_corner, 0);
 
-        const posStride = 2 * Float32Array.BYTES_PER_ELEMENT;
-        const realStride = Uint8Array.BYTES_PER_ELEMENT;
         const hidden = chart._hiddenSeries;
-        for (const s of buf.series) {
-            if (hidden.has(s.seriesId)) {
-                continue;
+        if (splitFilter !== undefined) {
+            const P = Math.max(1, chart._splitPrefixes.length);
+            const kEnd = aggRange?.end ?? chart._aggregates.length - 1;
+            for (let k = aggRange?.start ?? 0; k <= kEnd; k++) {
+                const s = buf.bySeries[k * P + splitFilter];
+                if (s && !hidden.has(s.seriesId)) {
+                    this.drawEntry(
+                        chart,
+                        gl,
+                        instancing,
+                        cache,
+                        s,
+                        projLeft,
+                        projRight,
+                    );
+                }
             }
+        } else {
+            for (const s of buf.series) {
+                if (hidden.has(s.seriesId)) {
+                    continue;
+                }
 
-            if (
-                splitFilter !== undefined &&
-                chart._series[s.seriesId].splitIdx !== splitFilter
-            ) {
-                continue;
+                const aggIdx = chart._series[s.seriesId].aggIdx;
+                if (
+                    aggRange !== undefined &&
+                    (aggIdx < aggRange.start || aggIdx > aggRange.end)
+                ) {
+                    continue;
+                }
+
+                this.drawEntry(
+                    chart,
+                    gl,
+                    instancing,
+                    cache,
+                    s,
+                    projLeft,
+                    projRight,
+                );
             }
-
-            const aggIdx = chart._series[s.seriesId].aggIdx;
-            if (
-                aggRange !== undefined &&
-                (aggIdx < aggRange.start || aggIdx > aggRange.end)
-            ) {
-                continue;
-            }
-
-            gl.uniformMatrix4fv(
-                cache.u_projection,
-                false,
-                s.axis === 1 ? projRight : projLeft,
-            );
-
-            const color = chart._series[s.seriesId].color;
-            gl.uniform4f(cache.u_color, color[0], color[1], color[2], 1.0);
-            gl.uniform1f(cache.u_interp_alpha, alphaForMode(s.interpolateMode));
-
-            gl.enableVertexAttribArray(cache.a_start);
-            setDivisor(cache.a_start, 1);
-            gl.enableVertexAttribArray(cache.a_end);
-            setDivisor(cache.a_end, 1);
-            gl.enableVertexAttribArray(cache.a_real_start);
-            setDivisor(cache.a_real_start, 1);
-            gl.enableVertexAttribArray(cache.a_real_end);
-            setDivisor(cache.a_real_end, 1);
-
-            gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuBuffer);
-            gl.vertexAttribPointer(
-                cache.a_start,
-                2,
-                gl.FLOAT,
-                false,
-                posStride,
-                0,
-            );
-            gl.vertexAttribPointer(
-                cache.a_end,
-                2,
-                gl.FLOAT,
-                false,
-                posStride,
-                posStride,
-            );
-
-            // Bind the real-flag buffer twice with offsets 0 and 1 byte
-            // — same overlap trick as the position buffer. `normalized
-            // = false` makes the byte value cast directly to float
-            // (0 → 0.0, 1 → 1.0) so the shader's `step(0.5, bothReal)`
-            // cleanly discriminates real vs synthesized endpoints.
-            gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuRealBuffer);
-            gl.vertexAttribPointer(
-                cache.a_real_start,
-                1,
-                gl.UNSIGNED_BYTE,
-                false,
-                realStride,
-                0,
-            );
-            gl.vertexAttribPointer(
-                cache.a_real_end,
-                1,
-                gl.UNSIGNED_BYTE,
-                false,
-                realStride,
-                realStride,
-            );
-
-            drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.count - 1);
         }
 
         setDivisor(cache.a_start, 0);
         setDivisor(cache.a_end, 0);
         setDivisor(cache.a_real_start, 0);
         setDivisor(cache.a_real_end, 0);
+    }
+
+    private drawEntry(
+        chart: SeriesChart,
+        gl: GL,
+        instancing: ReturnType<typeof getInstancing>,
+        cache: LineProgramCache,
+        s: LineSeriesEntry,
+        projLeft: Float32Array,
+        projRight: Float32Array,
+    ): void {
+        const { setDivisor, drawArraysInstanced } = instancing;
+        const posStride = 2 * Float32Array.BYTES_PER_ELEMENT;
+        const realStride = Uint8Array.BYTES_PER_ELEMENT;
+        gl.uniformMatrix4fv(
+            cache.u_projection,
+            false,
+            s.axis === 1 ? projRight : projLeft,
+        );
+
+        const color = chart._series[s.seriesId].color;
+        gl.uniform4f(cache.u_color, color[0], color[1], color[2], 1.0);
+        gl.uniform1f(cache.u_interp_alpha, alphaForMode(s.interpolateMode));
+
+        gl.enableVertexAttribArray(cache.a_start);
+        setDivisor(cache.a_start, 1);
+        gl.enableVertexAttribArray(cache.a_end);
+        setDivisor(cache.a_end, 1);
+        gl.enableVertexAttribArray(cache.a_real_start);
+        setDivisor(cache.a_real_start, 1);
+        gl.enableVertexAttribArray(cache.a_real_end);
+        setDivisor(cache.a_real_end, 1);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuBuffer);
+        gl.vertexAttribPointer(cache.a_start, 2, gl.FLOAT, false, posStride, 0);
+        gl.vertexAttribPointer(
+            cache.a_end,
+            2,
+            gl.FLOAT,
+            false,
+            posStride,
+            posStride,
+        );
+
+        // Bind the real-flag buffer twice with offsets 0 and 1 byte
+        // — same overlap trick as the position buffer. `normalized
+        // = false` makes the byte value cast directly to float
+        // (0 → 0.0, 1 → 1.0) so the shader's `step(0.5, bothReal)`
+        // cleanly discriminates real vs synthesized endpoints.
+        gl.bindBuffer(gl.ARRAY_BUFFER, s.gpuRealBuffer);
+        gl.vertexAttribPointer(
+            cache.a_real_start,
+            1,
+            gl.UNSIGNED_BYTE,
+            false,
+            realStride,
+            0,
+        );
+        gl.vertexAttribPointer(
+            cache.a_real_end,
+            1,
+            gl.UNSIGNED_BYTE,
+            false,
+            realStride,
+            realStride,
+        );
+
+        drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.count - 1);
+    }
+
+    /**
+     * Draw one solid polyline through the `segments + 1` points of `buffer` that start at `firstByte` and lie `strideBytes` apart.
+     */
+    drawStrided(
+        chart: SeriesChart,
+        gl: GL,
+        glManager: WebGLContextManager,
+        buffer: WebGLBuffer,
+        firstByte: number,
+        strideBytes: number,
+        segments: number,
+        color: readonly [number, number, number],
+        proj: Float32Array,
+    ): void {
+        if (segments < 1) {
+            return;
+        }
+
+        const cache = this.ensureProgram(glManager);
+        const { setDivisor, drawArraysInstanced } = getInstancing(glManager);
+        gl.useProgram(cache.program);
+        gl.uniform2f(cache.u_resolution, gl.canvas.width, gl.canvas.height);
+        gl.uniform1f(
+            cache.u_line_width,
+            chart._pluginConfig.line_width_px * glManager.dpr,
+        );
+        gl.uniformMatrix4fv(cache.u_projection, false, proj);
+        gl.uniform4f(cache.u_color, color[0], color[1], color[2], 1.0);
+        gl.uniform1f(cache.u_interp_alpha, 1.0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, cache.cornerBuffer);
+        gl.enableVertexAttribArray(cache.a_corner);
+        gl.vertexAttribPointer(cache.a_corner, 1, gl.FLOAT, false, 0, 0);
+        setDivisor(cache.a_corner, 0);
+
+        gl.disableVertexAttribArray(cache.a_real_start);
+        gl.disableVertexAttribArray(cache.a_real_end);
+        gl.vertexAttrib1f(cache.a_real_start, 1.0);
+        gl.vertexAttrib1f(cache.a_real_end, 1.0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.enableVertexAttribArray(cache.a_start);
+        gl.enableVertexAttribArray(cache.a_end);
+        setDivisor(cache.a_start, 1);
+        setDivisor(cache.a_end, 1);
+        gl.vertexAttribPointer(
+            cache.a_start,
+            2,
+            gl.FLOAT,
+            false,
+            strideBytes,
+            firstByte,
+        );
+        gl.vertexAttribPointer(
+            cache.a_end,
+            2,
+            gl.FLOAT,
+            false,
+            strideBytes,
+            firstByte + strideBytes,
+        );
+
+        drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, segments);
+        setDivisor(cache.a_start, 0);
+        setDivisor(cache.a_end, 0);
     }
 
     destroy(chart: SeriesChart): void {

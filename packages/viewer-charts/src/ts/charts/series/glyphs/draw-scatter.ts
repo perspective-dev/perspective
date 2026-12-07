@@ -41,15 +41,18 @@ interface ScatterProgramCache {
  * faceted draw path uses them to dispatch per-facet sub-ranges via
  * `drawArrays(POINTS, first, count)`.
  */
+interface ScatterSeriesRange {
+    seriesId: number;
+    axis: 0 | 1;
+    first: number;
+    count: number;
+}
+
 interface ScatterBuffers {
     leftCount: number;
     rightCount: number;
-    seriesRanges: {
-        seriesId: number;
-        axis: 0 | 1;
-        first: number;
-        count: number;
-    }[];
+    seriesRanges: ScatterSeriesRange[];
+    bySeries: (ScatterSeriesRange | undefined)[];
 }
 
 /**
@@ -185,6 +188,7 @@ export class ScatterGlyph {
         // Series runs are contiguous within their bucket; record each
         // run's bucket-relative `[first, count)` for the faceted draw.
         const seriesRanges: ScatterBuffers["seriesRanges"] = [];
+        const bySeries: ScatterBuffers["bySeries"] = new Array(S);
         let leftWrite = 0;
         let rightWrite = leftCount;
         for (const s of scatterSeries) {
@@ -223,12 +227,15 @@ export class ScatterGlyph {
 
             const runEnd = s.axis === 1 ? rightWrite - leftCount : leftWrite;
             if (runEnd > runFirst) {
-                seriesRanges.push({
+                const range: ScatterSeriesRange = {
                     seriesId: s.seriesId,
                     axis: s.axis,
                     first: runFirst,
                     count: runEnd - runFirst,
-                });
+                };
+
+                seriesRanges.push(range);
+                bySeries[s.seriesId] = range;
             }
         }
 
@@ -262,7 +269,7 @@ export class ScatterGlyph {
             );
         }
 
-        this._buffers = { leftCount, rightCount, seriesRanges };
+        this._buffers = { leftCount, rightCount, seriesRanges, bySeries };
     }
 
     /**
@@ -298,34 +305,27 @@ export class ScatterGlyph {
             chart._pluginConfig.point_size_px * dpr,
         );
 
-        if (splitFilter !== undefined || aggRange !== undefined) {
+        if (splitFilter !== undefined) {
+            const P = Math.max(1, chart._splitPrefixes.length);
+            const kEnd = aggRange?.end ?? chart._aggregates.length - 1;
+            for (let k = aggRange?.start ?? 0; k <= kEnd; k++) {
+                const r = buf.bySeries[k * P + splitFilter];
+                if (r) {
+                    drawRange(gl, cache, r, projLeft, projRight);
+                }
+            }
+
+            return;
+        }
+
+        if (aggRange !== undefined) {
             for (const r of buf.seriesRanges) {
-                if (
-                    splitFilter !== undefined &&
-                    chart._series[r.seriesId].splitIdx !== splitFilter
-                ) {
-                    continue;
-                }
-
                 const aggIdx = chart._series[r.seriesId].aggIdx;
-                if (
-                    aggRange !== undefined &&
-                    (aggIdx < aggRange.start || aggIdx > aggRange.end)
-                ) {
+                if (aggIdx < aggRange.start || aggIdx > aggRange.end) {
                     continue;
                 }
 
-                drawBucket(
-                    gl,
-                    cache,
-                    r.axis === 1 ? cache.posRightBuffer : cache.posLeftBuffer,
-                    r.axis === 1
-                        ? cache.colorRightBuffer
-                        : cache.colorLeftBuffer,
-                    r.count,
-                    r.axis === 1 ? projRight : projLeft,
-                    r.first,
-                );
+                drawRange(gl, cache, r, projLeft, projRight);
             }
 
             return;
@@ -364,6 +364,24 @@ export class ScatterGlyph {
         this._program = null;
         this._buffers = null;
     }
+}
+
+function drawRange(
+    gl: GL,
+    cache: ScatterProgramCache,
+    r: ScatterSeriesRange,
+    projLeft: Float32Array,
+    projRight: Float32Array,
+): void {
+    drawBucket(
+        gl,
+        cache,
+        r.axis === 1 ? cache.posRightBuffer : cache.posLeftBuffer,
+        r.axis === 1 ? cache.colorRightBuffer : cache.colorLeftBuffer,
+        r.count,
+        r.axis === 1 ? projRight : projLeft,
+        r.first,
+    );
 }
 
 function drawBucket(

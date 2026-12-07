@@ -413,6 +413,12 @@ export interface PluginConfig {
      */
     ohlc_line_width_px: number;
 
+    /** How many rows above its baseline a Ridgeline ridge reaches, beyond its own row. */
+    ridge_overlap: number;
+
+    /** Whether Ridgeline ridges share one value domain or each scale to their own maximum. */
+    ridge_scale: "shared" | "independent";
+
     /**
      * density splat radius in CSS pixels. Each data point is
      * rasterized as a soft disk of this radius into the accumulation
@@ -586,6 +592,8 @@ export const DEFAULT_PLUGIN_CONFIG: PluginConfig = {
     group_pad: 0,
     wick_width_px: 1.0,
     ohlc_line_width_px: 1.0,
+    ridge_overlap: 1,
+    ridge_scale: "shared",
     gradient_radius_px: 32.0,
     gradient_intensity: 0.6,
     gradient_heat_max: 4.0,

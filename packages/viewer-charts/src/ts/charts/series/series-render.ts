@@ -63,6 +63,13 @@ import {
     leftColumnLayouts,
     type FacetGrid,
 } from "../../layout/facet-grid.ts";
+import {
+    buildRidgeStack,
+    pinRidgeRows,
+    type RidgeStack,
+} from "../../layout/ridge-stack.ts";
+import { parseCSSColorAlpha, parseCSSColorToVec3 } from "../../utils/css.ts";
+import type { Theme } from "../../theme/theme.ts";
 import { drawFacetTitle } from "../../axis/facet-chrome.ts";
 import { getScaledContext, initCanvas } from "../../axis/canvas.ts";
 import { buildBarTooltipLines } from "./series-interact.ts";
@@ -507,6 +514,26 @@ export function renderBarFrame(
         }
     }
 
+    if (
+        chart._ridgeline &&
+        chart._facetActive &&
+        chart._splitPrefixes.length > 1
+    ) {
+        renderRidgelineFrame(chart, glManager, {
+            horizontal,
+            numericCat,
+            cssWidth,
+            cssHeight,
+            visCatMin,
+            visCatMax,
+            visValMin,
+            visValMax,
+            visRightMin,
+            visRightMax,
+        });
+        return;
+    }
+
     // Facet-grid branch — one sub-plot per split group. Keys off the
     // build-time `_facetActive` stamp (NOT the live `_facetConfig`) so
     // this frame's render mode always matches the stack geometry the
@@ -771,6 +798,7 @@ function drawGlyphRuns(
     horizontal: boolean,
     hoveredSeriesId: number,
     splitFilter?: number,
+    ridgeFill?: Float32Array | null,
 ): void {
     const runs = chart._glyphRuns;
     const single = runs.length <= 1;
@@ -790,7 +818,19 @@ function drawGlyphRuns(
                         areaOpacity,
                         splitFilter,
                         aggRange,
+                        ridgeFill,
                     );
+
+                    if (ridgeFill !== undefined && splitFilter !== undefined) {
+                        drawRidgeOutlines(
+                            chart,
+                            gl,
+                            glManager,
+                            projLeft,
+                            splitFilter,
+                            run,
+                        );
+                    }
                 }
 
                 break;
@@ -840,6 +880,75 @@ function drawGlyphRuns(
                 break;
         }
     }
+}
+
+/**
+ * Stroke the top edge of each visible area strip in one ridge's run, reading the area glyph's own buffers.
+ */
+function drawRidgeOutlines(
+    chart: SeriesChart,
+    gl: WebGL2RenderingContext | WebGLRenderingContext,
+    glManager: WebGLContextManager,
+    proj: Float32Array,
+    p: number,
+    run: GlyphRun,
+): void {
+    const P = chart._splitPrefixes.length;
+    for (let k = run.aggStart; k <= run.aggEnd; k++) {
+        const seriesId = k * P + p;
+        const entry = chart._glyphs.areas.stripsOf(seriesId);
+        if (!entry || chart._hiddenSeries.has(seriesId)) {
+            continue;
+        }
+
+        const color = chart._series[seriesId].color;
+        for (const strip of entry.strips) {
+            chart._glyphs.lines.drawStrided(
+                chart,
+                gl,
+                glManager,
+                entry.gpuBuffer,
+                strip.offsetBytes + 8,
+                16,
+                strip.vertexCount / 2 - 1,
+                color,
+                proj,
+            );
+        }
+    }
+}
+
+/**
+ * Opaque ridge fills at `seriesId * 3`, each series color mixed over the background at `areaOpacity`, or `null` when the background is translucent.
+ */
+function ridgeFillColors(
+    chart: SeriesChart,
+    theme: Theme,
+): Float32Array | null {
+    if (parseCSSColorAlpha(theme.backgroundColor) < 1) {
+        return null;
+    }
+
+    const cached = chart._ridgeFill;
+    if (
+        cached &&
+        cached.theme === theme &&
+        cached.palette === chart._paletteCache
+    ) {
+        return cached.colors;
+    }
+
+    const bg = parseCSSColorToVec3(theme.backgroundColor);
+    const a = theme.areaOpacity;
+    const colors = new Float32Array(chart._series.length * 3);
+    for (const s of chart._series) {
+        for (let c = 0; c < 3; c++) {
+            colors[s.seriesId * 3 + c] = bg[c] + (s.color[c] - bg[c]) * a;
+        }
+    }
+
+    chart._ridgeFill = { colors, palette: chart._paletteCache, theme };
+    return colors;
 }
 
 /**
@@ -1083,6 +1192,149 @@ function renderFacetedBarFrame(
 }
 
 /**
+ * Ridgeline frame: every split is one ridge, drawn back to front in an overlapping strip of a single plot, under one shared category axis.
+ */
+function renderRidgelineFrame(
+    chart: SeriesChart,
+    glManager: WebGLContextManager,
+    ctx: FacetedFrameCtx,
+): void {
+    const gl = glManager.gl;
+    const dpr = glManager.dpr;
+    const theme = chart._resolveTheme();
+    const cfg = chart._pluginConfig;
+    const { numericCat, cssWidth, cssHeight, visCatMin, visCatMax } = ctx;
+    const ridgeDomain = chart._ridgeDomain;
+    if (!ridgeDomain) {
+        return;
+    }
+
+    const M = chart._aggregates.length;
+    const hasLegend = M > 1;
+    const overlap = Math.min(4, Math.max(0, cfg.ridge_overlap ?? 1)) || 0;
+    const catDomain: CategoricalDomain = {
+        levels: chart._rowPaths,
+        numRows: chart._numCategories,
+        levelLabels: chart._effectiveGroupBy.slice(),
+        positions: groupedCategoryPositions(chart),
+    };
+
+    const leftExtra = measureCategoricalAxisWidth(ridgeDomain);
+    const rightExtra = legendRightGutter(cfg, hasLegend, 80, M);
+    const bottomExtra = numericCat
+        ? 24
+        : measureCategoricalAxisHeight(
+              catDomain,
+              Math.max(1, cssWidth - leftExtra - 16 - rightExtra),
+          );
+
+    const stack: RidgeStack = buildRidgeStack(chart._splitPrefixes, overlap, {
+        cssWidth,
+        cssHeight,
+        hasXLabel: chart._effectiveGroupBy.length > 0,
+        hasYLabel: true,
+        hasLegend,
+        leftExtra,
+        bottomExtra,
+        rightExtra,
+    });
+
+    const outer = stack.outer;
+    const plot = outer.plotRect;
+    outer.buildProjectionMatrix(
+        visCatMin,
+        visCatMax,
+        0,
+        1,
+        "y",
+        false,
+        undefined,
+        chart._categoryOrigin,
+        0,
+    );
+    pinRidgeRows(stack);
+
+    chart._ridgeStack = stack;
+    chart._facetGrid = {
+        cells: stack.cells,
+        legendRect:
+            hasLegend && resolveLegendMode(cfg, M) === "sidebar"
+                ? {
+                      x: plot.x + plot.width,
+                      y: 0,
+                      width: Math.max(1, cssWidth - plot.x - plot.width),
+                      height: plot.height + 10,
+                  }
+                : undefined,
+    };
+    chart._lastLayout = outer;
+    chart._zoomController?.updateLayout(outer);
+
+    const gridlineCanvas = chart._gridlineCanvas;
+    if (gridlineCanvas) {
+        chart._defer2D(() =>
+            renderBarGridlines(
+                gridlineCanvas,
+                outer,
+                chart._ridgeTicks,
+                theme,
+                dpr,
+                false,
+            ),
+        );
+    }
+
+    const independent = cfg.ridge_scale === "independent";
+    const ridgeMax = chart._ridgeMax;
+    const fill = ridgeFillColors(chart, theme);
+    const hovered = chart._series.length > 1 ? getHoveredBar(chart) : null;
+    clearAndSetupFrame(gl);
+    withScissor(gl, outer, dpr, () => {
+        for (let p = 0; p < stack.cells.length; p++) {
+            const own = independent ? (ridgeMax?.[p] ?? 0) : 0;
+            const proj = stack.cells[p].layout.buildProjectionMatrix(
+                visCatMin,
+                visCatMax,
+                own > 0 ? Math.min(0, ctx.visValMin) : ctx.visValMin,
+                own > 0 ? own : ctx.visValMax,
+                "y",
+                true,
+                undefined,
+                chart._categoryOrigin,
+                0,
+            );
+
+            drawGlyphRuns(
+                chart,
+                gl,
+                glManager,
+                proj,
+                proj,
+                theme.areaOpacity,
+                false,
+                hovered && hovered.splitIdx === p ? hovered.seriesId : -1,
+                p,
+                fill,
+            );
+        }
+    });
+
+    chart._lastXDomain = catDomain;
+    chart._lastYDomain = {
+        min: ctx.visValMin,
+        max: ctx.visValMax,
+        label: chart._primaryValueLabel,
+    };
+    chart._lastYTicks = computeNiceTicks(ctx.visValMin, ctx.visValMax, 6);
+    chart._lastAltYDomain = null;
+    chart._lastAltYTicks = null;
+    chart._lastCatTicks = numericCat
+        ? computeNiceTicks(visCatMin, visCatMax, 6)
+        : null;
+    chart._defer2D(() => renderBarChromeOverlay(chart));
+}
+
+/**
  * Resolve the `PlotLayout` a record renders in: the record's facet
  * cell in faceted frames, the single plot layout otherwise. Tooltip /
  * pin positioning must map through this so faceted anchors land in the
@@ -1117,32 +1369,23 @@ function paintBarChromeOverlay(chart: SeriesChart): void {
         return;
     }
 
+    if (chart._ridgeline && chart._facetGrid && chart._ridgeStack) {
+        renderRidgelineChromeOverlay(
+            chart,
+            chart._facetGrid,
+            chart._ridgeStack,
+        );
+        return;
+    }
+
     if (chart._facetGrid) {
         renderFacetedBarChromeOverlay(chart);
         return;
     }
 
     const theme = chart._resolveTheme();
-    let catAxis: BarCategoryAxis;
-    if (
-        chart._categoryAxisMode === "numeric" &&
-        chart._numericCategoryDomain &&
-        chart._lastCatTicks
-    ) {
-        catAxis = {
-            mode: "numeric",
-            domain: {
-                min: chart._numericCategoryDomain.min,
-                max: chart._numericCategoryDomain.max,
-                isDate: chart._numericCategoryDomain.isDate,
-                label: chart._numericCategoryDomain.label,
-                dateModifiers: chart._numericCategoryDomain.dateModifiers,
-            },
-            ticks: chart._lastCatTicks,
-        };
-    } else if (chart._lastXDomain) {
-        catAxis = { mode: "category", domain: chart._lastXDomain };
-    } else {
+    const catAxis = barCategoryAxis(chart);
+    if (!catAxis) {
         return;
     }
 
@@ -1206,6 +1449,64 @@ function paintBarChromeOverlay(chart: SeriesChart): void {
 
     renderBarLegend(chart);
 
+    if (getHoveredBar(chart)) {
+        renderBarTooltipCanvas(chart);
+    }
+}
+
+/**
+ * The category-axis descriptor of the last frame, numeric or categorical, or `null` before the first frame.
+ */
+function barCategoryAxis(chart: SeriesChart): BarCategoryAxis | null {
+    if (
+        chart._categoryAxisMode === "numeric" &&
+        chart._numericCategoryDomain &&
+        chart._lastCatTicks
+    ) {
+        return {
+            mode: "numeric",
+            domain: {
+                min: chart._numericCategoryDomain.min,
+                max: chart._numericCategoryDomain.max,
+                isDate: chart._numericCategoryDomain.isDate,
+                label: chart._numericCategoryDomain.label,
+                dateModifiers: chart._numericCategoryDomain.dateModifiers,
+            },
+            ticks: chart._lastCatTicks,
+        };
+    }
+
+    return chart._lastXDomain
+        ? { mode: "category", domain: chart._lastXDomain }
+        : null;
+}
+
+/**
+ * Chrome overlay for the Ridgeline frame: the shared category axis, ridge labels on the left, the aggregate legend and the tooltip.
+ */
+function renderRidgelineChromeOverlay(
+    chart: SeriesChart,
+    grid: FacetGrid,
+    stack: RidgeStack,
+): void {
+    const catAxis = barCategoryAxis(chart);
+    if (!catAxis || !chart._ridgeDomain) {
+        return;
+    }
+
+    renderBarAxesChrome(
+        chart._chromeCanvas!,
+        catAxis,
+        { mode: "category", domain: chart._ridgeDomain },
+        stack.outer,
+        chart._resolveTheme(),
+        chart._glManager?.dpr ?? 1,
+        undefined,
+        false,
+        { category: chart.getColumnFormatter(chart._groupBy[0], "tick") },
+    );
+
+    renderFacetedBarLegend(chart, grid);
     if (getHoveredBar(chart)) {
         renderBarTooltipCanvas(chart);
     }
@@ -1731,7 +2032,9 @@ function renderBarTooltipCanvas(chart: SeriesChart): void {
     });
     renderAxisHoverIndicators(
         chart._chromeCanvas,
-        layout,
+        chart._ridgeline && chart._facetGrid && chart._ridgeStack
+            ? chart._ridgeStack.outer
+            : layout,
         theme,
         dpr,
         indicators,

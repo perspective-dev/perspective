@@ -16,6 +16,11 @@ regular-table {
     margin: 12px 0 0 12px;
     font-family: inherit;
     --psp-datagrid--hover--border-color: var(--psp-inactive--color, #c5c9d080);
+    --psp-datagrid--zebra--color: color-mix(
+        in srgb,
+        var(--psp--color) 6%,
+        transparent
+    );
 
     div[tabindex] {
         outline: none;

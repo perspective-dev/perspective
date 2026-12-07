@@ -37,7 +37,8 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "X/Y 散点图";
     --psp-plugin-name--y-scatter--content: "Y 散点图";
     --psp-plugin-name--y-area--content: "Y 面积图";
-    --psp-plugin-name--box-plot--content: "箱线图";
+    --psp-plugin-name--ridgeline--content: "山脊图";
+    --psp-plugin-name--box--content: "箱线图";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "蜡烛图";
     --psp-plugin-name--density--content: "密度图";
@@ -81,6 +82,7 @@ perspective-viewer {
     --psp-label--color--content: "颜色";
     --psp-label--palette--content: "调色板";
     --psp-label--gradient--content: "渐变";
+    --psp-label--color-mode--content: "颜色模式";
     --psp-label--timezone--content: "时区";
     --psp-label--date-style--content: "日期样式";
     --psp-label--time-style--content: "时间风格";
@@ -213,6 +215,8 @@ perspective-viewer {
     --psp-label--group-pad--content: "分组间距";
     --psp-label--wick-width-px--content: "影线宽度";
     --psp-label--ohlc-line-width-px--content: "OHLC线宽";
+    --psp-label--ridge-overlap--content: "山脊重叠";
+    --psp-label--ridge-scale--content: "山脊比例";
     --psp-label--include-zero--content: "包含零";
     --psp-label--domain-mode--content: "域模式";
     --psp-label--gradient-color-mode--content: "颜色模式";

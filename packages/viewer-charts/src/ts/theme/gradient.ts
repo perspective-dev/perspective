@@ -401,3 +401,63 @@ export function buildGradientLUT(
 
     return out;
 }
+
+/**
+ * A three-stop gradient that fans `rgb` (`[0, 1]` channels) `degrees` down and up in HSL hue, with `rgb` itself at the midpoint, as the datagrid's bar gradient does.
+ */
+export function hueSpreadStops(
+    rgb: [number, number, number],
+    degrees = 15,
+): GradientStop[] {
+    const [h, s, l] = rgbToHsl(rgb);
+    const lo = hslToRgb(h - degrees, s, l);
+    const hi = hslToRgb(h + degrees, s, l);
+    return [
+        { offset: 0, color: [lo[0], lo[1], lo[2], 1] },
+        { offset: 0.5, color: [rgb[0], rgb[1], rgb[2], 1] },
+        { offset: 1, color: [hi[0], hi[1], hi[2], 1] },
+    ];
+}
+
+function rgbToHsl([r, g, b]: [number, number, number]): [
+    number,
+    number,
+    number,
+] {
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    if (d === 0) {
+        return [0, 0, l];
+    }
+
+    const s = d / (1 - Math.abs(2 * l - 1));
+    const h =
+        max === r
+            ? ((g - b) / d + (g < b ? 6 : 0)) * 60
+            : max === g
+              ? ((b - r) / d + 2) * 60
+              : ((r - g) / d + 4) * 60;
+    return [h, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const hp = (((h % 360) + 360) % 360) / 60;
+    const x = c * (1 - Math.abs((hp % 2) - 1));
+    const m = l - c / 2;
+    const [r, g, b] =
+        hp < 1
+            ? [c, x, 0]
+            : hp < 2
+              ? [x, c, 0]
+              : hp < 3
+                ? [0, c, x]
+                : hp < 4
+                  ? [0, x, c]
+                  : hp < 5
+                    ? [x, 0, c]
+                    : [c, 0, x];
+    return [r + m, g + m, b + m];
+}

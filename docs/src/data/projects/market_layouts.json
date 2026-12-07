@@ -32,6 +32,51 @@
         "aggregates": {}
     },
     {
+        "columns_config": {},
+        "plugin": "Ridgeline",
+        "plugin_config": {},
+        "table": "market",
+        "title": "Ridgeline Orders",
+        "group_by": ["bucket(\"timestamp\", 'm')"],
+        "split_by": ["bucket(\"price\", 0.5)"],
+        "sort": [],
+        "filter": [],
+        "group_rollup_mode": "flat",
+        "split_rollup_mode": "flat",
+        "expressions": {
+            "bucket(\"timestamp\", 'm')": "bucket(\"timestamp\", 'm')",
+            "bucket(\"price\", 0.5)": "bucket(\"price\", 0.5)",
+            "if(\"side\"=='sell'){null}else{1}": "if(\"side\"=='sell'){null}else{1}",
+            "if(\"side\"=='buy'){null}else{1} 1": "if(\"side\"=='buy'){null}else{-1}"
+        },
+        "columns": [
+            "if(\"side\"=='sell'){null}else{1}",
+            "if(\"side\"=='buy'){null}else{1} 1"
+        ],
+        "aggregates": {}
+    },
+        {
+        "columns_config": {},
+        "plugin": "Ridgeline",
+        "plugin_config": {},
+        "table": "market",
+        "title": "Ridgeline Volume",
+        "group_by": ["bucket(\"timestamp\", 'm')"],
+        "split_by": ["bucket(\"price\", 0.5)"],
+        "sort": [],
+        "filter": [],
+        "group_rollup_mode": "flat",
+        "split_rollup_mode": "flat",
+        "expressions": {
+            "bucket(\"timestamp\", 'm')": "bucket(\"timestamp\", 'm')",
+            "bucket(\"price\", 0.5)": "bucket(\"price\", 0.5)"
+        },
+        "columns": [
+            "side"
+        ],
+        "aggregates": {"side": "count"}
+    },
+    {
         "plugin": "Y Scatter",
         "plugin_config": {},
         "title": "Closed Orders ((s) bucket)",

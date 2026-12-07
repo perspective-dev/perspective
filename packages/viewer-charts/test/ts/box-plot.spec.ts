@@ -42,14 +42,14 @@ async function captureClicks(page: Page): Promise<void> {
     });
 }
 
-test.describe("Box Plot", () => {
+test.describe("Box", () => {
     test.beforeEach(async ({ page }) => {
         await gotoBasic(page);
     });
 
     test("the tooltip lists only the filled slots", async ({ page }) => {
         await restoreChart(page, {
-            plugin: "Box Plot",
+            plugin: "Box",
             columns: ["Sales", "Sales 1", "Sales 2"],
             expressions: EXPRESSIONS,
             aggregates: AGGREGATES,
@@ -71,7 +71,7 @@ test.describe("Box Plot", () => {
         page,
     }) => {
         await restoreChart(page, {
-            plugin: "Box Plot",
+            plugin: "Box",
             columns: ["Sales", "Sales 1", "Sales 2", "Sales 3", "Sales 4"],
             expressions: EXPRESSIONS,
             aggregates: AGGREGATES,
@@ -83,17 +83,20 @@ test.describe("Box Plot", () => {
         const tooltips = await sweepPinnedTooltips(page, { minDistinct: 1 });
         expect(tooltips.length).toBeGreaterThan(0);
 
+        await expect
+            .poll(() => page.evaluate(() => (window as any).__boxClicks.length))
+            .toBeGreaterThan(0);
+
         const clicks = await page.evaluate(
             () => (window as any).__boxClicks as any[],
         );
-        expect(clicks.length).toBeGreaterThan(0);
         const detail = clicks[clicks.length - 1];
         const columns = detail.config.filter.map((x: unknown[]) => x[0]);
         expect(detail.column_names).toEqual(["Sales"]);
         expect(columns).toEqual(["Category", "Region"]);
     });
 
-    test("switching to Box Plot aggregates the column it places by median", async ({
+    test("switching to Box aggregates the column it places by median", async ({
         page,
     }) => {
         await restoreChart(page, {
@@ -102,7 +105,7 @@ test.describe("Box Plot", () => {
             group_by: ["Category"],
         } as ViewerConfigUpdate);
 
-        await restoreChart(page, { plugin: "Box Plot" } as ViewerConfigUpdate);
+        await restoreChart(page, { plugin: "Box" } as ViewerConfigUpdate);
         const config = await page.evaluate(() =>
             (document.querySelector("perspective-viewer") as any).save(),
         );

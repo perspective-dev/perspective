@@ -13,14 +13,18 @@
 import {
     parseCssColorList,
     parseCssColorStrict,
+    hueSpreadStops,
+    parseCssGradientStrict,
+    sampleGradient,
+    type GradientStop,
 } from "../../theme/gradient.ts";
 
 export type ChartType = "bar" | "line" | "scatter" | "area";
 
 /**
- * Per-column interpolation mode for line / area glyphs.
+ * Per-column null handling for line / area glyphs: gap, linear bridge, half-opacity bridge (lines), or drawn at zero (areas).
  */
-export type InterpolateMode = "skip" | "solid" | "transparent";
+export type InterpolateMode = "skip" | "solid" | "transparent" | "zero";
 
 /**
  * Per-column entry inside the viewer's `columns_config` map.
@@ -44,8 +48,7 @@ export interface ColumnChartConfig {
     alt_axis?: boolean;
 
     /**
-     * Interpolation mode for line / area glyphs. See
-     * {@link InterpolateMode}. Default `"skip"`. No effect on bar / scatter.
+     * Interpolation mode for line / area glyphs, default `"skip"`; lines treat `"zero"` as `"solid"` and areas treat `"transparent"` as `"solid"`.
      */
     interpolate?: InterpolateMode;
 
@@ -60,7 +63,22 @@ export interface ColumnChartConfig {
      * series — the `split_by` shape.
      */
     palette?: string;
+
+    /**
+     * Ridgeline only: one `color` for every ridge (`"single"`, the default), one `gradient` sample per ridge, or one `palette` entry per ridge.
+     */
+    color_mode?: RidgeColorMode;
+
+    /**
+     * Ridgeline `color_mode: "gradient"`: the gradient sampled top ridge to bottom.
+     */
+    gradient?: string;
 }
+
+/**
+ * How a Ridgeline column colors its ridges.
+ */
+export type RidgeColorMode = "single" | "gradient" | "series";
 
 /**
  * Resolve the render glyph for an aggregate base name. Lookup key is the
@@ -177,9 +195,81 @@ export function resolveInterpolate(
     }
 
     const mode = cfg?.[aggName]?.interpolate;
-    if (mode === undefined || chartType === "area") {
+    if (mode === undefined) {
+        return "skip";
+    }
+
+    if (
+        (chartType === "area" && mode === "transparent") ||
+        (chartType === "line" && mode === "zero")
+    ) {
         return "solid";
     }
 
     return mode;
+}
+
+const GRADIENT_PARSE_CACHE = new Map<string, GradientStop[] | null>();
+
+function parseGradientCached(src: string): GradientStop[] | null {
+    let parsed = GRADIENT_PARSE_CACHE.get(src);
+    if (parsed === undefined) {
+        parsed = parseCssGradientStrict(src);
+        if (GRADIENT_PARSE_CACHE.size > 256) {
+            GRADIENT_PARSE_CACHE.clear();
+        }
+
+        GRADIENT_PARSE_CACHE.set(src, parsed);
+    }
+
+    return parsed;
+}
+
+/**
+ * A Ridgeline series color under its column's `color_mode`: the column `color` (else `themed`), a `palette` entry per ridge, or a `gradient` sample at the ridge's position from top to bottom, where the default gradient fans `themed` across a little hue.
+ */
+export function resolveRidgeColor(
+    series: { aggName: string; splitIdx: number },
+    ridges: number,
+    themed: [number, number, number],
+    theme: {
+        seriesPalette: [number, number, number][];
+        gradientStops: GradientStop[];
+    },
+    cfg: Record<string, ColumnChartConfig> | undefined,
+): [number, number, number] {
+    const entry = cfg?.[series.aggName];
+    const p = series.splitIdx;
+    const t = ridges > 1 ? p / (ridges - 1) : 0.5;
+    switch (entry?.color_mode) {
+        case "series": {
+            const own =
+                typeof entry.palette === "string"
+                    ? parsePaletteCached(entry.palette)
+                    : null;
+            const palette = own && own.length > 0 ? own : theme.seriesPalette;
+            if (palette.length > 0) {
+                return palette[p % palette.length];
+            }
+
+            const c = sampleGradient(theme.gradientStops, t);
+            return [c[0], c[1], c[2]];
+        }
+
+        case "gradient": {
+            const stops =
+                (typeof entry.gradient === "string"
+                    ? parseGradientCached(entry.gradient)
+                    : null) ?? hueSpreadStops(themed);
+            const c = sampleGradient(stops, t);
+            return [c[0], c[1], c[2]];
+        }
+
+        default:
+            return (
+                (typeof entry?.color === "string"
+                    ? parseCssColorStrict(entry.color)
+                    : null) ?? themed
+            );
+    }
 }

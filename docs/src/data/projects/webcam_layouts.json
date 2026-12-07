@@ -67,6 +67,25 @@
         }
     },
     {
+        "columns_config": {},
+        "plugin": "Ridgeline",
+        "plugin_config": {},
+        "table": "webcam",
+        "title": "Downsampled Ridgeline Cam",
+        "group_by": ["x"],
+        "split_by": ["y"],
+        "sort": [["y", "col desc"]],
+        "filter": [],
+        "group_rollup_mode": "flat",
+        "split_rollup_mode": "flat",
+        "expressions": {
+            "y": "bucket(-floor(\"index\" / 80), 3)",
+            "x": "bucket(-\"index\" % 80, 3)"
+        },
+        "columns": ["color"],
+        "aggregates": {}
+    },
+    {
         "plugin": "Y Bar",
         "plugin_config": {},
         "title": "Luminosity Histogram",

@@ -8,9 +8,9 @@ for `<perspective-viewer>`.
 Perspective is an open-source data grid, pivot table and charting component for 
 large, real-time and streaming datasets.
 
-Chart types: X Bar, Y Bar, Y Line, Y Area, Y Scatter, Box Plot, X/Y Scatter,
-X/Y Line, Heatmap, Treemap, Sunburst, Candlestick, OHLC, and tile-based Map
-Scatter, Map Line and Map Density.
+Chart types: X Bar, Y Bar, Y Line, Y Area, Y Scatter, Ridgeline, Box,
+X/Y Scatter, X/Y Line, Heatmap, Treemap, Sunburst, Candlestick, OHLC, and
+tile-based Map Scatter, Map Line and Map Density.
 
 - Rendered with WebGL, so scatter plots and heatmaps stay interactive at
   dataset sizes where SVG and canvas charts stall.
@@ -51,14 +51,43 @@ import "@perspective-dev/viewer-charts";
 await viewer.restore({ plugin: "Treemap", group_by: ["Category", "Sub-Category"], columns: ["Sales"] });
 ```
 
-`Box Plot` draws its median, quartiles and whiskers from five column slots
+`Ridgeline` draws one ridge per `split_by` value, stacked down the plot so that
+each ridge overlaps the one above it. The X axis is `group_by`. For a
+distribution per category, bucket the value in `group_by` and count it:
+
+```javascript
+await viewer.restore({
+    plugin: "Ridgeline",
+    group_by: ["Profit Bin"],
+    split_by: ["Sub-Category"],
+    columns: ["Profit"],
+    aggregates: { Profit: "count" },
+    expressions: { "Profit Bin": 'bucket("Profit", 20)' },
+    filter: [["Profit", ">", -200], ["Profit", "<", 200]],
+    columns_config: { Profit: { interpolate: "zero" } },
+});
+```
+
+An empty bucket arrives as `null`, and area glyphs leave a gap at `null` by
+default. `interpolate: "zero"` draws it at 0 instead, which is what an empty
+bucket means for a count.
+
+`plugin_config.ridge_overlap` sets how many rows above its own a ridge reaches,
+and `ridge_scale: "independent"` scales each ridge to its own maximum. Each
+column colors every ridge alike by default; `columns_config[col].color_mode`
+`"gradient"` samples `gradient` from the top ridge to the bottom one, and
+`"series"` takes one `palette` color per ridge. Both fall back to the theme. With
+`facet_mode: "last_group_by_grid"`, the last `group_by` level becomes the
+ridges instead of `split_by`.
+
+`Box` draws its median, quartiles and whiskers from five column slots
 (`Median`, `Q1`, `Q3`, `Low`, `High`), each an aggregate the engine computes.
 To summarize one column, alias it with rename expressions and give each alias
 its own aggregate:
 
 ```javascript
 await viewer.restore({
-    plugin: "Box Plot",
+    plugin: "Box",
     group_by: ["Category"],
     columns: ["Sales", "Sales 1", "Sales 2", "Sales 3", "Sales 4"],
     expressions: {

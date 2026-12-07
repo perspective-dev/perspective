@@ -36,6 +36,23 @@ async function saved_plugin_config(page: any) {
     });
 }
 
+async function row_backgrounds(page: any) {
+    return await page.evaluate(async () => {
+        const datagrid = document.querySelector(
+            "perspective-viewer-datagrid",
+        ) as any;
+
+        const background = (row: number) =>
+            getComputedStyle(
+                datagrid.regular_table.querySelector(
+                    `tbody tr:nth-child(${row}) td`,
+                ),
+            ).backgroundColor;
+
+        return { plain: background(1), striped: background(3) };
+    });
+}
+
 async function row_zebra_flags(page: any, count: number) {
     return await page.evaluate(async (count: number) => {
         const datagrid = document.querySelector(
@@ -170,6 +187,23 @@ test.describe("Datagrid plugin_config text and row options", () => {
             zebra_rows: 2,
             zebra_color: "#ff0000",
         });
+    });
+
+    test("zebra_rows stripes with the theme blend when zebra_color is unset", async ({
+        page,
+    }) => {
+        await goto_ready(page);
+        await restore_plugin_config(page, { zebra_rows: 2 });
+        expect(await saved_plugin_config(page)).toEqual({ zebra_rows: 2 });
+        const blend = await row_backgrounds(page);
+        expect(blend.striped).not.toEqual("rgba(0, 0, 0, 0)");
+        expect(blend.striped).not.toEqual(blend.plain);
+        await restore_plugin_config(page, {
+            zebra_rows: 2,
+            zebra_color: "#ff0000",
+        });
+
+        expect((await row_backgrounds(page)).striped).toEqual("rgb(255, 0, 0)");
     });
 
     test("zebra_color leaves the config when zebra_rows returns to 0", async ({

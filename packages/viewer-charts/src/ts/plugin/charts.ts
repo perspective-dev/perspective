@@ -206,6 +206,21 @@ const BOX_FIELDS: readonly PluginConfigField[] = [
     ...TOOLTIP_FIELDS,
 ];
 
+const RIDGELINE_FIELDS: readonly PluginConfigField[] = [
+    "facet_mode",
+    "series_zoom_mode",
+    "domain_mode",
+    "ridge_overlap",
+    "ridge_scale",
+    "line_width_px",
+    "point_size_px",
+    "band_inner_frac",
+    "bar_inner_pad",
+    "group_pad",
+    ...LEGEND_FIELDS,
+    ...TOOLTIP_FIELDS,
+];
+
 const TREE_FIELDS: readonly PluginConfigField[] = [
     ...LEGEND_FIELDS,
     ...TOOLTIP_FIELDS,
@@ -373,6 +388,22 @@ const CHARTS: ChartTypeConfig[] = [
         plugin_field_defaults: ZERO_ANCHORED_DEFAULTS,
     }),
     make(
+        "Ridgeline",
+        "ridgeline",
+        SERIES,
+        SELECT,
+        1,
+        Y_AXIS,
+        RIDGELINE_FIELDS,
+        {
+            group_by_role: "X Axis",
+            split_by_role: "Ridges",
+            facet_modes: ["grid", "last_group_by_grid"],
+            default_chart_type: "area",
+            plugin_field_defaults: { facet_mode: "grid", include_zero: true },
+        },
+    ),
+    make(
         "X/Y Scatter",
         "scatter",
         CART,
@@ -413,7 +444,7 @@ const CHARTS: ChartTypeConfig[] = [
         ...HEATMAP_ROLES,
         plugin_field_defaults: { legend_mode: "sidebar" },
     }),
-    make("Box Plot", "box-plot", FIN, TOGGLE, 1, BOX_NAMES, BOX_FIELDS, {
+    make("Box", "box", FIN, TOGGLE, 1, BOX_NAMES, BOX_FIELDS, {
         ...FIN_ROLES,
         aggregates: BOX_AGGREGATES,
         default_chart_type: "box",

@@ -37,7 +37,8 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "Dispersion X/Y";
     --psp-plugin-name--y-scatter--content: "Dispersion Y";
     --psp-plugin-name--y-area--content: "Aire Y";
-    --psp-plugin-name--box-plot--content: "Boîte à moustaches";
+    --psp-plugin-name--ridgeline--content: "Crêtes";
+    --psp-plugin-name--box--content: "Boîte à moustaches";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "Chandeliers";
     --psp-plugin-name--density--content: "Densité";
@@ -81,6 +82,7 @@ perspective-viewer {
     --psp-label--color--content: "Couleur";
     --psp-label--palette--content: "Palette";
     --psp-label--gradient--content: "Dégradé";
+    --psp-label--color-mode--content: "Mode de couleur";
     --psp-label--timezone--content: "Fuseau horaire";
     --psp-label--date-style--content: "Style de date";
     --psp-label--time-style--content: "Style d'heure";
@@ -213,6 +215,8 @@ perspective-viewer {
     --psp-label--group-pad--content: "Espacement des groupes";
     --psp-label--wick-width-px--content: "Largeur de mèche";
     --psp-label--ohlc-line-width-px--content: "Épaisseur ligne OHLC";
+    --psp-label--ridge-overlap--content: "Chevauchement des crêtes";
+    --psp-label--ridge-scale--content: "Échelle des crêtes";
     --psp-label--include-zero--content: "Inclure zéro";
     --psp-label--domain-mode--content: "Mode domaine";
     --psp-label--gradient-color-mode--content: "Mode couleur";

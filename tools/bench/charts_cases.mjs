@@ -109,10 +109,25 @@ export const CASES = [
         },
     },
     {
-        name: "Box Plot",
+        name: "Box",
         config: {
-            plugin: "Box Plot",
+            plugin: "Box",
             columns: ["Close", "Open", "High", "Low"],
+        },
+    },
+    {
+        name: "Ridgeline",
+        config: {
+            plugin: "Ridgeline",
+            columns: ["Profit"],
+            aggregates: { Profit: "count" },
+            group_by: ["Bin"],
+            split_by: ["Ridge"],
+            expressions: {
+                Bin: 'bucket("Profit", 0.6)',
+                Ridge: 'floor("Sales" / 4.5)',
+            },
+            columns_config: { Profit: { interpolate: "zero" } },
         },
     },
 ];

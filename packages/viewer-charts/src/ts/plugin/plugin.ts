@@ -10,7 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-import { colorsToCss, stopsToCss } from "../theme/gradient.ts";
+import { colorsToCss, hueSpreadStops, stopsToCss } from "../theme/gradient.ts";
 import type { View } from "@perspective-dev/client";
 import type {
     HTMLPerspectiveViewerElement,
@@ -143,6 +143,14 @@ const FIELD_SCHEMAS: Record<PluginConfigField, FieldSpec | (() => FieldSpec)> =
         group_pad: { kind: "Number", min: 0, max: 2, step: 0.01 },
         wick_width_px: { kind: "Number", min: 0.5, step: 0.5, max: 8 },
         ohlc_line_width_px: { kind: "Number", min: 0.5, step: 0.5, max: 8 },
+        ridge_overlap: { kind: "Number", min: 0, max: 4, step: 0.05 },
+        ridge_scale: {
+            kind: "Enum",
+            variants: [
+                { value: "shared", label: "Shared" },
+                { value: "independent", label: "Independent" },
+            ],
+        },
         gradient_radius_px: { kind: "Number", min: 2, step: 1, max: 256 },
         gradient_intensity: { kind: "Number", min: 0.05, step: 0.05, max: 4 },
         gradient_heat_max: { kind: "Number", min: 0.1, step: 0.1, max: 64 },
@@ -239,6 +247,8 @@ const PLUGIN_FIELD_GROUPS: ReadonlyArray<{
             "group_pad",
             "wick_width_px",
             "ohlc_line_width_px",
+            "ridge_overlap",
+            "ridge_scale",
         ],
     },
     {
@@ -688,8 +698,49 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                 def === "scatter" ||
                 def === "area";
 
-            if (is_series_glyph) {
-                const has_split = (viewer_config?.split_by?.length ?? 0) > 0;
+            const ridge_color_mode =
+                this._chartType.tag === "ridgeline"
+                    ? ((current_value?.color_mode as string | undefined) ??
+                      "single")
+                    : null;
+
+            if (ridge_color_mode !== null) {
+                fields.push({
+                    kind: "Enum",
+                    key: "color_mode",
+                    default: "single",
+                    variants: [
+                        { value: "single", label: "Single" },
+                        { value: "gradient", label: "Gradient" },
+                        { value: "series", label: "Series" },
+                    ],
+                });
+            }
+
+            const slot = (viewer_config?.columns ?? [])
+                .filter((c): c is string => !!c)
+                .indexOf(column_name);
+
+            if (ridge_color_mode === "gradient") {
+                fields.push({
+                    kind: "GradientStops",
+                    key: "gradient",
+                    default: stopsToCss(
+                        hueSpreadStops(
+                            this._themeSeriesColor(Math.max(0, slot)),
+                        ),
+                    ),
+                });
+            } else if (ridge_color_mode === "series") {
+                fields.push({
+                    kind: "Palette",
+                    key: "palette",
+                    default: this._themeSeriesPaletteHex(),
+                });
+            } else if (is_series_glyph) {
+                const has_split =
+                    (viewer_config?.split_by?.length ?? 0) > 0 &&
+                    this._chartType.tag !== "ridgeline";
                 if (has_split) {
                     fields.push({
                         kind: "Palette",
@@ -697,9 +748,6 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                         default: this._themeSeriesPaletteHex(),
                     });
                 } else {
-                    const slot = (viewer_config?.columns ?? [])
-                        .filter((c): c is string => !!c)
-                        .indexOf(column_name);
                     fields.push({
                         kind: "Color",
                         key: "color",
@@ -735,7 +783,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                 });
             }
 
-            if (is_series_glyph) {
+            if (is_series_glyph && this._chartType.tag !== "ridgeline") {
                 fields.push({
                     kind: "Bool",
                     key: "alt_axis",
@@ -755,6 +803,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                         ? [
                               { value: "skip", label: "Skip" },
                               { value: "solid", label: "Solid" },
+                              { value: "zero", label: "Zero" },
                           ]
                         : [
                               { value: "skip", label: "Skip" },
@@ -764,7 +813,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
                 fields.push({
                     kind: "Enum",
                     key: "interpolate",
-                    default: "solid",
+                    default: "skip",
                     variants,
                 });
             }
@@ -855,13 +904,15 @@ export class HTMLPerspectiveViewerWebGLPluginElement
     }
 
     private _themeSeriesColorHex(idx: number): string {
+        return vec3ToHexColor(this._themeSeriesColor(idx));
+    }
+
+    private _themeSeriesColor(idx: number): [number, number, number] {
         const theme = this._resolvedTheme();
         const count = Math.max(theme.seriesPalette.length, idx + 1);
-        return vec3ToHexColor(
-            resolvePalette(theme.seriesPalette, theme.gradientStops, count)[
-                idx
-            ],
-        );
+        return resolvePalette(theme.seriesPalette, theme.gradientStops, count)[
+            idx
+        ];
     }
 
     private _themeGradientStopsSpec(): string {

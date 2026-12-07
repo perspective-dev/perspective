@@ -35,7 +35,8 @@ perspective-viewer {
     --psp-plugin-name--x-y-scatter--content: "تشتت X/Y";
     --psp-plugin-name--y-scatter--content: "تشتت Y";
     --psp-plugin-name--y-area--content: "مساحة Y";
-    --psp-plugin-name--box-plot--content: "مخطط صندوقي";
+    --psp-plugin-name--ridgeline--content: "مخطط التلال";
+    --psp-plugin-name--box--content: "مخطط صندوقي";
     --psp-plugin-name--ohlc--content: "OHLC";
     --psp-plugin-name--candlestick--content: "شموع يابانية";
     --psp-plugin-name--density--content: "الكثافة";
@@ -76,6 +77,7 @@ perspective-viewer {
     --psp-label--color--content: "اللون";
     --psp-label--palette--content: "لوحة الألوان";
     --psp-label--gradient--content: "تدرج";
+    --psp-label--color-mode--content: "وضع اللون";
     --psp-label--timezone--content: "المنطقة الزمنية";
     --psp-label--date-style--content: "نمط التاريخ";
     --psp-label--time-style--content: "نمط الوقت";
@@ -215,6 +217,8 @@ perspective-viewer {
     --psp-label--group-pad--content: "تباعد المجموعات";
     --psp-label--wick-width-px--content: "عرض الفتيل";
     --psp-label--ohlc-line-width-px--content: "عرض خط OHLC";
+    --psp-label--ridge-overlap--content: "تداخل التلال";
+    --psp-label--ridge-scale--content: "مقياس التلال";
     --psp-label--include-zero--content: "تضمين الصفر";
     --psp-label--domain-mode--content: "وضع المجال";
     --psp-label--gradient-color-mode--content: "وضع اللون";

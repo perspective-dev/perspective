@@ -75,7 +75,7 @@ perspective-viewer-tab {
         url(../svg/bg-pattern.png);
 
     /* Plugin Selector */
-    --psp-plugin-selector--box-plot--content: url(../svg/mega-menu-icons-box-plot.svg);
+    --psp-plugin-selector--box--content: url(../svg/mega-menu-icons-box.svg);
     --psp-plugin-selector--candlestick--content: url(../svg/mega-menu-icons-candlestick.svg);
     --psp-plugin-selector--density--content: url(../svg/mega-menu-icons-density.svg);
     --psp-plugin-selector--heatmap--content: url(../svg/mega-menu-icons-heatmap.svg);
@@ -83,6 +83,7 @@ perspective-viewer-tab {
     --psp-plugin-selector--map-line--content: url(../svg/mega-menu-icons-map-line.svg);
     --psp-plugin-selector--map-density--content: url(../svg/mega-menu-icons-map-density.svg);
     --psp-plugin-selector--ohlc--content: url(../svg/mega-menu-icons-ohlc.svg);
+    --psp-plugin-selector--ridgeline--content: url(../svg/mega-menu-icons-ridgeline.svg);
     --psp-plugin-selector--sunburst--content: url(../svg/mega-menu-icons-sunburst.svg);
     --psp-plugin-selector--treemap--content: url(../svg/mega-menu-icons-treemap.svg);
     --psp-plugin-selector--x-bar--content: url(../svg/mega-menu-icons-x-bar.svg);

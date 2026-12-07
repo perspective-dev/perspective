@@ -107,13 +107,11 @@
                 background-color: var(--psp--background-color, #fdfffd);
             }
 
-            .plugin-select-item[data-plugin="Box Plot"] > .icon {
-                -webkit-mask-image: var(
-                    --psp-plugin-selector--box-plot--content
-                );
-                mask-image: var(--psp-plugin-selector--box-plot--content);
+            .plugin-select-item[data-plugin="Box"] > .icon {
+                -webkit-mask-image: var(--psp-plugin-selector--box--content);
+                mask-image: var(--psp-plugin-selector--box--content);
                 &:before {
-                    content: var(--psp-plugin-selector--box-plot--content);
+                    content: var(--psp-plugin-selector--box--content);
                     visibility: hidden;
                 }
             }
@@ -242,6 +240,17 @@
                 mask-image: var(--psp-plugin-selector--x-y-scatter--content);
                 &:before {
                     content: var(--psp-plugin-selector--x-y-scatter--content);
+                    visibility: hidden;
+                }
+            }
+
+            .plugin-select-item[data-plugin="Ridgeline"] > .icon {
+                -webkit-mask-image: var(
+                    --psp-plugin-selector--ridgeline--content
+                );
+                mask-image: var(--psp-plugin-selector--ridgeline--content);
+                &:before {
+                    content: var(--psp-plugin-selector--ridgeline--content);
                     visibility: hidden;
                 }
             }

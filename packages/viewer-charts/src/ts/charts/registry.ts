@@ -17,7 +17,7 @@ import {
 } from "./cartesian/cartesian.ts";
 import { TreemapChart } from "./treemap/treemap.ts";
 import { SunburstChart } from "./sunburst/sunburst.ts";
-import { SeriesChart, XBarChart } from "./series/series.ts";
+import { RidgelineChart, SeriesChart, XBarChart } from "./series/series.ts";
 import { HeatmapChart } from "./heatmap/heatmap.ts";
 import { CandlestickChart } from "./candlestick/candlestick.ts";
 import type { ChartImplementation } from "./chart.ts";
@@ -52,13 +52,14 @@ export const CHART_IMPLS: Record<string, () => Promise<ChartImplCtor>> = {
 
     // X Bar is the horizontal orientation of the same chart class.
     "x-bar": async () => XBarChart,
+    ridgeline: async () => RidgelineChart,
 
     // Both candlestick-family plugins share one impl; the render path
     // branches on `_defaultChartType` (set from `default_chart_type` in
     // the plugin config) to pick the glyph.
     candlestick: async () => CandlestickChart,
     ohlc: async () => CandlestickChart,
-    "box-plot": async () => CandlestickChart,
+    box: async () => CandlestickChart,
 
     // Map plugins. Dynamic-imported so the bundler splits the
     // `map/*` (tile fetch, cache, layer, shaders) and `charts/map/*`
