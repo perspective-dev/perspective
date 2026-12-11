@@ -97,6 +97,7 @@
 # Integrations
 
 - [FastAPI and Starlette](./integrations/fastapi.md)
+- [Robyn](./integrations/robyn.md)
 - [Next.js, Vue, Svelte and Angular](./integrations/frameworks.md)
 - [Kafka and other message queues](./integrations/kafka.md)
 

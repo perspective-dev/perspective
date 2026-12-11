@@ -6,6 +6,7 @@ Perspective's complete API is hosted on `docs.rs`:
     - [`perspective`](https://perspective-dev.github.io/python/index.html)
     - [`perspective.widget`](https://perspective-dev.github.io/python/perspective/widget.html)
     - [`perspective.handlers.aiohttp`](https://perspective-dev.github.io/python/perspective/handlers/aiohttp.html)
+    - [`perspective.handlers.robyn`](https://perspective-dev.github.io/python/perspective/handlers/robyn.html)
     - [`perspective.handlers.starlette`](https://perspective-dev.github.io/python/perspective/handlers/starlette.html)
     - [`perspective.handlers.tornado`](https://perspective-dev.github.io/python/perspective/handlers/tornado.html)
 - JavaScript API

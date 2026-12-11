@@ -597,6 +597,8 @@ importers:
 
   examples/python-remote-client: {}
 
+  examples/python-robyn: {}
+
   examples/python-starlette: {}
 
   examples/python-tornado:

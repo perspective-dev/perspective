@@ -61,9 +61,45 @@ await document.querySelector("perspective-viewer").load(table);
 
 Every connected viewer updates as `table.update()` is called.
 
+## Apps built on FastAPI
+
+Frameworks that run on a FastAPI application accept the same route, using
+`websocket_handler` from above.
+
+[NiceGUI](https://nicegui.io)'s `app` is a FastAPI application:
+
+```python
+from nicegui import app, ui
+
+app.add_api_websocket_route("/websocket", websocket_handler)
+ui.run()
+```
+
+[Gradio](https://www.gradio.app) mounts onto your FastAPI application:
+
+```python
+import gradio as gr
+
+with gr.Blocks() as demo:
+    gr.Markdown("# Prices")
+
+app = gr.mount_gradio_app(app, demo, path="/gradio")
+```
+
+[Reflex](https://reflex.dev) mounts its backend onto your FastAPI application,
+so the route is served on Reflex's backend port:
+
+```python
+import reflex as rx
+
+app = rx.App(api_transformer=fastapi_app)
+```
+
+where `fastapi_app` is the `FastAPI()` instance the route was added to.
+
 - [Hosting a WebSocket server](../how_to/python/websocket.md) — replicated vs
   server-only modes.
-- [Multithreading](../how_to/python/multithreading.md) — the `executor`
-  handler argument and `on_poll_request`.
+- [Multithreading](../how_to/python/multithreading.md) — how handlers use
+  threads, and `on_poll_request`.
 - [Real-time dashboards over WebSocket](../use_cases/real_time_dashboard.md)
 - [`python-starlette` example](https://github.com/perspective-dev/perspective/tree/master/examples/python-starlette)

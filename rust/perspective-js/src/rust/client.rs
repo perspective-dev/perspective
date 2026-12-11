@@ -222,6 +222,10 @@ impl Client {
 
 #[wasm_bindgen]
 impl Client {
+    /// The `Uint8Array` passed to `send_request` is a view into wasm memory
+    /// that is only valid until `send_request` returns, not until its
+    /// `Promise` resolves, so copy it (e.g. `buffer.slice()`) before the
+    /// first `await`.
     #[wasm_bindgen(constructor)]
     pub fn new(
         send_request: Function,

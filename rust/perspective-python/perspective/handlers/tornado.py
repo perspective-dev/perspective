@@ -10,9 +10,14 @@
 #  ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 #  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+import asyncio
+
 from tornado.websocket import WebSocketHandler, WebSocketClosedError
 from tornado.ioloop import IOLoop
+from tornado.log import app_log
 import perspective
+
+from perspective.handlers._session import open_session, pump
 
 __doc__ = """
 Perspective ships with a pre-built Tornado handler that makes integration with
@@ -132,10 +137,11 @@ class PerspectiveTornadoHandler(WebSocketHandler):
 
     # Arguments
 
-    -   `loop`: An optional `IOLoop` instance to use for scheduling IO calls,
-        defaults to `IOLoop.current()`.
-    -   `executor`: An optional executor for scheduling `perspective.Server`
-        message processing calls from websocket `Client`s.
+    -   `loop`: Unused, retained for compatibility.
+    -   `executor`: An optional executor for processing requests on servers
+        without a pull-based `new_session()`, such as virtual servers.
+    -   `max_queue_bytes`: The unsent response bytes past which a connection
+        is closed, defaulting to 256 MiB.
 
     # Examples
 
@@ -159,26 +165,22 @@ class PerspectiveTornadoHandler(WebSocketHandler):
         loop=None,
         executor=None,
         max_buffer_size=None,
+        max_queue_bytes=None,
     ):
         self.server = perspective_server
         self.loop = loop or IOLoop.current()
         self.executor = executor
+        self.max_queue_bytes = max_queue_bytes
         if max_buffer_size is not None:
             self.request.connection.stream.max_buffer_size = max_buffer_size
 
     def open(self):
-        def write(msg):
-            try:
-                self.write_message(msg, binary=True)
-            except WebSocketClosedError:
-                self.close()
-
-        def send_response(msg):
-            self.loop.add_callback(write, msg)
-
-        self.session = self.server.new_session(send_response)
+        self.session = open_session(self.server, self.executor, self.max_queue_bytes)
+        self._writer = asyncio.ensure_future(pump(self.session, self._write))
+        self._writer.add_done_callback(self._on_writer_done)
 
     def on_close(self) -> None:
+        self._writer.cancel()
         self.session.close()
         del self.session
 
@@ -186,7 +188,17 @@ class PerspectiveTornadoHandler(WebSocketHandler):
         if not isinstance(msg, bytes):
             return
 
-        if self.executor is None:
-            self.session.handle_request(msg)
-        else:
-            self.executor.submit(self.session.handle_request, msg)
+        self.session.submit(msg)
+
+    async def _write(self, msg):
+        await self.write_message(msg, binary=True)
+
+    def _on_writer_done(self, task):
+        if task.cancelled():
+            return
+
+        error = task.exception()
+        if error is not None and not isinstance(error, WebSocketClosedError):
+            app_log.error("Perspective session failed", exc_info=error)
+
+        self.close()

@@ -101,10 +101,11 @@ For a more complex example that offers distributed editing of the server
 dataset, see
 [client_server_editing.html](https://github.com/perspective-dev/perspective/blob/master/examples/python-tornado/client_server_editing.html).
 
-We also provide examples for Starlette/FastAPI and AIOHTTP:
+We also provide examples for Starlette/FastAPI, AIOHTTP and Robyn:
 
 - [Starlette Example Project](https://github.com/perspective-dev/perspective/tree/master/examples/python-starlette).
 - [AIOHTTP Example Project](https://github.com/perspective-dev/perspective/tree/master/examples/python-aiohttp).
+- [Robyn Example Project](https://github.com/perspective-dev/perspective/tree/master/examples/python-robyn).
 
 ## Server-only Mode
 

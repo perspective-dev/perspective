@@ -22,7 +22,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
-use super::session_sync::{PyConnectionSync, PySession};
+use super::session_sync::{DEFAULT_MAX_QUEUE_BYTES, PyConnectionSync, PySession};
 use crate::client::client_async::AsyncClient;
 use crate::py_err::ResultTClientErrorExt;
 
@@ -121,19 +121,39 @@ impl Server {
     ///
     /// # Arguments
     ///
-    /// - `session_handler` - An implementor of [`SessionHandler`] which will be
-    ///   invoked by the [`Server`] when a response message needs to be sent to
-    ///   the [`Client`]. The response itself should be passed to
-    ///   [`Client::handle_response`] eventually, though it may-or-may-not be in
-    ///   the same process.
-    pub fn new_session(&self, _py: Python, response_cb: Py<PyAny>) -> PySession {
-        let session = self
-            .server
-            .new_session(PyConnectionSync(response_cb.into()))
-            .block_on();
+    /// - `response_cb` - A callback which will be invoked by the [`Server`]
+    ///   when a response message needs to be sent to the [`Client`], or `None`
+    ///   for a pull-based [`Session`] driven by `submit` and `recv`.
+    /// - `max_queue_bytes` - The queued response bytes past which a pull-based
+    ///   [`Session`] fails, defaulting to 256 MiB.
+    #[pyo3(signature = (response_cb=None, max_queue_bytes=None))]
+    pub fn new_session(
+        &self,
+        _py: Python,
+        response_cb: Option<Py<PyAny>>,
+        max_queue_bytes: Option<usize>,
+    ) -> PyResult<PySession> {
+        match (response_cb, max_queue_bytes) {
+            (None, max_queue_bytes) => Ok(PySession::new_queued(
+                &self.server,
+                max_queue_bytes.unwrap_or(DEFAULT_MAX_QUEUE_BYTES),
+            )),
+            (Some(_), Some(_)) => Err(PyValueError::new_err(
+                "`max_queue_bytes` requires a session without `response_cb`",
+            )),
+            (Some(response_cb), None) => {
+                let session = self
+                    .server
+                    .new_session(PyConnectionSync(response_cb.into()))
+                    .block_on();
 
-        let session = Arc::new(std::sync::RwLock::new(Some(session)));
-        PySession { session }
+                let session = Arc::new(std::sync::RwLock::new(Some(session)));
+                Ok(PySession {
+                    session,
+                    queue: None,
+                })
+            },
+        }
     }
 
     /// Flush pending updates to this [`Server`], including notifications to

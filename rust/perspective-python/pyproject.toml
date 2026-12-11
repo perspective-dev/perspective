@@ -76,6 +76,7 @@ jupyter = ["anywidget>=0.9"]
 tornado = ["tornado>=5,<7"]
 aiohttp = ["aiohttp>=2,<4"]
 starlette = ["starlette<2"]
+robyn = ["robyn>=0.88,<1"]
 
 [tool.maturin]
 module-name = "perspective"

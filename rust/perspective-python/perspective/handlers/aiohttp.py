@@ -12,7 +12,8 @@
 
 from aiohttp import web, WSMsgType
 import perspective
-import asyncio
+
+from perspective.handlers._session import open_session, serve
 
 
 class PerspectiveAIOHTTPHandler(object):
@@ -32,6 +33,16 @@ class PerspectiveAIOHTTPHandler(object):
     [`SECURITY.md`](https://github.com/perspective-dev/perspective/blob/master/SECURITY.md)
     for the full threat model.
 
+    # Arguments
+
+    -   `perspective_server`: The server to host, defaulting to
+        `perspective.GLOBAL_SERVER`.
+    -   `request`: The aiohttp websocket upgrade `Request` to serve.
+    -   `executor`: An optional executor for processing requests on servers
+        without a pull-based `new_session()`, such as virtual servers.
+    -   `max_queue_bytes`: The unsent response bytes past which a connection
+        is closed, defaulting to 256 MiB.
+
     # Examples
 
     >>> server = Server()
@@ -47,23 +58,21 @@ class PerspectiveAIOHTTPHandler(object):
         self.server = kwargs.pop("perspective_server", perspective.GLOBAL_SERVER)
         self._request = kwargs.pop("request")
         self._executor = kwargs.pop("executor", None)
-        self._loop = kwargs.pop("loop", asyncio.get_event_loop())
+        self._max_queue_bytes = kwargs.pop("max_queue_bytes", None)
+        kwargs.pop("loop", None)
         super().__init__(**kwargs)
 
     async def run(self) -> web.WebSocketResponse:
-        def inner(msg):
-            self._loop.create_task(self._ws.send_bytes(msg))
-
-        self.session = self.server.new_session(inner)
+        self.session = open_session(self.server, self._executor, self._max_queue_bytes)
         try:
             self._ws = web.WebSocketResponse()
             await self._ws.prepare(self._request)
-            async for msg in self._ws:
-                if msg.type == WSMsgType.BINARY:
-                    if self._executor is not None:
-                        self._executor.submit(self.session.handle_request, msg.data)
-                    else:
-                        self.session.handle_request(msg.data)
+            await serve(self.session, self._read, self._ws.send_bytes)
         finally:
             self.session.close()
         return self._ws
+
+    async def _read(self, submit):
+        async for msg in self._ws:
+            if msg.type == WSMsgType.BINARY:
+                submit(msg.data)

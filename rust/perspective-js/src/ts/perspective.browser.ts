@@ -291,6 +291,10 @@ export function init_client(wasm: PerspectiveWasm, disable_stage_0 = false) {
  * Create a `Client` which sends requests through `send_request`; feed its
  * responses to `client.handle_response()`.
  *
+ * `buffer` is a view into wasm memory that is only valid until `send_request`
+ * returns, not until its `Promise` resolves, so copy it (e.g. `buffer.slice()`)
+ * before the first `await`.
+ *
  * # Examples
  *
  * ```javascript

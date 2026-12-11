@@ -102,13 +102,13 @@ def on_poll_request(lock, executor, perspective_server):
         executor.submit(poll_target, lock, perspective_server)
 
 
-def make_app(executor, perspective_server):
+def make_app(perspective_server):
     return tornado.web.Application(
         [
             (
                 r"/websocket",
                 perspective.handlers.tornado.PerspectiveTornadoHandler,
-                {"perspective_server": perspective_server, "executor": executor},
+                {"perspective_server": perspective_server},
             ),
             (
                 r"/(.*)",
@@ -130,7 +130,7 @@ if __name__ == "__main__":
     thread.start()
 
     loop = tornado.ioloop.IOLoop.current()
-    app = make_app(executor, perspective_server)
+    app = make_app(perspective_server)
     app.listen(8080)
     logging.warning("Listening on http://localhost:8080")
     loop.start()
