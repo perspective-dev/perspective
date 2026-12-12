@@ -38,7 +38,11 @@ export class HTMLPerspectiveViewerDatagridToolbarElement extends HTMLElement {
             "slot",
             panel ? `statusbar-extra-${panel}` : "statusbar-extra",
         );
-        this.attachShadow({ mode: "open" });
+        this.attachShadow({
+            mode: "open",
+            customElementRegistry: this.customElementRegistry ?? undefined,
+        });
+
         this.shadowRoot!.adoptedStyleSheets.push(stylesheet);
         this.shadowRoot!.innerHTML = `
             <div id="toolbar">

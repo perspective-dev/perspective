@@ -127,11 +127,11 @@ catalogs:
       specifier: '>17 <20'
       version: 19.3.1
     regular-layout:
-      specifier: '=0.8.1'
-      version: 0.8.1
+      specifier: '=0.9.0'
+      version: 0.9.0
     regular-table:
-      specifier: '=0.9.2'
-      version: 0.9.2
+      specifier: '=0.10.0'
+      version: 0.10.0
     stoppable:
       specifier: '=1.1.0'
       version: 1.1.0
@@ -931,7 +931,7 @@ importers:
         version: link:../../rust/perspective-viewer
       regular-table:
         specifier: 'catalog:'
-        version: 0.9.2
+        version: 0.10.0
     devDependencies:
       '@perspective-dev/esbuild-plugin':
         specifier: workspace:^
@@ -1098,7 +1098,7 @@ importers:
         version: 0.0.11
       regular-layout:
         specifier: 'catalog:'
-        version: 0.8.1
+        version: 0.9.0
     devDependencies:
       '@perspective-dev/esbuild-plugin':
         specifier: workspace:^
@@ -4145,11 +4145,11 @@ packages:
     resolution: {integrity: sha512-dYqgNSZbDwkaJ2ceRd9ojCGjBq+mOm9LmtXnAnEGyHhN/5R7iDW2TRw3h+o/jCFxus3P2LfWIIiwowAjANm7IA==}
     engines: {node: '>= 0.4'}
 
-  regular-layout@0.8.1:
-    resolution: {integrity: sha512-Y5ITsF4icnQgwLdphVMgbPG8ko2clTyYbrHHp3JP0ouO5e/4G+m1isS1mnPUO/hbq2mX0tahK4Ca8+LQNrUaTA==}
+  regular-layout@0.9.0:
+    resolution: {integrity: sha512-5N6qEjH8WeUEhPR9nGHgMSA8mmAg5DFi5d+8pxLpE6W8u1cns6ap8GsZvjIZ+XIe1e82uQvxrm+0VJB0AlhnLg==}
 
-  regular-table@0.9.2:
-    resolution: {integrity: sha512-E5EjrGEp6Pxo55nPCqv//gq4R6yyQZjUJby+PUT+k+eJd327MsZpar6Eem27fTTkzqV5I7BsvzArCySDnzl1Jg==}
+  regular-table@0.10.0:
+    resolution: {integrity: sha512-yfAxdCX3ZyjbFVdNSw31PAv7VwZQPZJGDPJNetd5M2WAd480RPh7SGCzb9hgwm+8DHDPk53dEt46w4/EcBlf6A==}
     engines: {node: '>=16'}
 
   relateurl@0.2.7:
@@ -8181,9 +8181,9 @@ snapshots:
       gopd: 1.2.0
       set-function-name: 2.0.2
 
-  regular-layout@0.8.1: {}
+  regular-layout@0.9.0: {}
 
-  regular-table@0.9.2: {}
+  regular-table@0.10.0: {}
 
   relateurl@0.2.7: {}
 

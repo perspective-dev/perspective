@@ -13,20 +13,32 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use wasm_bindgen::JsValue;
+
 use super::registry::*;
 use crate::config::PluginStaticConfig;
 use crate::js::plugin::*;
 
 #[derive(Default)]
 pub struct PluginStore {
+    registry: JsValue,
     plugins: Option<Vec<JsPerspectiveViewerPlugin>>,
     plugin_configs: Option<Vec<Rc<PluginStaticConfig>>>,
     plugin_records: Option<HashMap<String, Vec<String>>>,
 }
 
 impl PluginStore {
+    /// A store which creates plugins without an explicit registry in
+    /// `registry`.
+    pub fn new(registry: JsValue) -> Self {
+        Self {
+            registry,
+            ..Self::default()
+        }
+    }
+
     fn init_lazy(&mut self) {
-        let plugins = PLUGIN_REGISTRY.create_plugins();
+        let plugins = PLUGIN_REGISTRY.create_plugins(&self.registry);
         self.plugins = Some(plugins);
         self.plugin_configs = Some(PLUGIN_REGISTRY.plugin_configs());
         self.plugin_records = Some(PLUGIN_REGISTRY.available_plugin_names_by_category());

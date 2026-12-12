@@ -264,6 +264,38 @@ imported from a `<script type="module">`:
 </script>
 ```
 
+## Scoped custom element registries
+
+Importing `@perspective-dev/viewer` or a plugin registers its elements in the
+page's global `customElements` registry. To define them in a
+[scoped registry](https://developer.mozilla.org/en-US/docs/Web/API/CustomElementRegistry)
+instead, import each package's `components` entry, which registers nothing on
+import, and call its `defineCustomElements()`:
+
+```javascript
+import { defineCustomElements } from "@perspective-dev/viewer/components";
+import { defineCustomElements as defineDatagrid } from "@perspective-dev/viewer-datagrid/components";
+import { defineCustomElements as defineCharts } from "@perspective-dev/viewer-charts/components";
+
+const registry = new CustomElementRegistry();
+defineCustomElements(registry);
+defineDatagrid(registry);
+defineCharts(registry);
+
+const root = host.attachShadow({
+    mode: "open",
+    customElementRegistry: registry,
+});
+
+root.innerHTML = `<perspective-viewer></perspective-viewer>`;
+```
+
+A plugin must be defined in the same registry as the `<perspective-viewer>` it
+extends. The `components` entries are ESM builds, so the WebAssembly binaries
+are bootstrapped the same way as for the other
+[ESM builds](#esm-builds-with-a-bundler), and a theme stylesheet must be loaded
+inside the shadow root that contains the viewer.
+
 ## Node.js builds
 
 The Node.js runtime for the `@perspective-dev/client` module runs in-process by

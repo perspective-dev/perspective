@@ -23,13 +23,18 @@ const BUILD = [
         define: {
             global: "window",
         },
-        entryPoints: ["src/ts/index.ts"],
+        entryPoints: [
+            { in: "src/ts/index.ts", out: "perspective-viewer-summary" },
+            { in: "src/ts/components.ts", out: "components" },
+        ],
         plugins: [NodeModulesExternal()],
         format: "esm",
+        splitting: true,
+        chunkNames: "[name]-[hash]",
         loader: {
             ".css": "text",
         },
-        outfile: "dist/esm/perspective-viewer-summary.js",
+        outdir: "dist/esm",
     },
     {
         define: {

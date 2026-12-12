@@ -28,6 +28,10 @@
             "types": "./dist/esm/index.d.ts",
             "default": "./dist/esm/perspective-viewer-summary.js"
         },
+        "./components": {
+            "types": "./dist/esm/components.d.ts",
+            "default": "./dist/esm/components.js"
+        },
         "./dist/*": "./dist/*",
         "./package.json": "./package.json"
     },

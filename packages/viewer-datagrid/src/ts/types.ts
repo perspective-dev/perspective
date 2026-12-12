@@ -34,7 +34,7 @@ import type {
     ViewerConfig,
 } from "@perspective-dev/viewer";
 
-import type { RegularTableElement } from "regular-table";
+import type { RegularTableElement } from "regular-table/components";
 import type {
     CellMetadata,
     CellScalar,

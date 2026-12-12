@@ -17,6 +17,7 @@
 use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
+use super::layout_frame::LayoutFrame;
 use super::{MainPanel, MainPanelMsg, MainPanelProps, MenuOrigin};
 use crate::components::main_panel::panel_menu::PanelMenu;
 use crate::components::main_panel::panel_tab::PanelTab;
@@ -25,6 +26,7 @@ use crate::components::main_panel::status_bar::StatusBar;
 use crate::js::RegularLayout;
 use crate::session::TableLoadState;
 use crate::tasks::dismiss_render_warning_callback;
+use crate::ui::HostElement;
 use crate::utils::{css_ident, css_string};
 use crate::workspace::PanelId;
 
@@ -128,12 +130,7 @@ impl MainPanel {
                     // [theme="X"]` document rules, so it
                     // themes through the native cascade instead
                     // of a scraped/inlined `--psp-*` block.
-                    html! {
-                        <regular-layout-frame name={name.clone()} key={name.clone()} {class}>
-                            <slot name={name.clone()} />
-                            <slot name={format!("tab-{name}")} slot="tab" />
-                        </regular-layout-frame>
-                    }
+                    html! { <LayoutFrame key={name.clone()} name={name.clone()} {class} /> }
                 });
 
             // Per-panel tab titles: regular-layout's tabs render their label
@@ -170,11 +167,9 @@ impl MainPanel {
             let draggable = placed_count > 1;
             let single = !draggable;
             let on_select = {
-                let layout_ref = self.layout_ref.clone();
+                let layout = self.layout.clone();
                 Callback::from(move |id: String| {
-                    if let Some(el) = layout_ref.cast::<web_sys::HtmlElement>() {
-                        let _ = el.unchecked_ref::<RegularLayout>().select(&id);
-                    }
+                    let _ = layout.unchecked_ref::<RegularLayout>().select(&id);
                 })
             };
             // Close routes through the root `ClosePanel` (the same channel the
@@ -347,13 +342,13 @@ impl MainPanel {
             // orphaning its committed tree and attached listeners, and silently
             // re-booting the layout from `EMPTY_PANEL` (see `listener_target`).
             std::iter::once(html! {
-                <regular-layout
+                <HostElement
                     key="__regular_layout__"
-                    ref={self.layout_ref.clone()}
-                    style={title_style}
+                    element={web_sys::Element::from(self.layout.clone())}
+                    attributes={vec![("style", title_style)]}
                 >
                     { for cells }
-                </regular-layout>
+                </HostElement>
             })
             .chain(tabs)
             .chain(staging)

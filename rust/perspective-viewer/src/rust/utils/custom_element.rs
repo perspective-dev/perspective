@@ -15,9 +15,10 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(inline_js = r#"
+    const CLASSES = new Map();
+
     export function bootstrap(psp, name, clsname, statics, static_getters) {
-        if (customElements.get(name)) {
-            console.warn(`Custom element "${name}" is already registered; skipping duplicate registration (Perspective was loaded more than once on this page).`);
+        if (CLASSES.has(name)) {
             return;
         }
 
@@ -63,7 +64,36 @@ use wasm_bindgen::prelude::*;
             });
         }
 
-        customElements.define(name, x);
+        CLASSES.set(name, x);
+    }
+
+    export function bootstrap_plain(name) {
+        if (!CLASSES.has(name)) {
+            CLASSES.set(name, class extends HTMLElement {});
+        }
+    }
+
+    export function define(registry) {
+        for (const [name, cls] of CLASSES) {
+            const existing = registry.get(name);
+            if (existing === undefined) {
+                registry.define(name, cls);
+            } else if (existing !== cls) {
+                console.warn(`Custom element "${name}" is already registered; skipping duplicate registration (Perspective was loaded more than once on this page).`);
+            }
+        }
+    }
+
+    export function create_element(tag, registry) {
+        return document.createElement(tag, { customElementRegistry: registry ?? undefined });
+    }
+
+    export function attach_shadow(elem, registry) {
+        return elem.attachShadow({ mode: "open", customElementRegistry: registry ?? undefined });
+    }
+
+    export function registry_of(elem) {
+        return elem.customElementRegistry ?? undefined;
     }
 "#)]
 extern "C" {
@@ -75,6 +105,25 @@ extern "C" {
         statics: js_sys::Array,
         static_getters: js_sys::Array,
     ) -> JsValue;
+
+    #[wasm_bindgen(js_name = "bootstrap_plain")]
+    fn js_bootstrap_plain(name: &str);
+
+    #[wasm_bindgen(js_name = "define")]
+    fn js_define(registry: &JsValue);
+
+    #[wasm_bindgen(js_name = "create_element")]
+    fn js_create_element(tag: &str, registry: &JsValue) -> web_sys::Element;
+
+    #[wasm_bindgen(js_name = "attach_shadow")]
+    fn js_attach_shadow(elem: &web_sys::Element, registry: &JsValue) -> web_sys::ShadowRoot;
+
+    #[wasm_bindgen(js_name = "registry_of")]
+    fn js_registry_of(elem: &web_sys::Element) -> JsValue;
+}
+
+thread_local! {
+    static INTERNAL_REGISTRY: std::cell::RefCell<JsValue> = const { std::cell::RefCell::new(JsValue::UNDEFINED) };
 }
 
 /// A trait which allows the [`define_web_component`] method to create a
@@ -106,7 +155,8 @@ pub trait CustomElementMetadata {
     }
 }
 
-/// Register the Custom Element globally.
+/// Build the Custom Element class for `T`, to be registered by
+/// [`define_web_components`].
 pub fn define_web_component<T: CustomElementMetadata>(module: &JsValue) {
     js_bootstrap(
         module,
@@ -119,4 +169,43 @@ pub fn define_web_component<T: CustomElementMetadata>(module: &JsValue) {
             .map(JsValue::from)
             .collect(),
     );
+}
+
+/// Build an empty Custom Element class for `name`, to be registered by
+/// [`define_web_components`].
+pub fn define_plain_web_component(name: &str) {
+    js_bootstrap_plain(name);
+}
+
+/// Register every built Custom Element class with `registry`, skipping tag
+/// names it already defines.
+pub fn define_web_components(registry: &JsValue) {
+    js_define(registry);
+}
+
+/// Set the registry holding this crate's private element dependencies.
+pub fn set_internal_registry(registry: JsValue) {
+    INTERNAL_REGISTRY.with_borrow_mut(|x| *x = registry);
+}
+
+/// The registry holding this crate's private element dependencies.
+pub fn internal_registry() -> JsValue {
+    INTERNAL_REGISTRY.with_borrow(|x| x.clone())
+}
+
+/// The registry `elem` was created in.
+pub fn element_registry(elem: &web_sys::Element) -> JsValue {
+    js_registry_of(elem)
+}
+
+/// Create a `tag` element bound to `registry`, or to the global registry when
+/// `registry` is `undefined`.
+pub fn create_scoped_element(tag: &str, registry: &JsValue) -> web_sys::Element {
+    js_create_element(tag, registry)
+}
+
+/// Attach an open `ShadowRoot` to `elem` whose content resolves against
+/// `registry`.
+pub fn attach_scoped_shadow(elem: &web_sys::Element, registry: &JsValue) -> web_sys::ShadowRoot {
+    js_attach_shadow(elem, registry)
 }

@@ -54,10 +54,7 @@ impl MainPanel {
             return;
         }
 
-        let Some(el) = self.layout_ref.cast::<web_sys::HtmlElement>() else {
-            return;
-        };
-
+        let el = self.layout.clone();
         let layout: &RegularLayout = el.unchecked_ref();
         let Ok(mut tree) = layout.save().into_serde_ext::<Layout>() else {
             return;
@@ -130,10 +127,7 @@ impl MainPanel {
     /// (flipping each from `display:none` to a visible grid cell) and
     /// `removePanel` cells whose panels are gone.
     pub(super) fn reconcile(&mut self, ctx: &Context<Self>) {
-        let Some(el) = self.layout_ref.cast::<web_sys::HtmlElement>() else {
-            return;
-        };
-
+        let el = self.layout.clone();
         if self.listener_target.as_ref() != Some(&el) {
             if self.listener_target.is_some() {
                 self.inserted.clear();

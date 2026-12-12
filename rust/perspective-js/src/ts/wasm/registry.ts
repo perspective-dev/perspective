@@ -105,6 +105,8 @@ interface RegistryState {
     client_origin?: "client" | "viewer" | "glue";
     client_runtime?: ClientRuntime;
     viewer?: Promise<ClientRuntime>;
+    viewer_runtime?: ClientRuntime;
+    viewer_listeners?: ((runtime: ClientRuntime) => void)[];
     server?: Promise<ArrayBuffer | WebAssembly.Module>;
     migrate_binary?: Promise<ArrayBuffer | WebAssembly.Module>;
     validator?: Promise<Validator>;
@@ -230,7 +232,18 @@ async function select_server(
 
 function start_viewer(s: RegistryState) {
     s.consumed.add("viewer");
-    s.viewer = materialize(s.sources.viewer!).then(s.viewer_provider!);
+    s.viewer = materialize(s.sources.viewer!)
+        .then(s.viewer_provider!)
+        .then((runtime) => {
+            s.viewer_runtime = runtime;
+            const listeners = s.viewer_listeners ?? [];
+            s.viewer_listeners = undefined;
+            for (const listener of listeners) {
+                listener(runtime);
+            }
+
+            return runtime;
+        });
     if (s.client === undefined) {
         s.client = s.viewer;
         s.client_origin = "viewer";
@@ -430,6 +443,19 @@ export function provide_client_runtime(provider: RuntimeProvider) {
 export function provide_viewer_runtime(provider: RuntimeProvider) {
     const s = state();
     s.viewer_provider ??= provider;
+}
+
+/**
+ * Runs `listener` with the `viewer` role's runtime, at once if it has
+ * initialized and otherwise as it initializes, before `init()` resolves.
+ */
+export function on_viewer_runtime(listener: (runtime: ClientRuntime) => void) {
+    const s = state();
+    if (s.viewer_runtime !== undefined) {
+        listener(s.viewer_runtime);
+    } else {
+        (s.viewer_listeners ??= []).push(listener);
+    }
 }
 
 /**

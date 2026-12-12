@@ -35,6 +35,10 @@
             "types": "./dist/esm/index.d.ts",
             "default": "./dist/esm/perspective-viewer-charts.js"
         },
+        "./components": {
+            "types": "./dist/esm/components.d.ts",
+            "default": "./dist/esm/components.js"
+        },
         "./dist/*": "./dist/*",
         "./cdn/*": "./dist/cdn/*",
         "./esm/*": "./dist/esm/*",

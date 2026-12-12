@@ -26,7 +26,7 @@ import {
     type EditMode,
 } from "../types.ts";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
-import type { CellScalar } from "regular-table/dist/esm/types";
+import type { CellScalar } from "regular-table/dist/esm/types.js";
 
 // Mirror of the engine's window-aggregate result types (the
 // `GetFeaturesResp.window_aggregates` table in `server.cpp`): these

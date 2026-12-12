@@ -10,7 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-import { RegularTableElement } from "regular-table";
+import { RegularTableElement } from "regular-table/components";
 import { get_psp_type, type DatagridModel } from "../types.ts";
 import { CollectedHeaderRow } from "./types.ts";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";

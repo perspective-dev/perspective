@@ -311,11 +311,8 @@ impl PerspectiveViewerElement {
     #[doc(hidden)]
     #[wasm_bindgen(constructor)]
     pub fn new(elem: web_sys::HtmlElement) -> Self {
-        let init = web_sys::ShadowRootInit::new(web_sys::ShadowRootMode::Open);
-        let shadow_root = elem
-            .attach_shadow(&init)
-            .unwrap()
-            .unchecked_into::<web_sys::Element>();
+        let shadow_root =
+            attach_scoped_shadow(&elem, &internal_registry()).unchecked_into::<web_sys::Element>();
 
         Self::new_from_shadow(elem, shadow_root)
     }

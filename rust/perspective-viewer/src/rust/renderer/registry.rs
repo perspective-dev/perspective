@@ -16,13 +16,13 @@ use std::rc::Rc;
 use std::thread::LocalKey;
 
 use extend::ext;
-use perspective_js::utils::global;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::*;
 
 use crate::config::{ColumnSelectMode, PluginStaticConfig};
 use crate::js::plugin::*;
+use crate::utils::create_scoped_element;
 
 thread_local! {
     pub static PLUGIN_REGISTRY: Rc<RefCell<Vec<PluginRecord>>> = Rc::new(RefCell::new(vec![]));
@@ -30,19 +30,23 @@ thread_local! {
 
 pub struct PluginRecord {
     tag_name: String,
+    registry: Option<JsValue>,
     config: Rc<PluginStaticConfig>,
 }
 
 /// A global registry of all plugins that have been registered.
 #[ext]
 pub impl LocalKey<Rc<RefCell<Vec<PluginRecord>>>> {
-    fn create_plugins(&'static self) -> Vec<JsPerspectiveViewerPlugin> {
+    fn create_plugins(&'static self, registry: &JsValue) -> Vec<JsPerspectiveViewerPlugin> {
         register_default();
         self.with(
             |plugins| -> Result<Vec<JsPerspectiveViewerPlugin>, JsValue> {
                 let mut elements = vec![];
                 for plugin in plugins.borrow().iter() {
-                    let element = create_plugin(&plugin.tag_name);
+                    let element = create_plugin(
+                        &plugin.tag_name,
+                        plugin.registry.as_ref().unwrap_or(registry),
+                    );
                     // let style =
                     // element.unchecked_ref::<HtmlElement>().style();
                     // style.set_property("position", "absolute")?;
@@ -106,14 +110,13 @@ pub impl LocalKey<Rc<RefCell<Vec<PluginRecord>>>> {
         })
     }
 
-    fn register_plugin(&'static self, tag_name: &str) {
-        assert!(
-            !self.with(|plugin| plugin.borrow().iter().any(|n| n.tag_name == tag_name)),
-            "Plugin Custom Element '{tag_name}' already registered"
-        );
+    fn register_plugin(&'static self, tag_name: &str, registry: JsValue) {
+        if self.with(|plugin| plugin.borrow().iter().any(|n| n.tag_name == tag_name)) {
+            return;
+        }
 
         self.with(|plugin| {
-            let plugin_inst = create_plugin(tag_name);
+            let plugin_inst = create_plugin(tag_name, &registry);
             let config = Rc::new(plugin_inst.read_static_config());
 
             // Warm the per-tag capability memo on the probe instance, so
@@ -129,6 +132,7 @@ pub impl LocalKey<Rc<RefCell<Vec<PluginRecord>>>> {
 
             let record = PluginRecord {
                 tag_name: tag_name.to_owned(),
+                registry: (!registry.is_undefined()).then_some(registry),
                 config,
             };
 
@@ -155,6 +159,7 @@ fn register_default() {
         if plugins.borrow().is_empty() {
             plugins.borrow_mut().push(PluginRecord {
                 tag_name: "perspective-viewer-plugin".to_owned(),
+                registry: None,
                 config: Rc::new(PluginStaticConfig {
                     name: "Debug".to_owned(),
                     category: Some("Custom".to_owned()),
@@ -167,9 +172,6 @@ fn register_default() {
     })
 }
 
-fn create_plugin(tag_name: &str) -> JsPerspectiveViewerPlugin {
-    global::document()
-        .create_element(tag_name)
-        .unwrap()
-        .unchecked_into()
+fn create_plugin(tag_name: &str, registry: &JsValue) -> JsPerspectiveViewerPlugin {
+    create_scoped_element(tag_name, registry).unchecked_into()
 }

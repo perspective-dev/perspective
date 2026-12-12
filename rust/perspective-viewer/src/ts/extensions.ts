@@ -182,12 +182,17 @@ export interface PerspectiveViewerElementExt {
      * @category Plugin
      * @param name The `name` of the custom element to register, as supplied
      * to the `customElements.define(name)` method.
+     * @param registry The registry `name` is defined in, the global
+     * `customElements` by default.
      * @example
      * ```javascript
      * customElements.get("perspective-viewer").registerPlugin("my-plugin");
      * ```
      */
-    registerPlugin(name: string): Promise<void>;
+    registerPlugin(
+        name: string,
+        registry?: CustomElementRegistry,
+    ): Promise<void>;
 
     /**
      * Merge `defaults` into the `plugin_config` defaults every

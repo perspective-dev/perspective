@@ -82,8 +82,13 @@ export async function build_all() {
         //     "Bundler friendly": true,
         // },
         {
-            entryPoints: ["src/ts/perspective-viewer.ts"],
+            entryPoints: [
+                "src/ts/perspective-viewer.ts",
+                "src/ts/components.ts",
+            ],
             format: "esm",
+            splitting: true,
+            chunkNames: "[name]-[hash]",
             loader: { ".css": "text" },
             minify: false,
             minifySyntax: !process.env.PSP_DEBUG,

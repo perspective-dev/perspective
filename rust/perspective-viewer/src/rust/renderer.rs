@@ -263,7 +263,7 @@ impl Renderer {
             staged: Rc::default(),
             plugin_data: RefCell::new(RendererMutData {
                 viewer_elem: viewer_elem.clone(),
-                plugin_store: PluginStore::default(),
+                plugin_store: PluginStore::new(element_registry(viewer_elem)),
                 selection: None,
                 timer: MovingWindowRenderTimer::default(),
             }),
@@ -441,8 +441,8 @@ impl Renderer {
         self.plugin_data.borrow().viewer_elem.set_inner_text("");
         let viewer_elem = self.plugin_data.borrow().viewer_elem.clone();
         *self.plugin_data.borrow_mut() = RendererMutData {
+            plugin_store: PluginStore::new(element_registry(&viewer_elem)),
             viewer_elem,
-            plugin_store: PluginStore::default(),
             selection: None,
             timer: MovingWindowRenderTimer::default(),
         };

@@ -16,17 +16,17 @@ mod rows_counter;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use perspective_js::utils::global;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::*;
 use yew::prelude::*;
 
-use self::element::{TAB_TAG, adopt_sheet, ensure_custom_element};
+pub(crate) use self::element::TAB_TAG;
+use self::element::adopt_sheet;
 use crate::components::main_panel::panel_tab::rows_counter::RowsCounter;
 use crate::queries::WorkspaceStatus;
 use crate::session::{Session, ViewStats};
-use crate::utils::Subscription;
+use crate::utils::{Subscription, create_scoped_element, element_registry};
 
 /// A panel's titlebar tab. The host is a `<perspective-viewer-tab>` custom
 /// element mounted in the viewer's **light DOM** and forwarded into its
@@ -272,12 +272,8 @@ impl Component for PanelTab {
     type Properties = PanelTabProps;
 
     fn create(ctx: &Context<Self>) -> Self {
-        ensure_custom_element();
-
-        let host: HtmlElement = global::document()
-            .create_element(TAB_TAG)
-            .unwrap()
-            .unchecked_into();
+        let host: HtmlElement =
+            create_scoped_element(TAB_TAG, &element_registry(&ctx.props().viewer)).unchecked_into();
 
         host.set_attribute("part", "tab").unwrap();
         host.set_attribute("slot", &Self::slot_name(&ctx.props().panel_id))
