@@ -14,33 +14,73 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
 
-use clap::*;
+use wasm_bindgen_cli_support::{Bindgen, EncodeInto};
 
-#[derive(Parser)]
-#[command(author, version, about, long_about = None)]
+const USAGE: &str =
+    "Usage: bundle <ARTIFACT> [-r | --release | --fast] [--features <FEATURES>] [--no-tracing]";
+
+/// Command line arguments for the `bundle` tool.
+#[derive(Default)]
 struct BundleArgs {
     /// Artifact name
     artifact: String,
 
     /// Compile in release mode?
-    #[arg(short, long)]
     release: bool,
 
     /// Compile with the `fast` profile?
-    #[arg(long, conflicts_with = "release")]
     fast: bool,
 
     /// Extra features to build with
-    #[arg(long)]
     features: Option<String>,
 
     /// Omit the `tracing/release_max_level_warn` feature, for crates which do
     /// not depend on `tracing`.
-    #[arg(long)]
     no_tracing: bool,
 }
 
-use wasm_bindgen_cli_support::{Bindgen, EncodeInto};
+impl BundleArgs {
+    /// Parse the process arguments, exiting with [`USAGE`] when malformed.
+    fn parse() -> Self {
+        Self::parse_from(env::args().skip(1)).unwrap_or_else(|msg| {
+            eprintln!("{msg}\n\n{USAGE}");
+            exit(2)
+        })
+    }
+
+    /// Parse an argument list, or describe why it is malformed.
+    fn parse_from(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let mut parsed = Self::default();
+        let mut artifact = None;
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    println!("{USAGE}");
+                    exit(0)
+                },
+                "-r" | "--release" => parsed.release = true,
+                "--fast" => parsed.fast = true,
+                "--no-tracing" => parsed.no_tracing = true,
+                "--features" => {
+                    parsed.features = Some(args.next().ok_or("`--features` requires a value")?)
+                },
+                flag if flag.starts_with('-') => match flag.strip_prefix("--features=") {
+                    Some(features) => parsed.features = Some(features.to_owned()),
+                    None => return Err(format!("Unknown argument `{flag}`")),
+                },
+                _ if artifact.is_some() => return Err(format!("Unexpected argument `{arg}`")),
+                _ => artifact = Some(arg),
+            }
+        }
+
+        if parsed.release && parsed.fast {
+            return Err("`--release` and `--fast` are mutually exclusive".to_owned());
+        }
+
+        parsed.artifact = artifact.ok_or("Missing <ARTIFACT>")?;
+        Ok(parsed)
+    }
+}
 
 /// The `cargo` profile to build and bundle.
 #[derive(Clone, Copy, PartialEq)]

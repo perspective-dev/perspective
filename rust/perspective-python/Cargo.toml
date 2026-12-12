@@ -48,7 +48,7 @@ default = []
 abi3 = ["pyo3/abi3-py311"]
 external-cpp = ["perspective-server/external-cpp"]
 generate-proto = ["perspective-client/generate-proto"]
-protobuf-src = ["perspective-client/protobuf-src"]
+protoc-bin-vendored = ["perspective-client/protoc-bin-vendored"]
 
 [lib]
 crate-type = ["cdylib"]

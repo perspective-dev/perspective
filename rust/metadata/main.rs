@@ -15,13 +15,10 @@
 //! This module generates metadata for other crates:
 //!
 //! - `perspective-client`
-//!     - Add `protobuf-src` dependency
-//!     - Generate `proto.rs` protobuf client bindings.
+//!     - Generate `proto.rs` protobuf client bindings, via a prebuilt `protoc`
+//!       (`protoc-bin-vendored`).
 //! - `perspective-js`
 //!     - TypeScript types
-//!     - Recurisvely set external proto on `perspective-client`
-//! - `perspective-server`
-//!     - Copy `cpp` and `cmake` to local root
 //! - `perspective-viewer`
 //!     - TypeScript types
 //!     - JSON Schema (draft 2020-12) for the agent's tool parameters
@@ -219,19 +216,53 @@ pub fn generate_type_bindings_js() -> Result<(), Box<dyn Error>> {
     into_declarations(&path)
 }
 
+/// The packages in a `cargo-bundle-licenses` YAML bundle which have a license
+/// with no text.
+fn packages_without_license_text(bundle: &str) -> Vec<&str> {
+    let mut package = "";
+    let mut missing = vec![];
+    for line in bundle.lines() {
+        if let Some(name) = line.strip_prefix("- package_name: ") {
+            package = name;
+        } else if line.trim() == "text: NOT FOUND" && missing.last() != Some(&package) {
+            missing.push(package);
+        }
+    }
+
+    missing
+}
+
+/// Generates the Python wheel's third-party license bundle, filling the
+/// packages which ship no license file from `license_overrides.yml`.
 #[doc(hidden)]
 pub fn generate_python_cargo_licenses() -> Result<(), Box<dyn Error>> {
     use std::fs::File;
     use std::process::{Command, Stdio};
+    let overrides = std::env::current_dir()?.join("license_overrides.yml");
     let python_dir = std::env::current_dir()?.join("../perspective-python");
     let bundler = env!("CARGO_BIN_FILE_CARGO_BUNDLE_LICENSES_cargo-bundle-licenses");
-    let license_file = File::create(python_dir.join("LICENSE_THIRDPARTY_cargo.yml"))?;
+    let license_path = python_dir.join("LICENSE_THIRDPARTY_cargo.yml");
+    let license_file = File::create(&license_path)?;
     Command::new(bundler)
         .arg("--format=yaml")
+        .arg("--previous")
+        .arg(overrides)
+        .env("RUST_LOG", "error")
         .current_dir(python_dir)
         .stdout(Stdio::from(license_file))
         .spawn()?
         .wait()?;
+
+    let bundle = fs::read_to_string(&license_path)?;
+    let missing = packages_without_license_text(&bundle);
+    if !missing.is_empty() {
+        eprintln!(
+            "warning: no license text for {} in {}; add it to rust/metadata/license_overrides.yml",
+            missing.join(", "),
+            license_path.display(),
+        );
+    }
+
     Ok(())
 }
 

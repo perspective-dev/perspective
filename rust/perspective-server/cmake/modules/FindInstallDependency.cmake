@@ -38,6 +38,12 @@ function(psp_build_dep name cmake_file)
         endif()
     endif()
 
+    # Hide the dependency's own configure output, restored with
+    # `-DCMAKE_MESSAGE_LOG_LEVEL=STATUS`.
+    if(NOT DEFINED CMAKE_MESSAGE_LOG_LEVEL)
+        set(CMAKE_MESSAGE_LOG_LEVEL WARNING)
+    endif()
+
     if(${name} STREQUAL arrow)
         set(ARROW_DEFINE_OPTIONS ON)
         set(ARROW_BUILD_SHARED OFF)

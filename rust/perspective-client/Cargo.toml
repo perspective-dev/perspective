@@ -43,9 +43,8 @@ sendable = []
 # already exists?
 generate-proto = []
 
-# Should the project build protobuf from source? If not, building this crate
-# requires PROTOC be set in the environment
-protobuf-src = ["dep:protobuf-src"]
+# Use a prebuilt `protoc` binary instead of building protobuf from source.
+protoc-bin-vendored = ["dep:protoc-bin-vendored"]
 
 # When generating metadata, we can't rely on its existence - so enable this
 # to skip metadata generation. This currently only affects docs.
@@ -59,8 +58,7 @@ path = "src/rust/lib.rs"
 [build-dependencies]
 prost-build = { version = "0.12.3" }
 
-# https://github.com/abseil/abseil-cpp/issues/1241#issuecomment-2138616329
-protobuf-src = { version = "2.1.1", optional = true }
+protoc-bin-vendored = { version = "3", optional = true }
 
 [dependencies]
 arrow-array = { version = "57.3.0", default-features = false }
