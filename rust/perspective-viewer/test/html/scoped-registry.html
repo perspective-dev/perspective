@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+    <head>
+        <script type="importmap">
+            {
+                "imports": {
+                    "@perspective-dev/client/registry": "/node_modules/@perspective-dev/client/dist/esm/wasm/registry.js",
+                    "@perspective-dev/viewer/select-detail": "/node_modules/@perspective-dev/viewer/dist/esm/select-detail.js",
+                    "regular-table/components": "/packages/viewer-datagrid/node_modules/regular-table/dist/esm/components.js"
+                }
+            }
+        </script>
+        <script type="module">
+            import perspective from "/node_modules/@perspective-dev/client/dist/cdn/perspective.js";
+            import { defineCustomElements, init } from "/node_modules/@perspective-dev/viewer/dist/esm/components.js";
+            import { defineCustomElements as defineDatagrid } from "/node_modules/@perspective-dev/viewer-datagrid/dist/esm/components.js";
+
+            const THEME = "/node_modules/@perspective-dev/viewer/dist/css/pro-light.css";
+
+            const registry = new CustomElementRegistry();
+            defineCustomElements(registry);
+            defineDatagrid(registry);
+            await init({
+                viewer: fetch("/node_modules/@perspective-dev/viewer/dist/wasm/perspective-viewer.wasm"),
+            });
+
+            const root = document.getElementById("host").attachShadow({
+                mode: "open",
+                customElementRegistry: registry,
+            });
+
+            await new Promise((resolve, reject) => {
+                const link = document.createElement("link");
+                link.rel = "stylesheet";
+                link.href = THEME;
+                link.onload = resolve;
+                link.onerror = reject;
+                root.appendChild(link);
+            });
+
+            const viewer = document.createElement("perspective-viewer", {
+                customElementRegistry: registry,
+            });
+
+            viewer.style.cssText = "position:absolute;inset:0";
+            root.appendChild(viewer);
+            const worker = await perspective.worker();
+            const resp = await fetch("/node_modules/@perspective-dev/test/assets/superstore.csv");
+
+            await worker.table(await resp.text(), {
+                index: "Row ID",
+                name: "load-viewer-csv",
+            });
+
+            await viewer.load(worker);
+            await viewer.restore({ table: "load-viewer-csv" });
+            window.__TEST_VIEWER__ = viewer;
+            window.__TEST_PERSPECTIVE_READY__ = true;
+        </script>
+        <link rel="stylesheet" href="/node_modules/@perspective-dev/viewer/dist/css/pro-light.css" />
+        <link rel="stylesheet" href="/node_modules/@fontsource/roboto-mono/400.css" />
+    </head>
+    <body>
+        <div id="host"></div>
+    </body>
+</html>

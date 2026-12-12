@@ -54,10 +54,7 @@ impl MainPanel {
     /// commit removed, and re-render so its frame leaves the DOM in the
     /// commit's paint.
     pub(super) fn on_layout_updated(&mut self, ctx: &Context<Self>) -> bool {
-        let Some(el) = self.layout_ref.cast::<web_sys::HtmlElement>() else {
-            return false;
-        };
-
+        let el = self.layout.clone();
         self.drag = None;
         let layout: RegularLayout = el.unchecked_into();
         let panel_ids = ctx.props().workspace.panel_ids();
@@ -293,18 +290,13 @@ impl MainPanel {
             // `BeforeResize` gate presizes the now-visible plugin(s)
             // — no reactive post-commit resize sweep needed.
             PanelCommand::Maximize => {
-                if let Some(id) = target
-                    && let Some(el) = self.layout_ref.cast::<web_sys::HtmlElement>()
-                {
-                    el.unchecked_ref::<RegularLayout>().maximize(&id);
+                if let Some(id) = target {
+                    self.layout.unchecked_ref::<RegularLayout>().maximize(&id);
                     self.maximized = Some(id);
                 }
             },
             PanelCommand::Restore => {
-                if let Some(el) = self.layout_ref.cast::<web_sys::HtmlElement>() {
-                    el.unchecked_ref::<RegularLayout>().minimize();
-                }
-
+                self.layout.unchecked_ref::<RegularLayout>().minimize();
                 self.maximized = None;
             },
             PanelCommand::DuplicateColumn(index, column) => {

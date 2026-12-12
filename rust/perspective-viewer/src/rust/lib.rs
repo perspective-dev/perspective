@@ -60,7 +60,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::custom_elements::debug_plugin::PerspectiveDebugPluginElement;
 use crate::custom_elements::viewer::PerspectiveViewerElement;
-use crate::utils::define_web_component;
+use crate::utils::{define_plain_web_component, define_web_component};
 
 #[wasm_bindgen(typescript_custom_section)]
 const TS_APPEND_CONTENT: &'static str = r#"
@@ -288,12 +288,22 @@ export interface PerspectiveCommandEventDetail {
 }
 "#;
 
-/// Register a plugin globally.
+/// Register a plugin globally, skipping a tag name which is already
+/// registered.
+///
+/// # Arguments
+///
+/// - `name` - The plugin's Custom Element tag name.
+/// - `registry` - The registry `name` is defined in, the global
+///   `customElements` when omitted.
 #[wasm_bindgen]
 #[allow(non_snake_case)]
-pub fn registerPlugin(name: &str) {
+pub fn registerPlugin(
+    name: &str,
+    #[wasm_bindgen(unchecked_param_type = "CustomElementRegistry | undefined")] registry: JsValue,
+) {
     use crate::renderer::*;
-    PLUGIN_REGISTRY.register_plugin(name);
+    PLUGIN_REGISTRY.register_plugin(name, registry);
 }
 
 #[wasm_bindgen]
@@ -407,10 +417,12 @@ pub fn js_init(
     module: js_sys::WebAssembly::Module,
     url: web_sys::Url,
     #[wasm_bindgen(unchecked_param_type = "unknown")] plugin_utils: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "CustomElementRegistry")] internal_registry: JsValue,
 ) {
     console_error_panic_hook::set_once();
     perspective_js::utils::set_global_logging();
     crate::plugin_utils::set_plugin_utils(plugin_utils);
+    crate::utils::set_internal_registry(internal_registry);
     define_web_components!("export * as psp from '../../perspective-viewer.js'");
     MODULE.with_borrow_mut(|f| {
         *f = Some((module, url));
@@ -439,8 +451,16 @@ pub fn js_get_worker_url() -> Result<web_sys::Url, JsValue> {
         .ok_or_else(|| "Uninited module".into())
 }
 
-/// Register Web Components with the global registry, given a Perspective
-/// module.
+/// Register this crate's Custom Elements with `registry`, skipping tag names
+/// it already defines.
+#[wasm_bindgen(js_name = "define_custom_elements")]
+pub fn js_define_custom_elements(
+    #[wasm_bindgen(unchecked_param_type = "CustomElementRegistry")] registry: JsValue,
+) {
+    crate::utils::define_web_components(&registry);
+}
+
+/// Build this crate's Web Component classes, given a Perspective module.
 ///
 /// This function shouldn't be called directly;  instead, use the
 /// `define_web_components!` macro to both call this method and hook the
@@ -448,6 +468,7 @@ pub fn js_get_worker_url() -> Result<web_sys::Url, JsValue> {
 pub fn bootstrap_web_components(psp: &JsValue) {
     define_web_component::<PerspectiveViewerElement>(psp);
     define_web_component::<PerspectiveDebugPluginElement>(psp);
+    define_plain_web_component(crate::components::main_panel::PANEL_TAB_TAG);
 }
 
 /// Defining the web components needs an extern struct to reference the

@@ -14,7 +14,7 @@ import * as edit_click from "./click/edit_click.ts";
 import * as edit_keydown from "./keydown/edit_keydown.ts";
 import type { DatagridModel, SelectedPositionMap } from "../types.ts";
 import { isEditableMode } from "../types.ts";
-import { RegularTableElement } from "regular-table";
+import { RegularTableElement } from "regular-table/components";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 
 export function createKeydownListener(

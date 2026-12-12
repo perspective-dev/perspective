@@ -101,7 +101,12 @@ const LightningCssMinify = () => ({
 
 const BUILD = [
     {
-        entryPoints: ["src/ts/index.ts"],
+        entryPoints: [
+            { in: "src/ts/index.ts", out: "perspective-viewer-charts" },
+            { in: "src/ts/components.ts", out: "components" },
+        ],
+        splitting: true,
+        chunkNames: "[name]-[hash]",
         define: {
             global: "window",
         },
@@ -138,7 +143,7 @@ const BUILD = [
             ".css": "text",
             ".glsl": "text",
         },
-        outfile: "dist/esm/perspective-viewer-charts.js",
+        outdir: "dist/esm",
     },
     {
         entryPoints: ["src/ts/index.ts"],

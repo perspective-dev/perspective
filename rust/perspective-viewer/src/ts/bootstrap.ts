@@ -13,6 +13,7 @@
 import type * as wasm_module_type from "../../dist/wasm/perspective-viewer.js";
 import {
     init as registry_init,
+    on_viewer_runtime,
     provide_viewer_runtime,
     shared_validator,
 } from "@perspective-dev/client/registry";
@@ -24,6 +25,8 @@ import type {
     Validator,
     WasmRegistration,
 } from "@perspective-dev/client/registry";
+
+import { defineCustomElements as define_regular_layout } from "regular-layout/components";
 
 // @ts-ignore
 import * as worker_url from "./perspective-viewer.worker.ts";
@@ -69,6 +72,18 @@ export interface ViewerWasmRegistration {
 
 let GLUE_OVERRIDE: typeof wasm_module_type | undefined;
 
+function create_private_registry(): CustomElementRegistry {
+    try {
+        return new CustomElementRegistry();
+    } catch {
+        return customElements;
+    }
+}
+
+const INTERNAL_REGISTRY = create_private_registry();
+
+define_regular_layout(INTERNAL_REGISTRY);
+
 provide_viewer_runtime(async (wasm) => {
     // @ts-ignore
     const url = await worker_url.getWorkerURL();
@@ -80,9 +95,25 @@ provide_viewer_runtime(async (wasm) => {
     ]);
 
     await glue.default({ module_or_path: module });
-    await glue.init(module, url, create_plugin_utils(glue));
+    await glue.init(module, url, create_plugin_utils(glue), INTERNAL_REGISTRY);
     return { glue: glue as ClientRuntime["glue"], module };
 });
+
+/**
+ * Register `<perspective-viewer>` and its companion elements with `registry`,
+ * as soon as the WebAssembly binary has loaded.
+ *
+ * @param registry The registry to define the elements in, the global
+ * `customElements` by default.
+ */
+export function defineCustomElements(
+    registry: CustomElementRegistry = customElements,
+): void {
+    on_viewer_runtime(({ glue }) => {
+        const viewer = glue as unknown as typeof wasm_module_type;
+        viewer.define_custom_elements(registry);
+    });
+}
 
 function is_registration(
     wasm: ViewerWasmSource | ViewerWasmRegistration,

@@ -11,7 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type { CellScalar } from "regular-table/dist/esm/types.js";
-import type { RegularTableElement } from "regular-table";
+import type { RegularTableElement } from "regular-table/components";
 import type {
     CommandSpec,
     HTMLPerspectiveViewerElement,

@@ -95,10 +95,7 @@ fn frame_track_origin(frame: &web_sys::Element) -> Option<(f64, f64)> {
 
 impl MainPanel {
     pub(super) fn on_before_resize(&mut self, ctx: &Context<Self>, event: web_sys::Event) -> bool {
-        let Some(el) = self.layout_ref.cast::<web_sys::HtmlElement>() else {
-            return false;
-        };
-
+        let el = self.layout.clone();
         let layout: RegularLayout = el.unchecked_into();
         let detail = event
             .unchecked_ref::<web_sys::CustomEvent>()

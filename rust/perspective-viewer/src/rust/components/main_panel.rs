@@ -22,6 +22,7 @@
 //! - [`render`] — the `view` (status bar, cells, tabs, menu).
 
 mod export_menus;
+mod layout_frame;
 mod panel_menu;
 mod panel_tab;
 mod presize;
@@ -41,12 +42,14 @@ use wasm_bindgen::prelude::*;
 use yew::prelude::*;
 
 use self::msg::{ChromeColumn, ChromeMenu, ChromeSurface, MainPanelMsg, MenuOrigin, MenuRequest};
+pub(crate) use self::panel_tab::TAB_TAG as PANEL_TAB_TAG;
 use crate::components::panel_command::PanelCommand;
+use crate::js::RegularLayout;
 use crate::presentation::{Presentation, PresentationProps};
 use crate::queries::ResolvedCommands;
 use crate::renderer::*;
 use crate::session::{Session, SessionProps};
-use crate::utils::PtrEqRc;
+use crate::utils::{PtrEqRc, create_scoped_element, internal_registry};
 use crate::workspace::{PanelId, Workspace};
 
 #[derive(Clone, Properties)]
@@ -191,10 +194,10 @@ impl MainPanelProps {
 pub struct MainPanel {
     main_panel_ref: NodeRef,
 
-    /// Ref to the `<regular-layout>` element hosting the panel cells.
-    layout_ref: NodeRef,
+    /// The `<regular-layout>` element hosting the panel cells.
+    layout: web_sys::HtmlElement,
 
-    /// Panel slots currently placed in `layout_ref`'s grid, reconciled against
+    /// Panel slots currently placed in `layout`'s grid, reconciled against
     /// `panel_ids` on each render so we `insertPanel`/`removePanel` exactly
     /// once per add/remove.
     inserted: Vec<String>,
@@ -460,7 +463,8 @@ impl Component for MainPanel {
 
         Self {
             main_panel_ref: NodeRef::default(),
-            layout_ref: NodeRef::default(),
+            layout: create_scoped_element(RegularLayout::TAG_NAME, &internal_registry())
+                .unchecked_into(),
             inserted: Vec::new(),
             pending_removals: HashSet::new(),
             _layout_update_listener: listener,

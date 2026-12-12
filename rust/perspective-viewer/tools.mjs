@@ -586,7 +586,7 @@ const CEM_SCHEMA_VERSION = "2.1.0";
 
 const CEM_MODULE_PATH = "dist/esm/perspective-viewer.js";
 
-const CEM_ENTRY = "./src/ts/perspective-viewer.ts";
+const CEM_ENTRY = "./src/ts/components.ts";
 
 const CEM_WASM_DTS = "./dist/wasm/perspective-viewer.d.ts";
 

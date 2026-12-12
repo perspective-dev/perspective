@@ -45,7 +45,8 @@ import type {
     Align,
     ColumnRole,
 } from "../types.ts";
-import { RegularTableElement } from "regular-table";
+import { RegularTableElement } from "regular-table/components";
+import { INTERNAL_REGISTRY } from "../internal_registry.ts";
 import type { CellScalar } from "regular-table/dist/esm/types.js";
 
 /**
@@ -136,9 +137,9 @@ export class HTMLPerspectiveViewerDatagridPluginElement
 
     constructor() {
         super();
-        this.regular_table = document.createElement(
-            "regular-table",
-        ) as RegularTableElement;
+        this.regular_table = document.createElement("regular-table", {
+            customElementRegistry: INTERNAL_REGISTRY,
+        }) as RegularTableElement;
         this.regular_table.part = "regular-table";
         this._is_scroll_lock = false;
         this._edit_mode = "READ_ONLY";
@@ -150,7 +151,11 @@ export class HTMLPerspectiveViewerDatagridPluginElement
             );
         }
 
-        const shadow = this.attachShadow({ mode: "open" });
+        const shadow = this.attachShadow({
+            mode: "open",
+            customElementRegistry: INTERNAL_REGISTRY,
+        });
+
         shadow.adoptedStyleSheets.push(Elem._sheet);
     }
 
@@ -164,6 +169,10 @@ export class HTMLPerspectiveViewerDatagridPluginElement
         if (!this._toolbar) {
             this._toolbar = document.createElement(
                 "perspective-viewer-datagrid-toolbar",
+                {
+                    customElementRegistry:
+                        this.customElementRegistry ?? undefined,
+                },
             ) as DatagridToolbarElement;
         }
 

@@ -47,6 +47,7 @@ import { snapshotThemeVars } from "../theme/theme-snapshot.ts";
 import { resolveThemeFromVars, type Theme } from "../theme/theme.ts";
 import { resolvePalette } from "../theme/palette.ts";
 import { vec3ToHexColor } from "../utils/css.ts";
+import { viewer_class } from "../plugin_utils.ts";
 
 /**
  * Facet-rendering defaults shared by every chart. Per-chart overrides
@@ -379,7 +380,11 @@ export class HTMLPerspectiveViewerWebGLPluginElement
 
     connectedCallback() {
         if (!this._initialized) {
-            this.attachShadow({ mode: "open" });
+            this.attachShadow({
+                mode: "open",
+                customElementRegistry: this.customElementRegistry ?? undefined,
+            });
+
             for (const sheet of GLOBAL_STYLES) {
                 this.shadowRoot!.adoptedStyleSheets.push(sheet);
             }
@@ -544,9 +549,8 @@ export class HTMLPerspectiveViewerWebGLPluginElement
         // and to tag the dispatched interaction events with their source panel.
         const panel = this.getAttribute("slot") ?? undefined;
         const client = await viewer.getClient({ panel });
-        const viewer_class = customElements.get("perspective-viewer");
-        const clientWasm = viewer_class.get_wasm_module();
-        const clientWorkerURL = viewer_class.get_worker_url();
+        const clientWasm = viewer_class().get_wasm_module();
+        const clientWorkerURL = viewer_class().get_worker_url();
         const table = await viewer?.getTable?.({ panel });
         const tableName: string | undefined = table
             ? await table.get_name()

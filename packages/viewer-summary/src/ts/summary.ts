@@ -179,7 +179,11 @@ export class HTMLPerspectiveViewerSummaryPluginElement
             );
         }
 
-        const shadow = this.attachShadow({ mode: "open" });
+        const shadow = this.attachShadow({
+            mode: "open",
+            customElementRegistry: this.customElementRegistry ?? undefined,
+        });
+
         shadow.adoptedStyleSheets.push(Elem._sheet);
         this._container = document.createElement("div");
         this._container.id = "tiles";

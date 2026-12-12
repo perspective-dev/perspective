@@ -10,7 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-import { RegularTableElement } from "regular-table";
+import { RegularTableElement } from "regular-table/components";
 import type { DatagridModel, SelectedPositionMap } from "../types.ts";
 import { ensure_editable_for_focus } from "../event_handlers/edit_focus.ts";
 import { CollectedCell } from "./types.ts";
