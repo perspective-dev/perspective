@@ -36,17 +36,12 @@ features = ["preserve_order"]
 [dependencies.serde_json]
 version = "1.0.107"
 
-[dependencies.perspective-server]
-path = "../perspective-server"
-features = ["external-cpp", "disable-cpp"]
-
 [dependencies.perspective-client]
-features = ["generate-proto", "omit_metadata", "protobuf-src"]
+features = ["generate-proto", "omit_metadata", "protoc-bin-vendored"]
 path = "../perspective-client"
 
 [dependencies.perspective-js]
 path = "../perspective-js"
-features = ["external-cpp"]
 
 [dependencies.perspective-viewer]
 path = "../perspective-viewer"

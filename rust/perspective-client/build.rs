@@ -37,19 +37,28 @@ fn prost_build() -> Result<()> {
         println!("cargo:rerun-if-changed={}", proto_file.to_str().unwrap());
 
         // prost_build reads PROTOC from the environment.  When the
-        // `protobuf-src` feature is enabled, the build script sets
-        // PROTOC to the one built by that crate. When protobuf-src is
-        // disabled, builders must set PROTOC in the environment to a
-        // protocol buffer compiler.
-        #[cfg(feature = "protobuf-src")]
+        // `protoc-bin-vendored` feature is enabled, the build script sets
+        // PROTOC to that crate's prebuilt binary. When it is disabled,
+        // builders must set PROTOC in the environment to a protocol
+        // buffer compiler.
+        #[cfg(feature = "protoc-bin-vendored")]
         unsafe {
-            std::env::set_var("PROTOC", protobuf_src::protoc())
+            std::env::set_var(
+                "PROTOC",
+                protoc_bin_vendored::protoc_bin_path()
+                    .expect("No prebuilt protoc for this host platform"),
+            );
+            std::env::set_var(
+                "PROTOC_INCLUDE",
+                protoc_bin_vendored::include_path()
+                    .expect("No prebuilt protoc for this host platform"),
+            );
         };
-        #[cfg(not(feature = "protobuf-src"))]
+        #[cfg(not(feature = "protoc-bin-vendored"))]
         if std::env::var("PROTOC").is_err() {
             panic!(
-                "generate-proto is enabled and protobuf-src is disabled.  PROTOC must be set in \
-                 the environment to the path of a protocol buffer compiler"
+                "generate-proto is enabled and protoc-bin-vendored is disabled.  PROTOC must be \
+                 set in the environment to the path of a protocol buffer compiler"
             )
         }
 

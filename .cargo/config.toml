@@ -1,5 +1,5 @@
 [alias]
-bundle = "run -p perspective-bundle"
+bundle = "run -p perspective-bundle --profile tools"
 
 [build]
 rustflags = ["--cfg=web_sys_unstable_apis", "-Csymbol-mangling-version=v0"]

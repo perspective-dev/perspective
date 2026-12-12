@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.18.2)
 project(protobuf-download NONE)
 
 if("" STREQUAL "${LIBPROTOBUF_VERSION}")
-  set(LIBPROTOBUF_VERSION v33.2)
+  set(LIBPROTOBUF_VERSION v36.2)
   message(FATAL_ERROR "LIBPROTOBUF_VERSION not set, using default: ${D}{LIBPROTOBUF_VERSION}")
 else()
   set(LIBPROTOBUF_VERSION ${LIBPROTOBUF_VERSION})

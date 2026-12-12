@@ -100,7 +100,11 @@ if (build_wheel) {
         features.push(["generate-proto"]);
     } else {
         // standard for in-repo builds.  a different set will be standard in the sdist
-        const standard_features = ["abi3", "generate-proto", "protobuf-src"];
+        const standard_features = [
+            "abi3",
+            "generate-proto",
+            "protoc-bin-vendored",
+        ];
 
         console.log("Building with standard flags and features");
         features.push(...standard_features);

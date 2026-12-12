@@ -22,5 +22,4 @@ path = "main.rs"
 bench = false
 
 [dependencies]
-clap = { version = "4.4.8", features = ["derive"] }
 wasm-bindgen-cli-support = "*"

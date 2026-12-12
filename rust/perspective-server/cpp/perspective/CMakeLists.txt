@@ -681,7 +681,7 @@ if(PSP_WASM_BUILD AND NOT PSP_PYTHON_BUILD)
     target_link_libraries(psp PRIVATE arrow_static re2 protos)
 
     add_executable(perspective_esm src/cpp/binding_api.cpp)
-    message(STATUS "all_deps_INCLUDE_DIRS ${all_deps_INCLUDE_DIRS}")
+    # message(STATUS "all_deps_INCLUDE_DIRS ${all_deps_INCLUDE_DIRS}")
     target_include_directories(perspective_esm PRIVATE ${psp_INCLUDE_DIRS})
     target_include_directories(perspective_esm SYSTEM PRIVATE ${all_deps_INCLUDE_DIRS})
     target_link_libraries(perspective_esm psp protos)

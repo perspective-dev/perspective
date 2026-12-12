@@ -34,7 +34,7 @@ axum-ws = ["tokio", "axum", "futures"]
 external-cpp = [
     "perspective-server/external-cpp",
     "perspective-client/generate-proto",
-    "perspective-client/protobuf-src",
+    "perspective-client/protoc-bin-vendored",
 ]
 
 [dependencies]

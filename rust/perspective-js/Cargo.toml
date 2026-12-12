@@ -40,14 +40,6 @@ default = []
 # case you'll initialize the WebAssembly yourself.
 export-init = []
 
-# Should the code by built from the Perspective source tree, or the packaged
-# copy? This should only be enabled for development on the Perspective source
-# tree.
-external-cpp = [
-    "perspective-client/generate-proto",
-    "perspective-client/protobuf-src",
-]
-
 # Should global allocation be traced?  Allows enhanced runtime metrics via
 # `Client::system_info`.
 trace-allocator = []

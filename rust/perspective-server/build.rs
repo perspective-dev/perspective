@@ -14,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cmake::Config;
-use protobuf_src::protoc;
+use protoc_bin_vendored::protoc_bin_path;
 use shlex::Shlex;
 
 fn main() -> Result<(), std::io::Error> {
@@ -46,10 +46,8 @@ fn cmake_build() -> Result<Option<PathBuf>, std::io::Error> {
     dst.define("RAPIDJSON_BUILD_EXAMPLES", "OFF");
     dst.define("ARROW_CXX_FLAGS_DEBUG", "-Wno-error");
     dst.define(
-        "PSP_PROTOC_PATH",
-        protoc()
-            .parent()
-            .expect("protoc() returned root path or empty string"),
+        "Protobuf_EXECUTABLE",
+        protoc_bin_path().expect("No prebuilt protoc for this host platform"),
     );
     dst.define("CMAKE_COLOR_DIAGNOSTICS", "ON");
     dst.define(

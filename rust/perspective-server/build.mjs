@@ -61,7 +61,7 @@ if (!!process.env.PSP_BUILD_VERBOSE) {
 
 try {
     process.env.CLICOLOR_FORCE = 1;
-    const out = await $`cargo metadata`;
+    const out = await $`cargo metadata --format-version=1 --no-deps`;
     const p = JSON.parse(out.stdout).packages.find(
         (x) => x.name === "perspective-client",
     ).manifest_path;
