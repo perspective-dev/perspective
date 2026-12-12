@@ -34,14 +34,13 @@ export function drawTooltipBox(
     cy: number,
     cssWidth: number,
     cssHeight: number,
-    fontFamily: string,
     style: TooltipStyle = DEFAULT_TOOLTIP_STYLE,
 ): void {
     if (grid.length === 0) {
         return;
     }
 
-    ctx.font = `11px ${fontFamily}`;
+    ctx.font = theme.fonts.tooltip.css;
     const measured = measureTooltipGrid(ctx, grid, style.maxColumnPx);
     const { boxW, boxH } = measured;
 

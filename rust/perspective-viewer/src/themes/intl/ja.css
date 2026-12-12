@@ -210,6 +210,7 @@ perspective-viewer {
     --psp-label--series-zoom-mode--content: "系列ズームモード";
     --psp-label--line-width-px--content: "線の幅";
     --psp-label--line-shape--content: "線の形";
+    --psp-label--area-opacity--content: "面の不透明度";
     --psp-label--point-size-px--content: "点のサイズ";
     --psp-label--band-inner-frac--content: "バンド幅";
     --psp-label--bar-inner-pad--content: "バー間隔";

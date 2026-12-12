@@ -110,6 +110,12 @@
     initial-value: transparent;
 }
 
+@property --psp-charts--plot-frame--color {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: transparent;
+}
+
 @property --psp-charts--series--color {
     syntax: "<color>";
     inherits: true;
@@ -213,6 +219,12 @@
 }
 
 @property --psp-charts--treemap--labels {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: transparent;
+}
+
+@property --psp-charts--zero-line--color {
     syntax: "<color>";
     inherits: true;
     initial-value: transparent;
@@ -485,4 +497,94 @@ perspective-viewer,
     --psp-status-icon--connected--color: initial;
     --psp-status-icon--initializing--color: initial;
     --psp-status-icon--psp-error--color: initial;
+
+    --psp--border-radius: initial;
+    --psp--border-width: initial;
+    --psp-control--border-radius: initial;
+    --psp-panel--border-width: initial;
+    --psp--transition-duration: initial;
+    --psp--easing: initial;
+    --psp-status-icon--animation-duration: initial;
+    --psp-status-icon--animation-timing-function: initial;
+
+    --psp-label--font-family: initial;
+    --psp-label--font-size: initial;
+    --psp-label--font-weight: initial;
+    --psp-label--letter-spacing: initial;
+    --psp-label--text-transform: initial;
+    --psp-label--group-by--subtitle: initial;
+    --psp-label--split-by--subtitle: initial;
+    --psp-label--sort--subtitle: initial;
+    --psp-label--filter--subtitle: initial;
+    --psp-label--no-table--subtitle: initial;
+    --psp-label--subtitle--font-family: initial;
+    --psp-label--subtitle--font-weight: initial;
+    --psp-label--subtitle--font-size: initial;
+    --psp-label--subtitle--color: initial;
+    --psp-label--subtitle--gap: initial;
+    --psp-label--subtitle--transform: initial;
+
+    --psp-icon--color: initial;
+    --psp-inverted--background-color: initial;
+    --psp-inverted--color: initial;
+
+    --psp-layout--line-color: initial;
+    --psp-panel-tab--background: initial;
+    --psp-panel-tab--color: initial;
+    --psp-panel-tab--selected--background: initial;
+    --psp-panel-tab--selected--color: initial;
+
+    --psp-datagrid--header--color: initial;
+    --psp-datagrid--header--background: initial;
+    --psp-datagrid--header--border-color: initial;
+    --psp-datagrid--header--border-width: initial;
+    --psp-datagrid--header--font-family: initial;
+    --psp-datagrid--header--font-weight: initial;
+    --psp-datagrid--header--letter-spacing: initial;
+    --psp-datagrid--header--text-transform: initial;
+    --psp-datagrid--miter--color: initial;
+    --psp-datagrid--miter--gap: initial;
+
+    --psp-summary--value--font-family: initial;
+    --psp-summary--value--font-weight: initial;
+    --psp-summary--label--font-family: initial;
+    --psp-summary--label--font-weight: initial;
+    --psp-summary--label--text-transform: initial;
+    --psp-summary--label--opacity: initial;
+
+    --psp-charts--label--font-family: initial;
+    --psp-charts--tick--font-size: initial;
+    --psp-charts--tick--font-weight: initial;
+    --psp-charts--axis-label--font-size: initial;
+    --psp-charts--axis-label--font-weight: initial;
+    --psp-charts--legend--font-size: initial;
+    --psp-charts--legend--font-weight: initial;
+    --psp-charts--legend-header--font-size: initial;
+    --psp-charts--legend-header--font-weight: initial;
+    --psp-charts--tooltip--font-size: initial;
+    --psp-charts--tooltip--font-weight: initial;
+    --psp-charts--badge--font-size: initial;
+    --psp-charts--badge--font-weight: initial;
+    --psp-charts--gridline--width: initial;
+    --psp-charts--gridline--dash: initial;
+    --psp-charts--gridline--cap: initial;
+    --psp-charts--gridline--marks: initial;
+    --psp-charts--gridline--mark-size: initial;
+    --psp-charts--axis-lines--width: initial;
+    --psp-charts--axis-ticks--width: initial;
+    --psp-charts--axis-ticks--length: initial;
+    --psp-charts--axis-labels--gap: initial;
+    --psp-charts--crosshair--dash: initial;
+    --psp-charts--zero-line--color: initial;
+    --psp-charts--zero-line--width: initial;
+    --psp-charts--plot-frame--color: initial;
+    --psp-charts--plot-frame--width: initial;
+    --psp-charts--area--opacity: 0.5;
+}
+
+perspective-viewer {
+    --psp-layout--padding: initial;
+    --psp-layout--line-width: initial;
+    --psp-layout--gap: initial;
+    --psp-layout--border-radius: initial;
 }

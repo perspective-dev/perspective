@@ -406,6 +406,9 @@ export interface PluginConfig {
     /** How series line glyphs join consecutive points: straight, or a horizontal-vertical step turning before, after or midway between them. */
     line_shape: "linear" | "step-before" | "step-after" | "step-middle";
 
+    /** Fill opacity of area glyphs (0..1), or the theme's `--psp-charts--area--opacity` when unset. */
+    area_opacity?: number;
+
     /**
      * Diameter of scatter point glyphs in CSS pixels. Replaces
      * `POINT_SIZE_PX`.

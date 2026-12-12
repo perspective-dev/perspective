@@ -150,6 +150,7 @@ const FIELD_SCHEMAS: Record<PluginConfigField, FieldSpec | (() => FieldSpec)> =
                 { value: "step-middle", label: "Step middle" },
             ],
         },
+        area_opacity: { kind: "Number", min: 0, max: 1, step: 0.05 },
         point_size_px: { kind: "Number", min: 1, max: 32 },
         band_inner_frac: { kind: "Number", min: 0.1, max: 1, step: 0.01 },
         bar_inner_pad: { kind: "Number", min: 0, max: 0.9, step: 0.01 },
@@ -255,6 +256,7 @@ const PLUGIN_FIELD_GROUPS: ReadonlyArray<{
         fields: [
             "line_width_px",
             "line_shape",
+            "area_opacity",
             "point_size_px",
             "band_inner_frac",
             "bar_inner_pad",
@@ -408,9 +410,9 @@ export class HTMLPerspectiveViewerWebGLPluginElement
         const container = this.shadowRoot!.querySelector(".webgl-container")!;
         container.insertAdjacentHTML(
             "afterbegin",
-            `<canvas class="webgl-gridlines"></canvas>` +
-                `<canvas class="webgl-canvas"></canvas>` +
-                `<canvas class="webgl-chrome"></canvas>`,
+            `<canvas class="webgl-gridlines" part="gridlines"></canvas>` +
+                `<canvas class="webgl-canvas" part="glyphs"></canvas>` +
+                `<canvas class="webgl-chrome" part="chrome"></canvas>`,
         );
 
         this._glCanvas =
@@ -859,6 +861,9 @@ export class HTMLPerspectiveViewerWebGLPluginElement
         );
 
         const present = new Set(applicable);
+        if (present.has("area_opacity")) {
+            defaults.area_opacity ??= this._resolvedTheme().areaOpacity;
+        }
 
         const grouped = new Set<PluginConfigField>();
         const groups: Array<Record<string, unknown> & { kind: string }> = [];

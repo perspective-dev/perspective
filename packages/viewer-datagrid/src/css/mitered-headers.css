@@ -25,14 +25,18 @@
  * spread `-s`, the painted region is the cell rect shrunk by `s` then
  * translated - a 1px edge line whose ends stop `2s` short of the gapped
  * corner(s). `--psp-mh-gap` is the miter gap; `--psp-mh-color` the line
- * color. Both are theme-overridable on `regular-table`.
+ * color. Themes set them through `--psp-datagrid--miter--gap` and
+ * `--psp-datagrid--miter--color`.
  *
  * Class naming: `psp-b-{t|r|b|l}` = full edge; suffix `-m{t|b|l|r|tb|lr}` =
  * which corner(s) are mitered (gapped). */
 
 regular-table {
-    --psp-mh-color: var(--psp-inactive--border-color, #8b868045);
-    --psp-mh-gap: 8px;
+    --psp-mh-color: var(
+        --psp-datagrid--miter--color,
+        var(--psp-inactive--border-color, #8b868045)
+    );
+    --psp-mh-gap: var(--psp-datagrid--miter--gap, 8px);
 }
 
 regular-table thead th {

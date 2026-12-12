@@ -210,6 +210,7 @@ perspective-viewer {
     --psp-label--series-zoom-mode--content: "系列缩放模式";
     --psp-label--line-width-px--content: "线宽";
     --psp-label--line-shape--content: "线条形状";
+    --psp-label--area-opacity--content: "面积不透明度";
     --psp-label--point-size-px--content: "点大小";
     --psp-label--band-inner-frac--content: "带宽";
     --psp-label--bar-inner-pad--content: "条形间距";

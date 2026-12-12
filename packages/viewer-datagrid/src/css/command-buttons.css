@@ -26,8 +26,9 @@ regular-table .psp-command-button {
     min-width: 0;
     margin: 0;
     padding: 0 4px;
-    border: 1px solid var(--psp-inactive--border-color, #ababab);
-    border-radius: 3px;
+    border: var(--psp--border-width, 1px) solid
+        var(--psp-inactive--border-color, #ababab);
+    border-radius: var(--psp--border-radius, 3px);
     background: var(--psp--background-color, transparent);
     color: var(--psp--color, inherit);
     font: inherit;
@@ -42,9 +43,9 @@ regular-table .psp-command-button {
 }
 
 regular-table .psp-command-button:hover:not(:disabled) {
-    border-color: var(--psp--color);
-    color: var(--psp--background-color);
-    background-color: var(--psp--color);
+    border-color: var(--psp-inverted--background-color, var(--psp--color));
+    color: var(--psp-inverted--color, var(--psp--background-color));
+    background-color: var(--psp-inverted--background-color, var(--psp--color));
 }
 
 regular-table .psp-command-button:disabled {

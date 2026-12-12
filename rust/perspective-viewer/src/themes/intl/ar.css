@@ -212,6 +212,7 @@ perspective-viewer {
     --psp-label--series-zoom-mode--content: "وضع تكبير السلسلة";
     --psp-label--line-width-px--content: "عرض الخط";
     --psp-label--line-shape--content: "شكل الخط";
+    --psp-label--area-opacity--content: "عتامة المساحة";
     --psp-label--point-size-px--content: "حجم النقطة";
     --psp-label--band-inner-frac--content: "عرض النطاق";
     --psp-label--bar-inner-pad--content: "تباعد الأعمدة";

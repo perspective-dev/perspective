@@ -24,6 +24,7 @@ import type { TileSource } from "./tile-source.ts";
 import tileVert from "../shaders/tile.vert.glsl";
 import tileFrag from "../shaders/tile.frag.glsl";
 import { compileProgram } from "../webgl/program-cache.ts";
+import { setAlphaBlend } from "../webgl/plot-frame.ts";
 
 type GL = WebGL2RenderingContext | WebGLRenderingContext;
 
@@ -164,7 +165,7 @@ export class TileLayer {
         // naturally without weird premultiplied tricks.
         const wasBlend = gl.isEnabled(gl.BLEND);
         gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        setAlphaBlend(gl);
 
         for (const tile of visible) {
             this._drawTile(gl, prog, source, tile, xOrigin, yOrigin);

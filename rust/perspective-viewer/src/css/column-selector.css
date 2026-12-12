@@ -79,7 +79,7 @@
         min-height: 24px;
         flex-direction: row;
         background-color: var(--psp-placeholder--background);
-        border-radius: 2px;
+        border-radius: var(--psp-control--border-radius, 2px);
         display: flex;
         align-items: center;
         margin-right: 7px;
@@ -89,7 +89,7 @@
         /* Button icon */
         & > .icon {
             background-repeat: no-repeat;
-            background-color: var(--psp--color);
+            background-color: var(--psp-icon--color, var(--psp--color));
             display: inline-flex;
             -webkit-mask-size: cover;
             mask-size: cover;
@@ -115,10 +115,16 @@
         &:hover,
         &.modal-target,
         &.dragdrop-hover {
-            color: var(--psp--background-color);
-            background-color: var(--psp--color);
+            color: var(--psp-inverted--color, var(--psp--background-color));
+            background-color: var(
+                --psp-inverted--background-color,
+                var(--psp--color)
+            );
             & > .icon {
-                background-color: var(--psp--background-color);
+                background-color: var(
+                    --psp-inverted--color,
+                    var(--psp--background-color)
+                );
             }
         }
     }
@@ -126,7 +132,7 @@
     .dragdrop-highlight {
         .pivot-column-border,
         .column-selector-column-border {
-            border: 1px solid var(--psp--color);
+            border: var(--psp--border-width, 1px) solid var(--psp--color);
         }
     }
 
@@ -134,7 +140,7 @@
     .pivot-column-border {
         &.snap-drag-image {
             background-color: var(--psp--background-color) !important;
-            border: 1px solid var(--psp--color) !important;
+            border: var(--psp--border-width, 1px) solid var(--psp--color) !important;
             position: absolute !important;
             pointer-events: none;
             left: 0;
@@ -176,8 +182,8 @@
         overflow: hidden;
         position: relative;
         display: inline-flex;
-        border: 1px solid transparent;
-        border-radius: 2px;
+        border: var(--psp--border-width, 1px) solid transparent;
+        border-radius: var(--psp-control--border-radius, 2px);
     }
 
     .column-selector-border.snap-drag-image {
@@ -219,13 +225,19 @@
         padding: 1.5px 2.5px 0;
         margin-right: 2px;
         margin-left: auto;
-        border-radius: 3px;
-        border: 1px solid transparent;
+        border-radius: var(--psp--border-radius, 3px);
+        border: var(--psp--border-width, 1px) solid transparent;
         &:hover,
         &.is-editing {
-            background-color: var(--psp--color);
+            background-color: var(
+                --psp-inverted--background-color,
+                var(--psp--color)
+            );
             .icon {
-                background-color: var(--psp--background-color);
+                background-color: var(
+                    --psp-inverted--color,
+                    var(--psp--background-color)
+                );
             }
         }
     }
@@ -275,7 +287,7 @@
 
     span.expression-edit-button .icon {
         background-repeat: no-repeat;
-        background-color: var(--psp--color);
+        background-color: var(--psp-icon--color, var(--psp--color));
         display: inline-block;
         -webkit-mask-size: cover;
         mask-size: cover;
@@ -324,7 +336,7 @@
                 margin: 0px 0 0 6px;
                 flex: 0 0 auto;
                 background-repeat: no-repeat;
-                background-color: var(--psp--color);
+                background-color: var(--psp-icon--color, var(--psp--color));
                 display: inline-block;
                 -webkit-mask-size: cover;
                 mask-size: cover;
@@ -358,7 +370,7 @@
         cursor: pointer;
         font-size: var(--psp-column-selector--font-size, 14px);
         font-family: var(
-            --column-selector--font-family,
+            --psp-column-selector--font-family,
             var(--psp-button--font-family, inherit)
         ) !important;
 
@@ -385,7 +397,11 @@
     }
 
     #sub-columns .scroll-panel-container:before {
-        font-size: var(--label--font-size, 0.75em);
+        font-size: var(--psp-label--font-size, 0.75em);
+        font-family: var(--psp-label--font-family, inherit);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
+        text-transform: var(--psp-label--text-transform, inherit);
         padding: var(--column_type--padding, 0px 0px 0px 0px);
         position: absolute;
         height: 28px;
@@ -428,7 +444,7 @@
     #sub-columns {
         .is_column_active {
             background-repeat: no-repeat;
-            background-color: var(--psp--color);
+            background-color: var(--psp-icon--color, var(--psp--color));
             -webkit-mask-size: cover;
             mask-size: cover;
         }
@@ -494,7 +510,11 @@
             }
 
             &:before {
-                font-size: var(--label--font-size, 0.75em);
+                font-size: var(--psp-label--font-size, 0.75em);
+                font-family: var(--psp-label--font-family, inherit);
+                font-weight: var(--psp-label--font-weight, inherit);
+                letter-spacing: var(--psp-label--letter-spacing, inherit);
+                text-transform: var(--psp-label--text-transform, inherit);
                 left: 0px;
                 padding: var(--column_type--padding, 0px 0px 0px 0px);
                 position: absolute;
@@ -512,7 +532,7 @@
     .column-selector-column .column-selector-draggable.empty-named {
         background-color: var(--psp-placeholder--background);
         border-color: transparent;
-        border-radius: 2px;
+        border-radius: var(--psp-control--border-radius, 2px);
     }
 
     .dragover-container .is_column_active {
@@ -523,7 +543,7 @@
     }
 
     .column-selector-column .column-selector-draggable.dragover {
-        border: 1px solid var(--psp--color);
+        border: var(--psp--border-width, 1px) solid var(--psp--color);
         position: relative;
         &:before {
             content: " ";
@@ -533,7 +553,7 @@
             left: 5px;
             right: 5px;
             bottom: 5px;
-            border-radius: 2px;
+            border-radius: var(--psp-control--border-radius, 2px);
             background-color: var(--psp--color);
             opacity: 0.3;
         }
@@ -546,14 +566,14 @@
     .column-selector-column {
         .column-selector-column-border {
             background-color: var(--psp-placeholder--background);
-            border: 1px solid transparent;
+            border: var(--psp--border-width, 1px) solid transparent;
             align-items: center;
         }
     }
 
     .column-selector-column.is-modified {
         .expression-edit-button:not(.is-editing) {
-            border: 1px dashed var(--psp--color);
+            border: var(--psp--border-width, 1px) dashed var(--psp--color);
         }
     }
 
@@ -630,12 +650,16 @@
         width: 100%;
         /* padding: 0px 6px; */
         color: var(--psp-inactive--color, #ababab);
-        /* font-size: var(--label--font-size, 0.75em); */
+        /* font-size: var(--psp-label--font-size, 0.75em); */
     }
 
     #derived_stack:before {
         content: "Subqueries";
-        font-size: var(--label--font-size, 0.75em);
+        font-size: var(--psp-label--font-size, 0.75em);
+        font-family: var(--psp-label--font-family, inherit);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
+        text-transform: var(--psp-label--text-transform, inherit);
     }
 
     .derived_icon {
@@ -655,7 +679,7 @@
     }
 
     .is-own .derived_icon {
-        background-color: var(--psp--color);
+        background-color: var(--psp-icon--color, var(--psp--color));
     }
 
     .derived_level:hover .derived_label_wrapper {
@@ -669,8 +693,8 @@
 
     .derived_label_wrapper {
         height: 24px;
-        border: 1px solid var(--psp-inactive--color);
-        border-radius: 2px;
+        border: var(--psp--border-width, 1px) solid var(--psp-inactive--color);
+        border-radius: var(--psp-control--border-radius, 2px);
         flex: 1 1 0;
         min-width: 0;
         font-size: 12px;
@@ -747,24 +771,30 @@
 
     .derived_create {
         cursor: pointer;
-        border-radius: 3px;
-        border: 1px solid var(--psp-inactive--color);
+        border-radius: var(--psp--border-radius, 3px);
+        border: var(--psp--border-width, 1px) solid var(--psp-inactive--color);
         display: flex;
         align-items: center;
         height: 24px;
         line-height: 18px;
         flex-direction: row;
         justify-content: center;
-        font-size: var(--label--font-size, 0.75em);
+        font-size: var(--psp-label--font-size, 0.75em);
+        font-family: var(--psp-label--font-family, inherit);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
         color: var(--psp-inactive--color);
-        text-transform: uppercase;
+        text-transform: var(--psp-label--text-transform, uppercase);
         /* margin-top: 12px; */
     }
 
     .derived_create:hover {
-        color: var(--psp--background-color);
-        background-color: var(--psp--color);
-        border-color: var(--psp--color);
+        color: var(--psp-inverted--color, var(--psp--background-color));
+        background-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        );
+        border-color: var(--psp-inverted--background-color, var(--psp--color));
     }
 
     #active-columns #clear-columns,
@@ -772,7 +802,11 @@
         position: absolute;
         right: 0;
         z-index: 1;
-        font-size: var(--label--font-size, 0.75em);
+        font-size: var(--psp-label--font-size, 0.75em);
+        font-family: var(--psp-label--font-family, inherit);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
+        text-transform: var(--psp-label--text-transform, inherit);
         padding: var(--column_type--padding, 0px 0px 0px 0px);
         color: var(--psp-inactive--color);
         cursor: pointer;

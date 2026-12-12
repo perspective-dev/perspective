@@ -33,7 +33,7 @@ export function drawFacetTitle(
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
-    ctx.font = `11px ${theme.fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     ctx.fillStyle = theme.labelColor;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";

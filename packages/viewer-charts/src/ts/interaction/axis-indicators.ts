@@ -25,7 +25,6 @@ export interface AxisIndicator {
     text: string;
 }
 
-const BADGE_FONT_PX = 11;
 const BADGE_PAD_H = 4;
 const BADGE_PAD_V = 2;
 const BADGE_GAP = 4;
@@ -51,7 +50,7 @@ export function renderAxisHoverIndicators(
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
-    ctx.font = `${BADGE_FONT_PX}px ${theme.fontFamily}`;
+    ctx.font = theme.fonts.badge.css;
 
     for (const ind of indicators) {
         if (
@@ -78,7 +77,7 @@ function drawTraceLine(
 ): void {
     ctx.strokeStyle = theme.tickColor;
     ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
+    ctx.setLineDash(theme.crosshairDash);
     ctx.beginPath();
     ctx.moveTo(ind.px, ind.py);
     if (ind.side === "bottom") {
@@ -102,7 +101,7 @@ function drawBadge(
 ): void {
     const plot = layout.plotRect;
     const boxW = ctx.measureText(ind.text).width + BADGE_PAD_H * 2;
-    const boxH = BADGE_FONT_PX + BADGE_PAD_V * 2 + 2;
+    const boxH = theme.fonts.badge.px + BADGE_PAD_V * 2 + 2;
 
     let bx: number;
     let by: number;

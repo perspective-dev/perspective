@@ -210,6 +210,7 @@ perspective-viewer {
     --psp-label--series-zoom-mode--content: "Zoom séries";
     --psp-label--line-width-px--content: "Épaisseur de ligne";
     --psp-label--line-shape--content: "Forme de ligne";
+    --psp-label--area-opacity--content: "Opacité de l'aire";
     --psp-label--point-size-px--content: "Taille du point";
     --psp-label--band-inner-frac--content: "Largeur de bande";
     --psp-label--bar-inner-pad--content: "Espacement des barres";

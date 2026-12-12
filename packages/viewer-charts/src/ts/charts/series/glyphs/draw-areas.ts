@@ -300,11 +300,15 @@ export class AreaGlyph {
     }
 
     /**
-     * The GPU buffer and strip descriptors of one series, or `undefined` when it has no area strips.
+     * The axis, GPU buffer and strip descriptors of one series, or `undefined` when it has no area strips.
      */
-    stripsOf(
-        seriesId: number,
-    ): { gpuBuffer: WebGLBuffer; strips: readonly AreaStrip[] } | undefined {
+    stripsOf(seriesId: number):
+        | {
+              axis: 0 | 1;
+              gpuBuffer: WebGLBuffer;
+              strips: readonly AreaStrip[];
+          }
+        | undefined {
         return this._buffers?.bySeries[seriesId];
     }
 

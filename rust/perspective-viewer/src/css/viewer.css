@@ -102,8 +102,14 @@
        titlebar is above). Keep these whole pixels and ending exactly at the
        frame edge. */
     box-shadow:
-        2px 2px 0 2px var(--psp--background-color),
-        -2px 2px 0 2px var(--psp--background-color);
+        calc(var(--psp-layout--padding, 4px) / 2)
+            calc(var(--psp-layout--padding, 4px) / 2) 0
+            calc(var(--psp-layout--padding, 4px) / 2)
+            var(--psp--background-color),
+        calc(var(--psp-layout--padding, 4px) / -2)
+            calc(var(--psp-layout--padding, 4px) / 2) 0
+            calc(var(--psp-layout--padding, 4px) / 2)
+            var(--psp--background-color);
 
     /* The panel's LEFT separator line beside the plugin body, in the panel's
        own theme. Drawn here (not on the frame) because per-panel themes reach
@@ -115,9 +121,24 @@
        and its top side is clipped by `clip-path` (the tab draws the top line).
        The clip-path insets reach past the outline (-6px vs -5px) so the
        outline's own edges are never cut by an un-snapped clip. */
-    outline: 1px solid var(--psp-inactive--color);
-    outline-offset: 4px;
-    clip-path: inset(0 -6px -6px -6px);
+    outline: var(--psp-layout--line-width, 1px) solid
+        var(--psp-layout--line-color, var(--psp-inactive--color));
+    outline-offset: var(--psp-layout--padding, 4px);
+    clip-path: inset(
+        0
+            calc(
+                -1px - var(--psp-layout--padding, 4px) -
+                    var(--psp-layout--line-width, 1px)
+            )
+            calc(
+                -1px - var(--psp-layout--padding, 4px) -
+                    var(--psp-layout--line-width, 1px)
+            )
+            calc(
+                -1px - var(--psp-layout--padding, 4px) -
+                    var(--psp-layout--line-width, 1px)
+            )
+    );
 }
 
 /* Tab fill: reaches 4px up, left and right, 0px down. The separator lines
@@ -125,8 +146,20 @@
    the tab itself (`:host::before` in panel-tab.css), in the panel's theme. */
 ::slotted([part="tab"].visible) {
     box-shadow:
-        2px -2px 0 2px var(--psp--background-color),
-        -2px -2px 0 2px var(--psp--background-color),
+        calc(var(--psp-layout--padding, 4px) / 2)
+            calc(var(--psp-layout--padding, 4px) / -2) 0
+            calc(var(--psp-layout--padding, 4px) / 2)
+            var(
+                --psp-panel-tab--selected--background,
+                var(--psp--background-color)
+            ),
+        calc(var(--psp-layout--padding, 4px) / -2)
+            calc(var(--psp-layout--padding, 4px) / -2) 0
+            calc(var(--psp-layout--padding, 4px) / 2)
+            var(
+                --psp-panel-tab--selected--background,
+                var(--psp--background-color)
+            ),
         0 12.5px 0 -11.5px var(--psp-inactive--border-color);
 }
 
@@ -143,6 +176,17 @@
 
     &::before {
         content: var(--psp-label--no-table--content, "No table loaded");
+    }
+
+    &::after {
+        content: var(--psp-label--no-table--subtitle, none);
+        font-family: var(--psp-label--subtitle--font-family, inherit);
+        font-weight: var(--psp-label--subtitle--font-weight, inherit);
+        font-size: var(--psp-label--subtitle--font-size, inherit);
+        color: var(--psp-label--subtitle--color, inherit);
+        margin-left: var(--psp-label--subtitle--gap, 0.5em);
+        transform: var(--psp-label--subtitle--transform, none);
+        transform-origin: left center;
     }
 }
 
@@ -180,7 +224,8 @@
     }
 
     .sidebar_close_button_inner {
-        border-radius: 5px 0 0 5px;
+        border-radius: var(--psp--border-radius, 5px) 0 0
+            var(--psp--border-radius, 5px);
         height: 20px;
         background-color: var(--psp--background-color);
     }
@@ -190,7 +235,7 @@
         mask-size: cover;
         -webkit-mask-size: cover;
         background-repeat: no-repeat;
-        background-color: var(--psp--color);
+        background-color: var(--psp-icon--color, var(--psp--color));
         mask-image: var(--psp-icon--drawer-tab--mask-image);
         -webkit-mask-image: var(--psp-icon--drawer-tab--mask-image);
 
@@ -215,7 +260,8 @@
     right: -21px;
 
     .sidebar_close_button_inner {
-        border-radius: 0 5px 5px 0;
+        border-radius: 0 var(--psp--border-radius, 5px)
+            var(--psp--border-radius, 5px) 0;
     }
 
     .sidebar_close_button_inner .icon {
@@ -443,7 +489,36 @@
            on every side. */
         & regular-layout {
             position: absolute;
-            inset: -4px -3px -3px -4px;
+            inset: min(
+                    0px,
+                    calc(
+                        1px - var(--psp-layout--padding, 4px) -
+                            var(--psp-layout--line-width, 1px) +
+                            calc(var(--psp-layout--gap, 0px) * 9999)
+                    )
+                )
+                min(
+                    var(--psp-layout--gap, 0px),
+                    calc(
+                        1px - var(--psp-layout--padding, 4px) +
+                            calc(var(--psp-layout--gap, 0px) * 9999)
+                    )
+                )
+                min(
+                    var(--psp-layout--gap, 0px),
+                    calc(
+                        1px - var(--psp-layout--padding, 4px) +
+                            calc(var(--psp-layout--gap, 0px) * 9999)
+                    )
+                )
+                min(
+                    0px,
+                    calc(
+                        1px - var(--psp-layout--padding, 4px) -
+                            var(--psp-layout--line-width, 1px) +
+                            calc(var(--psp-layout--gap, 0px) * 9999)
+                    )
+                );
             box-sizing: border-box;
             padding: 0px;
             background: var(--psp--background-color, transparent);
@@ -457,9 +532,36 @@
                 position: relative;
                 box-sizing: border-box;
                 background: none;
-                border: none;
-                margin: 0;
-                padding: 5px 4px 4px 5px;
+                border: 0 solid
+                    var(--psp-layout--line-color, var(--psp-inactive--color));
+                border-width: min(
+                    var(--psp-layout--line-width, 1px),
+                    calc(var(--psp-layout--gap, 0px) * 9999)
+                );
+                border-radius: min(
+                    var(--psp-layout--border-radius, 0px),
+                    calc(var(--psp-layout--gap, 0px) * 9999)
+                );
+                margin: var(--psp-layout--gap, 0px) 0 0
+                    var(--psp-layout--gap, 0px);
+                padding: calc(
+                        var(--psp-layout--padding, 4px) +
+                            var(--psp-layout--line-width, 1px) -
+                            min(
+                                var(--psp-layout--line-width, 1px),
+                                calc(var(--psp-layout--gap, 0px) * 9999)
+                            )
+                    )
+                    var(--psp-layout--padding, 4px)
+                    var(--psp-layout--padding, 4px)
+                    calc(
+                        var(--psp-layout--padding, 4px) +
+                            var(--psp-layout--line-width, 1px) -
+                            min(
+                                var(--psp-layout--line-width, 1px),
+                                calc(var(--psp-layout--gap, 0px) * 9999)
+                            )
+                    );
 
                 /* Own stacking context, so the front tab's z-index (6) can't
                    escape the frame and paint over a dragged (overlay) panel,
@@ -474,7 +576,8 @@
                 inset: 0;
                 z-index: 7;
                 box-sizing: border-box;
-                border: 1px solid var(--psp-inactive--color);
+                border: var(--psp--border-width, 1px) solid
+                    var(--psp-inactive--color);
                 pointer-events: none;
             }
 
@@ -487,14 +590,17 @@
             /* 4px fill + 1px divider + 4px fill (see the tab box-shadows and
                `:host::before` in panel-tab.css). */
             & > .rl-panel::part(titlebar-track) {
-                gap: 9px;
+                gap: calc(
+                    2 * var(--psp-layout--padding, 4px) +
+                        var(--psp-layout--line-width, 1px)
+                );
             }
 
             & > .rl-panel::part(titlebar) {
                 display: flex;
                 align-items: stretch;
                 height: var(--psp-panel-titlebar--height, 26px);
-                font-family: var(--button--font-family, inherit);
+                font-family: var(--psp-button--font-family, inherit);
                 overflow: visible;
             }
 
@@ -558,11 +664,9 @@
 
             & > .overlay {
                 cursor: grab;
-                transition:
-                    top 0.15s ease-out,
-                    left 0.15s ease-out,
-                    width 0.15s ease-out,
-                    height 0.15s ease-out;
+                transition-property: top, left, width, height;
+                transition-duration: var(--psp--transition-duration, 0.15s);
+                transition-timing-function: var(--psp--easing, ease-out);
             }
         }
     }
@@ -647,18 +751,27 @@
         align-items: center;
         justify-content: center;
         z-index: 10000;
-        border: 1px solid var(--psp-inactive--color);
-        border-radius: 5px;
+        border: var(--psp--border-width, 1px) solid var(--psp-inactive--color);
+        border-radius: var(--psp--border-radius, 5px);
         font-size: 10px;
         font-weight: normal;
         &:hover {
-            color: var(--psp--background-color, inherit);
-            background-color: var(--psp--color);
+            color: var(
+                --psp-inverted--color,
+                var(--psp--background-color, inherit)
+            );
+            background-color: var(
+                --psp-inverted--background-color,
+                var(--psp--color)
+            );
             cursor: pointer;
         }
 
         &:hover .icon {
-            background-color: var(--psp--background-color);
+            background-color: var(
+                --psp-inverted--color,
+                var(--psp--background-color)
+            );
         }
 
         .icon {
@@ -666,7 +779,7 @@
             mask-size: cover;
             -webkit-mask-size: cover;
             background-repeat: no-repeat;
-            background-color: var(--psp--color);
+            background-color: var(--psp-icon--color, var(--psp--color));
             mask-image: var(--psp-icon--close--mask-image);
             -webkit-mask-image: var(--psp-icon--close--mask-image);
 
@@ -697,8 +810,11 @@
             border-right: 1px solid var(--psp-inactive--color);
             cursor: pointer;
             padding: 5px 8px 7px 8px;
-            font-size: var(--label--font-size, 0.75em);
-            text-transform: uppercase;
+            font-size: var(--psp-label--font-size, 0.75em);
+            font-family: var(--psp-label--font-family, inherit);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
+            text-transform: var(--psp-label--text-transform, uppercase);
             flex: 0 1 100px;
             background-color: #00000020;
             border-bottom: 1px solid var(--psp-inactive--color);
@@ -865,7 +981,7 @@
 
     .chat-message {
         overflow-wrap: anywhere;
-        border-radius: 3px;
+        border-radius: var(--psp--border-radius, 3px);
         padding: 6px 8px;
         max-width: 90%;
         font-size: 1em;
@@ -880,13 +996,15 @@
     .chat-user {
         align-self: flex-end;
         background-color: var(--psp--background-color);
-        border: 1px solid var(--psp-inactive--color, #6e6e6e);
+        border: var(--psp--border-width, 1px) solid
+            var(--psp-inactive--color, #6e6e6e);
     }
 
     .chat-assistant {
         align-self: flex-start;
         background-color: #00000010;
-        border: 1px solid var(--psp-inactive--color, #6e6e6e);
+        border: var(--psp--border-width, 1px) solid
+            var(--psp-inactive--color, #6e6e6e);
     }
 
     .chat-assistant,
@@ -936,14 +1054,14 @@
         code {
             font-family: inherit;
             background-color: #00000028;
-            border-radius: 3px;
+            border-radius: var(--psp--border-radius, 3px);
             padding: 0 3px;
         }
 
         pre {
             overflow-x: auto;
             background-color: #00000028;
-            border-radius: 3px;
+            border-radius: var(--psp--border-radius, 3px);
             padding: 6px 8px;
 
             code {
@@ -973,7 +1091,8 @@
 
             th,
             td {
-                border: 1px solid var(--psp-inactive--color, #6e6e6e);
+                border: var(--psp--border-width, 1px) solid
+                    var(--psp-inactive--color, #6e6e6e);
                 padding: 2px 6px;
             }
 
@@ -994,19 +1113,22 @@
     .chat-error {
         align-self: flex-start;
         color: var(--psp-error--color);
-        border: 1px dashed var(--psp-error--color);
+        border: var(--psp--border-width, 1px) dashed var(--psp-error--color);
     }
 
     #chat_retry_button {
         align-self: flex-start;
         cursor: pointer;
-        font-family: inherit;
-        font-size: var(--label--font-size, 0.75em);
-        text-transform: uppercase;
+        font-family: var(--psp-label--font-family, inherit);
+        font-size: var(--psp-label--font-size, 0.75em);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
+        text-transform: var(--psp-label--text-transform, uppercase);
         color: inherit;
         background-color: #00000020;
-        border: 1px solid var(--psp-inactive--color, #6e6e6e);
-        border-radius: 3px;
+        border: var(--psp--border-width, 1px) solid
+            var(--psp-inactive--color, #6e6e6e);
+        border-radius: var(--psp--border-radius, 3px);
         padding: 4px 10px;
     }
 
@@ -1017,10 +1139,14 @@
     .chat-tool-chip {
         align-self: flex-start;
         font-size: 0.66em;
-        text-transform: uppercase;
+        text-transform: var(--psp-label--text-transform, uppercase);
+        font-family: var(--psp-label--font-family, inherit);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
         color: var(--psp-inactive--color, #6e6e6e);
-        border: 1px solid var(--psp-inactive--color, #6e6e6e);
-        border-radius: 3px;
+        border: var(--psp--border-width, 1px) solid
+            var(--psp-inactive--color, #6e6e6e);
+        border-radius: var(--psp--border-radius, 3px);
         padding: 1px 6px;
         cursor: default;
     }
@@ -1039,12 +1165,15 @@
             cursor: pointer;
             user-select: none;
             &:before {
-                text-transform: uppercase;
+                text-transform: var(--psp-label--text-transform, uppercase);
                 content: var(
                     --psp-label--chat-reasoning--content,
                     var(--psp-missing)
                 );
                 font-size: var(--psp-label--font-size, 0.75em);
+                font-family: var(--psp-label--font-family, inherit);
+                font-weight: var(--psp-label--font-weight, inherit);
+                letter-spacing: var(--psp-label--letter-spacing, inherit);
             }
         }
 
@@ -1099,8 +1228,9 @@
             min-height: 40px;
             max-height: 160px;
             overflow-y: auto;
-            border: 1px solid var(--psp-inactive--color, #6e6e6e);
-            border-radius: 3px;
+            border: var(--psp--border-width, 1px) solid
+                var(--psp-inactive--color, #6e6e6e);
+            border-radius: var(--psp--border-radius, 3px);
 
             &:focus-within {
                 border-color: var(--psp-active--color, #1a7da1);
@@ -1142,13 +1272,16 @@
         button {
             flex: 0 0 auto;
             cursor: pointer;
-            font-family: inherit;
-            font-size: var(--label--font-size, 0.75em);
-            text-transform: uppercase;
+            font-family: var(--psp-label--font-family, inherit);
+            font-size: var(--psp-label--font-size, 0.75em);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
+            text-transform: var(--psp-label--text-transform, uppercase);
             color: inherit;
             background-color: #00000020;
-            border: 1px solid var(--psp-inactive--color, #6e6e6e);
-            border-radius: 3px;
+            border: var(--psp--border-width, 1px) solid
+                var(--psp-inactive--color, #6e6e6e);
+            border-radius: var(--psp--border-radius, 3px);
             padding: 0 10px;
 
             /* Matches `#chat_input`'s resting `min-height`: the row no

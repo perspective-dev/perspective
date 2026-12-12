@@ -56,8 +56,6 @@ function effectiveLevels(
 
 const LEAF_LEVEL_WIDTH = 80;
 const OUTER_LEVEL_WIDTH = 20;
-const TICK_SIZE = 5;
-const LABEL_FONT_PX = 11;
 
 /**
  * Map a Y category index to a pixel y-coordinate. Matches the convention
@@ -142,13 +140,13 @@ export function renderCategoricalYTicks(
         return;
     }
 
-    const { tickColor, labelColor, fontFamily } = theme;
+    const { tickColor, labelColor, fonts } = theme;
     const { plotRect: plot } = layout;
 
     ctx.strokeStyle = tickColor;
     ctx.fillStyle = tickColor;
-    ctx.lineWidth = 1;
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.lineWidth = theme.tickWidth;
+    ctx.font = fonts.tick.css;
 
     const levelLayouts = measureCategoricalYLevels(domain, opts);
 
@@ -181,7 +179,7 @@ export function renderCategoricalYTicks(
                 visMax,
                 bandRight,
                 bandLeft,
-                fontFamily,
+                theme,
                 tickColor,
             );
         } else {
@@ -193,7 +191,7 @@ export function renderCategoricalYTicks(
                 visMax,
                 bandLeft,
                 bandRight,
-                fontFamily,
+                theme,
                 tickColor,
             );
         }
@@ -203,7 +201,7 @@ export function renderCategoricalYTicks(
     const axisLabel = domain.levelLabels.filter((s) => !!s).join(" / ");
     if (axisLabel) {
         ctx.fillStyle = labelColor;
-        ctx.font = `13px ${fontFamily}`;
+        ctx.font = fonts.axisLabel.css;
         ctx.save();
         ctx.translate(14, plot.y + plot.height / 2);
         ctx.rotate(-Math.PI / 2);
@@ -222,7 +220,7 @@ function renderLeafLevel(
     visMax: number,
     bandRight: number,
     bandLeft: number,
-    fontFamily: string,
+    theme: Theme,
     tickColor: string,
 ): void {
     const plot = layout.plotRect;
@@ -237,15 +235,16 @@ function renderLeafLevel(
         }
 
         ctx.moveTo(bandRight, py);
-        ctx.lineTo(bandRight - TICK_SIZE, py);
+        ctx.lineTo(bandRight - theme.tickLength, py);
     }
 
     ctx.stroke();
 
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    const labelMaxWidth = bandRight - TICK_SIZE - 4 - bandLeft - 4;
+    const labelInset = theme.tickLength + theme.labelGap + 1;
+    const labelMaxWidth = bandRight - labelInset - bandLeft - 4;
     for (let r = visMin; r <= visMax; r++) {
         const py = categoryIndexToPixelY(layout, r);
         if (py < plot.y - 1 || py > plot.y + plot.height + 1) {
@@ -262,7 +261,7 @@ function renderLeafLevel(
             continue;
         }
 
-        ctx.fillText(truncated, bandRight - TICK_SIZE - 4, py);
+        ctx.fillText(truncated, bandRight - labelInset, py);
     }
 }
 
@@ -274,7 +273,7 @@ function renderOuterLevel(
     visMax: number,
     bandLeft: number,
     bandRight: number,
-    fontFamily: string,
+    theme: Theme,
     tickColor: string,
 ): void {
     const plot = layout.plotRect;
@@ -314,7 +313,7 @@ function renderOuterLevel(
     ctx.stroke();
 
     // Centered run label, rotated -90° so long labels fit in a narrow band.
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     for (const run of runs) {
         const yTop = categoryIndexToPixelY(layout, run.endIdx + 0.5);
         const yBot = categoryIndexToPixelY(layout, run.startIdx - 0.5);

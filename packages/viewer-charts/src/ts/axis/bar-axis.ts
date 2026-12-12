@@ -15,15 +15,16 @@ import { PlotLayout } from "../layout/plot-layout.ts";
 import { stepTickFormatter } from "../layout/ticks.ts";
 import { getScaledContext, initCanvas } from "./canvas.ts";
 import {
+    categoryBoundaries,
     renderCategoricalXTicks,
     renderCategoricalYTicks,
     type CategoricalDomain,
 } from "./categorical-axis.ts";
 import {
-    drawGridlinesX,
-    drawGridlinesY,
+    drawGrid,
     drawXTickRow,
     drawYTickColumn,
+    type GridAxis,
 } from "./axis-primitives.ts";
 import type { AxisDomain } from "./numeric-axis.ts";
 import type { Theme } from "../theme/theme.ts";
@@ -52,13 +53,12 @@ function drawNumericXAxis(
     theme: Theme,
     formatter?: (v: number) => string,
 ): void {
-    const { labelColor, fontFamily } = theme;
+    const { labelColor, fonts } = theme;
     const { plotRect: plot } = layout;
     const axisY = side === "bottom" ? plot.y + plot.height : plot.y;
 
     ctx.fillStyle = labelColor;
-    ctx.font = `11px ${fontFamily}`;
-    ctx.lineWidth = 1;
+    ctx.font = fonts.tick.css;
     drawXTickRow(
         ctx,
         plot,
@@ -67,9 +67,10 @@ function drawNumericXAxis(
         side,
         (v) => layout.dataToPixel(v, 0).px,
         tickFormatter(domain, ticks, formatter),
+        theme,
     );
 
-    ctx.font = `13px ${fontFamily}`;
+    ctx.font = fonts.axisLabel.css;
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
     ctx.fillText(
@@ -93,13 +94,12 @@ function drawYAxis(
     theme: Theme,
     formatter?: (v: number) => string,
 ): void {
-    const { labelColor, fontFamily } = theme;
+    const { labelColor, fonts } = theme;
     const { plotRect: plot } = layout;
     const axisX = side === "left" ? plot.x : plot.x + plot.width;
 
     ctx.fillStyle = labelColor;
-    ctx.font = `11px ${fontFamily}`;
-    ctx.lineWidth = 1;
+    ctx.font = fonts.tick.css;
     drawYTickColumn(
         ctx,
         plot,
@@ -108,9 +108,10 @@ function drawYAxis(
         side,
         (v) => layout.dataToPixel(0, v).py,
         tickFormatter(domain, ticks, formatter),
+        theme,
     );
 
-    ctx.font = `13px ${fontFamily}`;
+    ctx.font = fonts.axisLabel.css;
     ctx.save();
     if (side === "left") {
         ctx.translate(14, plot.y + plot.height / 2);
@@ -204,7 +205,7 @@ export function renderBarAxesChrome(
 
     const { plotRect: plot } = layout;
     ctx.strokeStyle = theme.axisLineColor;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = theme.axisLineWidth;
     ctx.beginPath();
     ctx.moveTo(plot.x, plot.y);
     ctx.lineTo(plot.x, plot.y + plot.height);
@@ -332,14 +333,20 @@ export function renderBarAxesChrome(
 }
 
 /**
- * Render gridlines at the numeric axis ticks. In vertical bar charts
- * the gridlines run horizontally at numeric Y ticks; in horizontal bar
- * charts they run vertically at numeric X ticks.
+ * The category axis of a bar grid, as its numeric ticks or its categorical domain.
+ */
+export type BarGridCategory = number[] | CategoricalDomain;
+
+/**
+ * Render the grid at the numeric axis ticks. In vertical bar charts the
+ * gridlines run horizontally at numeric Y ticks; in horizontal bar charts
+ * they run vertically at numeric X ticks.
  */
 export function renderBarGridlines(
     canvas: Canvas2D,
     layout: PlotLayout,
     valueTicks: number[],
+    category: BarGridCategory,
     theme: Theme,
     dpr: number,
     isHorizontal = false,
@@ -349,27 +356,11 @@ export function renderBarGridlines(
         return;
     }
 
-    ctx.strokeStyle = theme.gridlineColor;
-    ctx.lineWidth = 1;
-    if (isHorizontal) {
-        drawGridlinesX(
-            ctx,
-            layout.plotRect,
-            valueTicks,
-            (v) => layout.dataToPixel(v, 0).px,
-        );
-    } else {
-        drawGridlinesY(
-            ctx,
-            layout.plotRect,
-            valueTicks,
-            (v) => layout.dataToPixel(0, v).py,
-        );
-    }
+    drawBarGrid(ctx, layout, valueTicks, category, theme, isHorizontal);
 }
 
 /**
- * Per-cell value-axis gridlines for the faceted frame. Non-destructive
+ * Per-cell value-axis grid for the faceted frame. Non-destructive
  * counterpart to {@link renderBarGridlines} — the shared gridline
  * canvas is `initCanvas`'d once per frame, then each facet paints into
  * it via `getScaledContext`.
@@ -378,6 +369,7 @@ export function renderBarGridlinesCell(
     canvas: Canvas2D,
     layout: PlotLayout,
     valueTicks: number[],
+    category: BarGridCategory,
     theme: Theme,
     dpr: number,
     horizontal: boolean,
@@ -387,21 +379,65 @@ export function renderBarGridlinesCell(
         return;
     }
 
-    ctx.strokeStyle = theme.gridlineColor;
-    ctx.lineWidth = 1;
-    if (horizontal) {
-        drawGridlinesX(
-            ctx,
-            layout.plotRect,
-            valueTicks,
-            (v) => layout.dataToPixel(v, 0).px,
-        );
-    } else {
-        drawGridlinesY(
-            ctx,
-            layout.plotRect,
-            valueTicks,
-            (v) => layout.dataToPixel(0, v).py,
-        );
+    drawBarGrid(ctx, layout, valueTicks, category, theme, horizontal);
+}
+
+/**
+ * The category axis's registration mark positions, at its numeric ticks or between its categories.
+ */
+function categoryMarkAxis(
+    layout: PlotLayout,
+    category: BarGridCategory,
+    horizontal: boolean,
+): GridAxis {
+    const toPixel = horizontal
+        ? (v: number) => layout.dataToPixel(0, v).py
+        : (v: number) => layout.dataToPixel(v, 0).px;
+
+    if (Array.isArray(category)) {
+        return { ticks: category, toPixel, zero: false };
     }
+
+    const a = horizontal ? layout.paddedYMin : layout.paddedXMin;
+    const b = horizontal ? layout.paddedYMax : layout.paddedXMax;
+    return {
+        ticks: categoryBoundaries(
+            category,
+            Math.min(a, b),
+            Math.max(a, b),
+            Math.abs(toPixel(1) - toPixel(0)),
+        ),
+        toPixel,
+        zero: false,
+    };
+}
+
+function drawBarGrid(
+    ctx: Context2D,
+    layout: PlotLayout,
+    valueTicks: number[],
+    category: BarGridCategory,
+    theme: Theme,
+    horizontal: boolean,
+): void {
+    const value: GridAxis = {
+        ticks: valueTicks,
+        toPixel: horizontal
+            ? (v) => layout.dataToPixel(v, 0).px
+            : (v) => layout.dataToPixel(0, v).py,
+        zero: true,
+    };
+
+    const marks =
+        theme.gridlineMarks === "cross"
+            ? categoryMarkAxis(layout, category, horizontal)
+            : null;
+
+    drawGrid(
+        ctx,
+        layout.plotRect,
+        horizontal ? value : marks,
+        horizontal ? marks : value,
+        theme,
+    );
 }

@@ -49,7 +49,7 @@
             content: var(--psp-icon-overflow-hint--content, var(--psp-missing));
             height: 20px;
             font-family: var(
-                --overflow_hint--font-family,
+                --psp-overflow-hint--font-family,
                 var(--psp-button--font-family, inherit)
             );
             color: var(--psp-icon-overflow-hint--color);

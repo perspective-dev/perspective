@@ -50,12 +50,11 @@ interface LevelTickLayout {
 
 const LEAF_LEVEL_HEIGHT = 25;
 const OUTER_LEVEL_HEIGHT = 22;
-const TICK_SIZE = 5;
-const LABEL_FONT_PX = 11;
 const LABEL_LINE_HEIGHT = 14;
 const LEAF_LEVEL_WIDTH_MIN = 55;
 const OUTER_LEVEL_WIDTH = 60;
 const LEAF_LABEL_PADDING = 10;
+const MARK_PITCH = 64;
 
 function categoryCoord(
     positions: ArrayLike<number> | undefined,
@@ -229,6 +228,49 @@ function visibleRowWindow(
 }
 
 /**
+ * Axis coordinates of the boundaries between categories around `[lo, hi]`, thinned to at least `MARK_PITCH` pixels apart by a power-of-two stride anchored at the first row.
+ */
+export function categoryBoundaries(
+    domain: CategoricalDomain,
+    lo: number,
+    hi: number,
+    pixelsPerUnit: number,
+): number[] {
+    const { numRows, positions } = domain;
+    if (numRows === 0 || !(pixelsPerUnit > 0)) {
+        return [];
+    }
+
+    const [first, last] = positions
+        ? positionsInRange(positions, numRows, lo, hi)
+        : [
+              Math.min(numRows, Math.max(0, Math.ceil(lo))),
+              Math.min(numRows - 1, Math.floor(hi)),
+          ];
+
+    const stride =
+        2 ** Math.max(0, Math.ceil(Math.log2(MARK_PITCH / pixelsPerUnit)));
+
+    const out: number[] = [];
+    const end = Math.min(numRows, last + 1);
+    for (let k = Math.ceil(first / stride) * stride; k <= end; k += stride) {
+        if (k === 0) {
+            out.push(categoryCoord(positions, 0) - 0.5);
+        } else if (k === numRows) {
+            out.push(categoryCoord(positions, numRows - 1) + 0.5);
+        } else {
+            out.push(
+                (categoryCoord(positions, k - 1) +
+                    categoryCoord(positions, k)) /
+                    2,
+            );
+        }
+    }
+
+    return out;
+}
+
+/**
  * Compute clipped main-axis spans for each visible run. Used by both
  * outer-level renderers; the caller supplies the projection from
  * row-index to the relevant pixel coordinate (X or Y) and the plot
@@ -271,14 +313,14 @@ export function renderCategoricalXTicks(
         return;
     }
 
-    const { tickColor, labelColor, fontFamily } = theme;
+    const { tickColor, labelColor, fonts } = theme;
     const { plotRect: plot } = layout;
     const baselineY = plot.y + plot.height;
 
     ctx.strokeStyle = tickColor;
     ctx.fillStyle = tickColor;
-    ctx.lineWidth = 1;
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.lineWidth = theme.tickWidth;
+    ctx.font = fonts.tick.css;
 
     const levelLayouts = measureCategoricalLevels(domain, plot.width);
     const win = visibleRowWindow(
@@ -312,7 +354,7 @@ export function renderCategoricalXTicks(
                 visMax,
                 rowTop,
                 lay,
-                fontFamily,
+                theme,
                 tickColor,
             );
         } else {
@@ -324,7 +366,7 @@ export function renderCategoricalXTicks(
                 visMin,
                 visMax,
                 rowTop,
-                fontFamily,
+                theme,
                 tickColor,
             );
         }
@@ -333,7 +375,7 @@ export function renderCategoricalXTicks(
     const axisLabel = domain.levelLabels.filter((s) => !!s).join(" / ");
     if (axisLabel) {
         ctx.fillStyle = labelColor;
-        ctx.font = `13px ${fontFamily}`;
+        ctx.font = fonts.axisLabel.css;
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
         ctx.fillText(axisLabel, plot.x + plot.width / 2, layout.cssHeight - 2);
@@ -349,7 +391,7 @@ function renderLeafLevel(
     visMax: number,
     rowTop: number,
     lay: LevelTickLayout,
-    fontFamily: string,
+    theme: Theme,
     tickColor: string,
 ): void {
     const { plotRect: plot } = layout;
@@ -375,13 +417,13 @@ function renderLeafLevel(
         }
 
         ctx.moveTo(px, rowTop);
-        ctx.lineTo(px, rowTop + TICK_SIZE);
+        ctx.lineTo(px, rowTop + theme.tickLength);
     }
 
     ctx.stroke();
 
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
-    const labelY = rowTop + TICK_SIZE + 3;
+    ctx.font = theme.fonts.tick.css;
+    const labelY = rowTop + theme.tickLength + theme.labelGap;
     const boundsRect = {
         x: plot.x,
         width: plot.width,
@@ -441,7 +483,7 @@ function renderOuterLevel(
     visMin: number,
     visMax: number,
     rowTop: number,
-    fontFamily: string,
+    theme: Theme,
     tickColor: string,
 ): void {
     const { plotRect: plot } = layout;
@@ -476,7 +518,7 @@ function renderOuterLevel(
 
     ctx.stroke();
 
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     const labelY = rowTop + 3 + 4;
     const kept: {
         x: number;
@@ -540,14 +582,14 @@ export function renderCategoricalYTicks(
         return;
     }
 
-    const { tickColor, labelColor, fontFamily } = theme;
+    const { tickColor, labelColor, fonts } = theme;
     const { plotRect: plot } = layout;
     const axisX = plot.x;
 
     ctx.strokeStyle = tickColor;
     ctx.fillStyle = tickColor;
-    ctx.lineWidth = 1;
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.lineWidth = theme.tickWidth;
+    ctx.font = fonts.tick.css;
 
     const widths = measureCategoricalLevelWidths(domain);
     const win = visibleRowWindow(
@@ -580,7 +622,7 @@ export function renderCategoricalYTicks(
                 visMin,
                 visMax,
                 colRight,
-                fontFamily,
+                theme,
                 tickColor,
             );
         } else {
@@ -593,7 +635,7 @@ export function renderCategoricalYTicks(
                 visMax,
                 colRight,
                 w,
-                fontFamily,
+                theme,
                 tickColor,
             );
         }
@@ -602,7 +644,7 @@ export function renderCategoricalYTicks(
     const axisLabel = domain.levelLabels.filter((s) => !!s).join(" / ");
     if (axisLabel) {
         ctx.fillStyle = labelColor;
-        ctx.font = `13px ${fontFamily}`;
+        ctx.font = fonts.axisLabel.css;
         ctx.save();
         ctx.translate(14, plot.y + plot.height / 2);
         ctx.rotate(-Math.PI / 2);
@@ -621,7 +663,7 @@ function renderLeafLevelY(
     visMin: number,
     visMax: number,
     colRight: number,
-    fontFamily: string,
+    theme: Theme,
     tickColor: string,
 ): void {
     const { plotRect: plot } = layout;
@@ -640,13 +682,13 @@ function renderLeafLevelY(
             continue;
         }
 
-        ctx.moveTo(colRight - TICK_SIZE, py);
+        ctx.moveTo(colRight - theme.tickLength, py);
         ctx.lineTo(colRight, py);
     }
 
     ctx.stroke();
 
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     for (let r = visMin; r <= visMax; r += step) {
@@ -660,7 +702,7 @@ function renderLeafLevelY(
             continue;
         }
 
-        ctx.fillText(text, colRight - TICK_SIZE - 3, py);
+        ctx.fillText(text, colRight - theme.tickLength - theme.labelGap, py);
     }
 }
 
@@ -673,7 +715,7 @@ function renderOuterLevelY(
     visMax: number,
     colRight: number,
     colWidth: number,
-    fontFamily: string,
+    theme: Theme,
     tickColor: string,
 ): void {
     const { plotRect: plot } = layout;
@@ -709,7 +751,7 @@ function renderOuterLevelY(
 
     ctx.stroke();
 
-    ctx.font = `${LABEL_FONT_PX}px ${fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
 

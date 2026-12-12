@@ -16,9 +16,9 @@
         display: flex;
         flex-direction: column;
         min-width: 0px;
-        border: 1px solid var(--psp-inactive--color);
+        border: var(--psp--border-width, 1px) solid var(--psp-inactive--color);
         background-color: var(--psp--background-color);
-        border-radius: 3px;
+        border-radius: var(--psp--border-radius, 3px);
         overflow: hidden;
 
         .error {
@@ -127,11 +127,13 @@
     .psp-expression-editor__button {
         flex: 1;
         justify-content: center;
-        font-family: inherit;
+        font-family: var(--psp-label--font-family, inherit);
         font-size: 0.8333em;
-        text-transform: uppercase;
-        border: 1px solid var(--psp--color);
-        border-radius: 2px;
+        text-transform: var(--psp-label--text-transform, uppercase);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
+        border: var(--psp--border-width, 1px) solid var(--psp--color);
+        border-radius: var(--psp-control--border-radius, 2px);
         height: 24px;
         padding: 2px 12px;
         display: flex;
@@ -141,8 +143,11 @@
 
         &:not([disabled]):hover {
             cursor: pointer;
-            background-color: var(--psp--color);
-            color: var(--psp--background-color);
+            background-color: var(
+                --psp-inverted--background-color,
+                var(--psp--color)
+            );
+            color: var(--psp-inverted--color, var(--psp--background-color));
         }
 
         &[disabled] {

@@ -723,6 +723,10 @@ export function renderBarFrame(
             : null;
 
     const catDomain: CategoricalDomain = provisionalDomain;
+    const catTicks = numericCat
+        ? computeNiceTicks(visCatMin, visCatMax, 6)
+        : null;
+
     const valueDomain: AxisDomain = {
         min: visValMin,
         max: visValMax,
@@ -742,6 +746,7 @@ export function renderBarFrame(
             chart._gridlineCanvas,
             layout,
             leftValueTicks,
+            catTicks ?? catDomain,
             theme,
             glManager.dpr,
             horizontal,
@@ -756,7 +761,7 @@ export function renderBarFrame(
             glManager,
             projLeft,
             projRight,
-            theme.areaOpacity,
+            areaOpacity(chart, theme),
             horizontal,
             hovered ? hovered.seriesId : -1,
         );
@@ -767,9 +772,7 @@ export function renderBarFrame(
     chart._lastYTicks = leftValueTicks;
     chart._lastAltYDomain = altValueDomain;
     chart._lastAltYTicks = rightValueTicks;
-    chart._lastCatTicks = numericCat
-        ? computeNiceTicks(visCatMin, visCatMax, 6)
-        : null;
+    chart._lastCatTicks = catTicks;
     // Deferred past the GPU fence (see `_defer2D`) so the chrome canvas
     // doesn't present ahead of the GL glyphs on resize. Reads the
     // `_last*` frame state set above.
@@ -821,16 +824,15 @@ function drawGlyphRuns(
                         ridgeFill,
                     );
 
-                    if (ridgeFill !== undefined && splitFilter !== undefined) {
-                        drawRidgeOutlines(
-                            chart,
-                            gl,
-                            glManager,
-                            projLeft,
-                            splitFilter,
-                            run,
-                        );
-                    }
+                    drawAreaOutlines(
+                        chart,
+                        gl,
+                        glManager,
+                        projLeft,
+                        projRight,
+                        run,
+                        splitFilter,
+                    );
                 }
 
                 break;
@@ -883,43 +885,57 @@ function drawGlyphRuns(
 }
 
 /**
- * Stroke the top edge of each visible area strip in one ridge's run, reading the area glyph's own buffers.
+ * Stroke the top edge of each visible area strip in a run, for one split or for all, reading the area glyph's own buffers.
  */
-function drawRidgeOutlines(
+function drawAreaOutlines(
     chart: SeriesChart,
     gl: WebGL2RenderingContext | WebGLRenderingContext,
     glManager: WebGLContextManager,
-    proj: Float32Array,
-    p: number,
+    projLeft: Float32Array,
+    projRight: Float32Array,
     run: GlyphRun,
+    splitFilter?: number,
 ): void {
-    const P = chart._splitPrefixes.length;
+    const P = Math.max(1, chart._splitPrefixes.length);
+    const pEnd = splitFilter ?? P - 1;
     for (let k = run.aggStart; k <= run.aggEnd; k++) {
-        const seriesId = k * P + p;
-        const entry = chart._glyphs.areas.stripsOf(seriesId);
-        if (!entry || chart._hiddenSeries.has(seriesId)) {
-            continue;
-        }
+        for (let p = splitFilter ?? 0; p <= pEnd; p++) {
+            const seriesId = k * P + p;
+            const entry = chart._glyphs.areas.stripsOf(seriesId);
+            if (!entry || chart._hiddenSeries.has(seriesId)) {
+                continue;
+            }
 
-        const color = chart._series[seriesId].color;
-        for (const strip of entry.strips) {
-            chart._glyphs.lines.drawStrided(
-                chart,
-                gl,
-                glManager,
-                entry.gpuBuffer,
-                strip.offsetBytes + 8,
-                16,
-                strip.vertexCount / 2 - 1,
-                color,
-                proj,
-            );
+            const color = chart._series[seriesId].color;
+            for (const strip of entry.strips) {
+                chart._glyphs.lines.drawStrided(
+                    chart,
+                    gl,
+                    glManager,
+                    entry.gpuBuffer,
+                    strip.offsetBytes + 8,
+                    16,
+                    strip.vertexCount / 2 - 1,
+                    color,
+                    entry.axis === 1 ? projRight : projLeft,
+                );
+            }
         }
     }
 }
 
 /**
- * Opaque ridge fills at `seriesId * 3`, each series color mixed over the background at `areaOpacity`, or `null` when the background is translucent.
+ * The area glyph fill opacity, from `plugin_config` or else the theme.
+ */
+function areaOpacity(chart: SeriesChart, theme: Theme): number {
+    const opacity = chart._pluginConfig.area_opacity;
+    return opacity === undefined
+        ? theme.areaOpacity
+        : Math.max(0, Math.min(1, opacity));
+}
+
+/**
+ * Opaque ridge fills at `seriesId * 3`, each series color mixed over the background at the area opacity, or `null` when the background is translucent.
  */
 function ridgeFillColors(
     chart: SeriesChart,
@@ -929,17 +945,18 @@ function ridgeFillColors(
         return null;
     }
 
+    const a = areaOpacity(chart, theme);
     const cached = chart._ridgeFill;
     if (
         cached &&
         cached.theme === theme &&
-        cached.palette === chart._paletteCache
+        cached.palette === chart._paletteCache &&
+        cached.opacity === a
     ) {
         return cached.colors;
     }
 
     const bg = parseCSSColorToVec3(theme.backgroundColor);
-    const a = theme.areaOpacity;
     const colors = new Float32Array(chart._series.length * 3);
     for (const s of chart._series) {
         for (let c = 0; c < 3; c++) {
@@ -947,7 +964,12 @@ function ridgeFillColors(
         }
     }
 
-    chart._ridgeFill = { colors, palette: chart._paletteCache, theme };
+    chart._ridgeFill = {
+        colors,
+        palette: chart._paletteCache,
+        theme,
+        opacity: a,
+    };
     return colors;
 }
 
@@ -1077,6 +1099,13 @@ function renderFacetedBarFrame(
         ? computeNiceTicks(visCatMin, visCatMax, 6)
         : null;
 
+    const catDomain: CategoricalDomain = {
+        levels: chart._rowPaths,
+        numRows: chart._numCategories,
+        levelLabels: chart._effectiveGroupBy.slice(),
+        positions: groupedCategoryPositions(chart),
+    };
+
     const sampleLayout = grid.cells[0].layout;
     const gridlineCanvas = chart._gridlineCanvas;
     if (gridlineCanvas) {
@@ -1151,6 +1180,7 @@ function renderFacetedBarFrame(
                     gridlineCanvas,
                     layout,
                     leftValueTicks,
+                    catTicks ?? catDomain,
                     theme,
                     dpr,
                     horizontal,
@@ -1165,7 +1195,7 @@ function renderFacetedBarFrame(
                 glManager,
                 projLeft,
                 projRight,
-                theme.areaOpacity,
+                areaOpacity(chart, theme),
                 horizontal,
                 hovered && hovered.splitIdx === p ? hovered.seriesId : -1,
                 p,
@@ -1173,12 +1203,7 @@ function renderFacetedBarFrame(
         });
     }
 
-    chart._lastXDomain = {
-        levels: chart._rowPaths,
-        numRows: chart._numCategories,
-        levelLabels: chart._effectiveGroupBy.slice(),
-        positions: groupedCategoryPositions(chart),
-    };
+    chart._lastXDomain = catDomain;
     chart._lastYDomain = {
         min: visValMin,
         max: visValMax,
@@ -1270,6 +1295,10 @@ function renderRidgelineFrame(
     chart._lastLayout = outer;
     chart._zoomController?.updateLayout(outer);
 
+    const catTicks = numericCat
+        ? computeNiceTicks(visCatMin, visCatMax, 6)
+        : null;
+
     const gridlineCanvas = chart._gridlineCanvas;
     if (gridlineCanvas) {
         chart._defer2D(() =>
@@ -1277,6 +1306,7 @@ function renderRidgelineFrame(
                 gridlineCanvas,
                 outer,
                 chart._ridgeTicks,
+                catTicks ?? catDomain,
                 theme,
                 dpr,
                 false,
@@ -1310,7 +1340,7 @@ function renderRidgelineFrame(
                 glManager,
                 proj,
                 proj,
-                theme.areaOpacity,
+                areaOpacity(chart, theme),
                 false,
                 hovered && hovered.splitIdx === p ? hovered.seriesId : -1,
                 p,
@@ -1328,9 +1358,7 @@ function renderRidgelineFrame(
     chart._lastYTicks = computeNiceTicks(ctx.visValMin, ctx.visValMax, 6);
     chart._lastAltYDomain = null;
     chart._lastAltYTicks = null;
-    chart._lastCatTicks = numericCat
-        ? computeNiceTicks(visCatMin, visCatMax, 6)
-        : null;
+    chart._lastCatTicks = catTicks;
     chart._defer2D(() => renderBarChromeOverlay(chart));
 }
 
@@ -1560,7 +1588,7 @@ function renderFacetedBarChromeOverlay(chart: SeriesChart): void {
         }
 
         ctx.strokeStyle = theme.axisLineColor;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = theme.axisLineWidth;
         ctx.beginPath();
         ctx.moveTo(plot.x, plot.y);
         ctx.lineTo(plot.x, plot.y + plot.height);
@@ -1725,7 +1753,7 @@ function paintSeriesLegend(
     ctx.beginPath();
     ctx.rect(content.x, content.y, content.width, content.height);
     ctx.clip();
-    ctx.font = `11px ${theme.fontFamily}`;
+    ctx.font = theme.fonts.legend.css;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
 

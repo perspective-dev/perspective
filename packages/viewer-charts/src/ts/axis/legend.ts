@@ -29,7 +29,7 @@ import {
     sampleGradient,
     type GradientStop,
 } from "../theme/gradient.ts";
-import type { Theme } from "../theme/theme.ts";
+import { fontAt, type Theme } from "../theme/theme.ts";
 
 export { LEGEND_LINE_HEIGHT };
 
@@ -71,7 +71,7 @@ export function legendAutoFit(
     theme: Theme,
     entryCount: number,
     labels: () => Iterable<string>,
-    opts: { title?: string; leading?: number; fontPx?: number } = {},
+    opts: { title?: string; leading?: number; shrinkPx?: number } = {},
 ): LegendAutoFit {
     return {
         entryCount,
@@ -84,7 +84,10 @@ export function legendAutoFit(
             ctx.save();
             let text = 0;
             let n = 0;
-            ctx.font = `${opts.fontPx ?? 11}px ${theme.fontFamily}`;
+            ctx.font = fontAt(
+                theme.fonts.legend,
+                theme.fonts.legend.px - (opts.shrinkPx ?? 0),
+            );
             for (const label of labels()) {
                 text = Math.max(text, ctx.measureText(label).width);
                 if (++n >= AUTO_WIDTH_MAX_SAMPLES) {
@@ -94,7 +97,7 @@ export function legendAutoFit(
 
             let title = 0;
             if (opts.title) {
-                ctx.font = `bold 10px ${theme.fontFamily}`;
+                ctx.font = theme.fonts.legendHeader.css;
                 title = ctx.measureText(opts.title).width + LEGEND_TITLE_PAD;
             }
 
@@ -124,7 +127,7 @@ export function gradientLegendAutoFit(
         {
             title,
             leading: LEGEND_BAR_W + LEGEND_BAR_GAP,
-            fontPx: 10,
+            shrinkPx: 1,
         },
     );
 }
@@ -161,7 +164,7 @@ export function paintFloatingLegendFrame(
 
     if (title) {
         ctx.fillStyle = theme.legendText;
-        ctx.font = `bold 10px ${theme.fontFamily}`;
+        ctx.font = theme.fonts.legendHeader.css;
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ctx.fillText(
@@ -303,7 +306,7 @@ export function renderLegendAt(
 
     const textColor = theme.legendText;
     const borderColor = theme.legendBorder;
-    const fontFamily = theme.fontFamily;
+    const legendFont = theme.fonts.legend;
     const floating = view?.mode === "floating";
 
     let x: number;
@@ -327,7 +330,7 @@ export function renderLegendAt(
         y = rect.y;
         barHeight = Math.min(120, rect.height * 0.4);
         ctx.fillStyle = textColor;
-        ctx.font = `9px ${fontFamily}`;
+        ctx.font = fontAt(legendFont, legendFont.px - 2);
         ctx.textAlign = "left";
         ctx.textBaseline = "bottom";
         ctx.fillText(colorDomain.label, x, y - 4);
@@ -356,7 +359,7 @@ export function renderLegendAt(
     ctx.strokeRect(x, y, barWidth, barHeight);
 
     ctx.fillStyle = textColor;
-    ctx.font = `10px ${fontFamily}`;
+    ctx.font = fontAt(legendFont, legendFont.px - 1);
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
 
@@ -469,7 +472,7 @@ export function renderCategoricalLegendAt(
     }
 
     const textColor = theme.legendText;
-    const fontFamily = theme.fontFamily;
+    const legendFont = theme.fonts.legend;
     const floating = view?.mode === "floating";
 
     let content: PlotRect = rect;
@@ -500,7 +503,7 @@ export function renderCategoricalLegendAt(
     ctx.rect(content.x, content.y, content.width, content.height);
     ctx.clip();
 
-    ctx.font = `11px ${fontFamily}`;
+    ctx.font = legendFont.css;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
 

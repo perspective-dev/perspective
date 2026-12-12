@@ -29,7 +29,10 @@
 
 .dropdown-group-sublabel {
     font-size: 0.75em;
-    text-transform: uppercase;
+    text-transform: var(--psp-label--text-transform, uppercase);
+    font-family: var(--psp-label--font-family, inherit);
+    font-weight: var(--psp-label--font-weight, inherit);
+    letter-spacing: var(--psp-label--letter-spacing, inherit);
     color: var(--psp-inactive--color);
     margin-top: 6px;
 }
@@ -75,8 +78,11 @@
     min-height: 22px;
     min-width: 0;
     &:hover {
-        background-color: var(--psp--color);
-        color: var(--psp--background-color);
+        background-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        );
+        color: var(--psp-inverted--color, var(--psp--background-color));
     }
 }
 

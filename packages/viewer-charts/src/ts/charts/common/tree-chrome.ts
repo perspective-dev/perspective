@@ -62,16 +62,15 @@ export function renderBreadcrumbs(
     chart: TreeChartBase & { _breadcrumbRegions: BreadcrumbRegion[] },
     ctx: Context2D,
     cssWidth: number,
-    fontFamily: string,
     textColor: string,
 ): void {
     chart._breadcrumbRegions = [];
 
-    const bgColor = chart._resolveTheme().tooltipBg;
-    ctx.fillStyle = bgColor;
+    const theme = chart._resolveTheme();
+    ctx.fillStyle = theme.tooltipBg;
     ctx.fillRect(0, 0, cssWidth, BREADCRUMB_HEIGHT);
 
-    ctx.font = `11px ${fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
 
@@ -119,7 +118,6 @@ export function renderTreeTooltip(
     cy: number,
     cssWidth: number,
     cssHeight: number,
-    fontFamily: string,
 ): void {
     const grid =
         chart._lazyTooltip.hoveredTarget === nodeId
@@ -137,7 +135,6 @@ export function renderTreeTooltip(
         cy,
         cssWidth,
         cssHeight,
-        fontFamily,
         tooltipStyleOf(chart._pluginConfig),
     );
 }

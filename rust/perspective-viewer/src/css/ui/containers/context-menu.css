@@ -23,8 +23,10 @@
     padding: 0;
     background-color: var(--psp--background-color, #ffffff);
     color: var(--psp--color, #161616);
-    border: 1px solid var(--psp-inactive--color, #ababab);
-    border-radius: 0 0 2px 2px;
+    border: var(--psp-panel--border-width, 1px) solid
+        var(--psp-inactive--color, #ababab);
+    border-radius: 0 0 var(--psp-control--border-radius, 2px)
+        var(--psp-control--border-radius, 2px);
     outline: none;
     user-select: none;
     font-size: 12px;
@@ -50,8 +52,11 @@
      * modal selector groups) — the Copy/Export pickers this menu spawns use
      * exactly this idiom. */
     &:hover {
-        background-color: var(--psp--color);
-        color: var(--psp--background-color);
+        background-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        );
+        color: var(--psp-inverted--color, var(--psp--background-color));
     }
 
     &.disabled {
@@ -98,7 +103,7 @@
      * item — un-hovered rows must not inherit the parent's inverted
      * foreground. */
     color: var(--psp--color);
-    border: 1px solid var(--psp-inactive--color);
+    border: var(--psp--border-width, 1px) solid var(--psp-inactive--color);
     box-shadow: var(--psp-dropdown--box-shadow);
 }
 
@@ -119,6 +124,9 @@
     cursor: default;
     white-space: nowrap;
     font-size: 9px;
-    text-transform: uppercase;
+    text-transform: var(--psp-label--text-transform, uppercase);
+    font-family: var(--psp-label--font-family, inherit);
+    font-weight: var(--psp-label--font-weight, inherit);
+    letter-spacing: var(--psp-label--letter-spacing, inherit);
     color: var(--psp-inactive--color, #ababab);
 }

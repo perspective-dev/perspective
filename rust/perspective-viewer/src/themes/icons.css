@@ -11,7 +11,8 @@
  * ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛ */
 
 perspective-viewer,
-perspective-viewer-tab {
+perspective-viewer-tab,
+:where(perspective-viewer [theme]) {
     /* Icons */
     --psp-column-type--integer--mask-image: url("../svg/number-type.svg");
     --psp-column-type--float--mask-image: var(

@@ -27,7 +27,8 @@
 
     #status_bar.settings-closed.floating {
         /* box-shadow: none; */
-        transition: opacity 0.2s;
+        transition: opacity var(--psp--transition-duration, 0.2s)
+            var(--psp--easing, ease);
         opacity: 0;
         position: absolute;
         padding: 0px;
@@ -103,8 +104,9 @@
                 gap: 4px;
                 padding: 1px 4px 1px 6px;
                 background: var(--psp--background-color, #ffffff);
-                border: 1px solid var(--psp-inactive--color, #c8ccd0);
-                border-radius: 3px;
+                border: var(--psp--border-width, 1px) solid
+                    var(--psp-inactive--color, #c8ccd0);
+                border-radius: var(--psp--border-radius, 3px);
                 white-space: nowrap;
             }
 
@@ -147,7 +149,7 @@
 
         .button > .icon {
             background-repeat: no-repeat;
-            background-color: var(--psp--color);
+            background-color: var(--psp-icon--color, var(--psp--color));
             -webkit-mask-size: cover;
             mask-size: cover;
             pointer-events: none;
@@ -285,9 +287,13 @@
             margin: 0px;
             padding: 0 5px;
             color: var(--psp-inactive--color, #ccc);
-            border: 1px solid transparent;
-            border-radius: 3px;
-            font-size: var(--label--font-size, 0.75em);
+            border: var(--psp--border-width, 1px) solid transparent;
+            border-radius: var(--psp--border-radius, 3px);
+            font-size: var(--psp-label--font-size, 0.75em);
+            font-family: var(--psp-label--font-family, inherit);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
+            text-transform: var(--psp-label--text-transform, inherit);
 
             & > span,
             & > .dropdown-width-container {
@@ -319,14 +325,19 @@
             &:focus-within,
             &:hover:not(.modal-target) {
                 box-shadow:
-                    -4px 0 0 var(--psp--color),
-                    4px 0 0 var(--psp--color);
+                    -4px 0 0
+                        var(--psp-inverted--background-color, var(--psp--color)),
+                    4px 0 0
+                        var(--psp-inverted--background-color, var(--psp--color));
             }
 
             &:focus-within,
             &:hover,
             &.modal-target {
-                background-color: var(--psp--color);
+                background-color: var(
+                    --psp-inverted--background-color,
+                    var(--psp--color)
+                );
             }
 
             &:focus-within .button select,
@@ -346,11 +357,17 @@
                 color: inherit;
                 cursor: pointer;
                 transition: none;
-                background-color: var(--psp--color);
-                color: var(--psp--background-color);
+                background-color: var(
+                    --psp-inverted--background-color,
+                    var(--psp--color)
+                );
+                color: var(--psp-inverted--color, var(--psp--background-color));
 
                 & > .icon {
-                    background-color: var(--psp--background-color);
+                    background-color: var(
+                        --psp-inverted--color,
+                        var(--psp--background-color)
+                    );
                 }
 
                 & > span:not(.icon) {
@@ -367,8 +384,12 @@
                     white-space: nowrap;
                     line-height: 1;
                     width: 41px;
-                    background-color: var(--psp--color);
-                    border-radius: 0 0 3px 3px;
+                    background-color: var(
+                        --psp-inverted--background-color,
+                        var(--psp--color)
+                    );
+                    border-radius: 0 0 var(--psp--border-radius, 3px)
+                        var(--psp--border-radius, 3px);
                 }
 
                 & > .dropdown-width-container {
@@ -376,7 +397,10 @@
                     margin: 0;
                     white-space: nowrap;
                     line-height: 1;
-                    background-color: var(--psp--color);
+                    background-color: var(
+                        --psp-inverted--background-color,
+                        var(--psp--color)
+                    );
                     pointer-events: all;
 
                     & > select {

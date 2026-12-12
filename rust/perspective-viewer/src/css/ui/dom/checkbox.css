@@ -22,7 +22,7 @@
         margin: 0;
         display: inline-block;
         background-repeat: no-repeat;
-        background-color: var(--psp--color, #ccc);
+        background-color: var(--psp-icon--color, var(--psp--color, #ccc));
         -webkit-mask-size: cover;
         mask-size: cover;
         font-family: var(--psp-button--font-family, inherit);
@@ -38,12 +38,12 @@
         }
 
         &:hover {
-            border-radius: 2px;
+            border-radius: var(--psp-control--border-radius, 2px);
             outline: 1px solid var(--psp--color);
         }
 
         &:checked:hover {
-            background-color: var(--psp--color, #ccc);
+            background-color: var(--psp-icon--color, var(--psp--color, #ccc));
         }
 
         &:checked {
@@ -66,7 +66,7 @@
         margin: 0 5px 0 0;
         display: inline-block;
         background-repeat: no-repeat;
-        background-color: var(--psp--color);
+        background-color: var(--psp-icon--color, var(--psp--color));
         -webkit-mask-size: cover;
         mask-size: cover;
         -webkit-mask-image: var(--psp-icon--checkbox-off--mask-image);

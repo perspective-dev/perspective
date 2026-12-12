@@ -280,6 +280,10 @@ export function renderCandlestickFrame(
     );
 
     const yTicks = computeNiceTicks(vis.yMin, vis.yMax, 6);
+    const catTicks = numericCat
+        ? computeNiceTicks(vis.xMin, vis.xMax, 6)
+        : null;
+
     const slots = chart._slots;
     const yLabel = chart._columnSlots[anchorSlot(slots)] || "";
 
@@ -295,6 +299,7 @@ export function renderCandlestickFrame(
             chart._gridlineCanvas,
             layout,
             yTicks,
+            catTicks ?? xDomain,
             theme,
             glManager.dpr,
         );
@@ -307,9 +312,7 @@ export function renderCandlestickFrame(
     chart._lastXDomain = xDomain;
     chart._lastYDomain = yDomain;
     chart._lastYTicks = yTicks;
-    chart._lastCatTicks = numericCat
-        ? computeNiceTicks(vis.xMin, vis.xMax, 6)
-        : null;
+    chart._lastCatTicks = catTicks;
     // Deferred past the GPU fence (see `_defer2D`) so the chrome canvas
     // doesn't present ahead of the GL glyphs on resize. Reads the
     // `_last*` frame state set above.
@@ -344,6 +347,16 @@ function renderFacetedCandlestickFrame(
     chart.syncFacetZoomLayouts(grid.cells);
 
     const yTicks = computeNiceTicks(vis.yMin, vis.yMax, 6);
+    const catTicks = numericCat
+        ? computeNiceTicks(vis.xMin, vis.xMax, 6)
+        : null;
+
+    const xDomain: CategoricalDomain = {
+        levels: chart._rowPaths,
+        numRows: chart._numCategories,
+        levelLabels: chart._groupBy.slice(),
+    };
+
     const sampleLayout = chart._lastLayout;
     const gridlineCanvas = chart._gridlineCanvas;
     if (gridlineCanvas) {
@@ -371,6 +384,7 @@ function renderFacetedCandlestickFrame(
                     gridlineCanvas,
                     layout,
                     yTicks,
+                    catTicks ?? xDomain,
                     theme,
                     dpr,
                     false,
@@ -383,20 +397,14 @@ function renderFacetedCandlestickFrame(
         });
     }
 
-    chart._lastXDomain = {
-        levels: chart._rowPaths,
-        numRows: chart._numCategories,
-        levelLabels: chart._groupBy.slice(),
-    };
+    chart._lastXDomain = xDomain;
     chart._lastYDomain = {
         min: vis.yMin,
         max: vis.yMax,
         label: chart._columnSlots[anchorSlot(chart._slots)] || "",
     };
     chart._lastYTicks = yTicks;
-    chart._lastCatTicks = numericCat
-        ? computeNiceTicks(vis.xMin, vis.xMax, 6)
-        : null;
+    chart._lastCatTicks = catTicks;
     chart._defer2D(() => renderCandlestickChromeOverlay(chart));
 }
 
@@ -445,7 +453,7 @@ function paintFacetedChromeOverlay(chart: CandlestickChart): void {
 
         const plot = cell.layout.plotRect;
         ctx.strokeStyle = theme.axisLineColor;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = theme.axisLineWidth;
         ctx.beginPath();
         ctx.moveTo(plot.x, plot.y);
         ctx.lineTo(plot.x, plot.y + plot.height);

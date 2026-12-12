@@ -284,7 +284,7 @@ export function renderCanvasTooltip(
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
-    ctx.font = `11px ${theme.fontFamily}`;
+    ctx.font = theme.fonts.tooltip.css;
     const measured = measureTooltipGrid(
         ctx,
         grid,
@@ -310,7 +310,7 @@ export function renderCanvasTooltip(
         ctx.strokeStyle = theme.tickColor;
         ctx.globalAlpha = 0.3;
         ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
+        ctx.setLineDash(theme.crosshairDash);
         ctx.beginPath();
         ctx.moveTo(pos.px, layout.plotRect.y);
         ctx.lineTo(pos.px, layout.plotRect.y + layout.plotRect.height);

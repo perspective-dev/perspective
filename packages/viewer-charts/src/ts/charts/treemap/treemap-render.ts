@@ -28,6 +28,7 @@ import { leafColor, leafRGBA, luminance } from "../common/leaf-color.ts";
 import treemapVert from "../../shaders/treemap.vert.glsl";
 import treemapFrag from "../../shaders/treemap.frag.glsl";
 import { compileProgram } from "../../webgl/program-cache.ts";
+import { setAlphaBlend } from "../../webgl/plot-frame.ts";
 import { withChromeCache } from "../common/chrome-cache.ts";
 import { wrapLabel } from "../../axis/label-geometry.ts";
 import {
@@ -158,7 +159,7 @@ export function renderTreemapFrame(
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    setAlphaBlend(gl);
     gl.useProgram(chart._program);
     gl.uniform2f(chart._locations!.u_resolution, cssWidth, cssHeight);
 
@@ -583,7 +584,6 @@ function paintTreemapChromeOverlay(chart: TreemapChart): void {
                           chart._hoveredNodeId,
                           cssWidth,
                           cssHeight,
-                          fontFamily,
                       );
                   }
               }
@@ -660,7 +660,7 @@ function drawStaticChrome(
     }
 
     if (chart._breadcrumbIds.length > 1) {
-        renderTreeBreadcrumbs(chart, ctx, cssWidth, fontFamily, textColor);
+        renderTreeBreadcrumbs(chart, ctx, cssWidth, textColor);
     }
 
     renderTreeColorLegend(
@@ -676,7 +676,7 @@ function drawStaticChrome(
     // Per-facet titles (rendered over the layout; painted in the static
     // chrome bitmap so they appear alongside leaf labels).
     if (chart._facetGrid) {
-        ctx.font = `11px ${fontFamily}`;
+        ctx.font = theme.fonts.tick.css;
         ctx.fillStyle = textColor;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
@@ -854,19 +854,9 @@ function renderTreemapTooltip(
     nodeId: number,
     cssWidth: number,
     cssHeight: number,
-    fontFamily: string,
 ): void {
     const store = chart._nodeStore;
     const cx = (store.x0[nodeId] + store.x1[nodeId]) / 2;
     const cy = (store.y0[nodeId] + store.y1[nodeId]) / 2;
-    renderTreeTooltip(
-        chart,
-        ctx,
-        nodeId,
-        cx,
-        cy,
-        cssWidth,
-        cssHeight,
-        fontFamily,
-    );
+    renderTreeTooltip(chart, ctx, nodeId, cx, cy, cssWidth, cssHeight);
 }

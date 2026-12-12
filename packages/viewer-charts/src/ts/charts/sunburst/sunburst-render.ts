@@ -21,6 +21,7 @@ import arcVert from "../../shaders/sunburst-arc.vert.glsl";
 import arcFrag from "../../shaders/sunburst-arc.frag.glsl";
 import { getInstancing } from "../../webgl/instanced-attrs.ts";
 import { compileProgram } from "../../webgl/program-cache.ts";
+import { setAlphaBlend } from "../../webgl/plot-frame.ts";
 import {
     partitionSunburst,
     collectVisibleArcs,
@@ -161,7 +162,7 @@ export function renderSunburstFrame(
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    setAlphaBlend(gl);
     gl.useProgram(chart._program!);
 
     const loc = chart._locations!;
@@ -544,7 +545,6 @@ function paintSunburstChromeOverlay(chart: SunburstChart): void {
                       chart._hoveredNodeId,
                       cssWidth,
                       cssHeight,
-                      chart._resolveTheme().fontFamily,
                   );
               }
             : null,
@@ -565,6 +565,7 @@ function drawStaticChrome(
 
     const theme = chart._resolveTheme();
     const { fontFamily, labelColor: textColor, tooltipBg } = theme;
+    const tickFont = theme.fonts.tick.css;
     const stops = theme.gradientStops;
     const palette = resolvePalette(
         theme.seriesPalette,
@@ -638,7 +639,7 @@ function drawStaticChrome(
             ctx.arc(facet.centerX, facet.centerY, innerDiscR, 0, 2 * Math.PI);
             ctx.fill();
             ctx.fillStyle = textColor;
-            ctx.font = `11px ${fontFamily}`;
+            ctx.font = tickFont;
             ctx.fillText(
                 store.name[facet.drillRoot],
                 facet.centerX,
@@ -652,7 +653,7 @@ function drawStaticChrome(
                 );
                 if (cell?.titleRect) {
                     ctx.fillStyle = textColor;
-                    ctx.font = `11px ${fontFamily}`;
+                    ctx.font = tickFont;
                     ctx.textBaseline = "middle";
                     ctx.fillText(
                         facet.label,
@@ -667,7 +668,7 @@ function drawStaticChrome(
         ctx.arc(chart._centerX, chart._centerY, innerDiscR, 0, 2 * Math.PI);
         ctx.fill();
         ctx.fillStyle = textColor;
-        ctx.font = `11px ${fontFamily}`;
+        ctx.font = tickFont;
         ctx.fillText(
             store.name[chart._currentRootId],
             chart._centerX,
@@ -678,7 +679,7 @@ function drawStaticChrome(
     // Breadcrumbs (non-facet only — per-facet drill is tracked through
     // the per-facet drill root's label, not a global breadcrumb trail).
     if (!faceted && chart._breadcrumbIds.length > 1) {
-        renderTreeBreadcrumbs(chart, ctx, cssWidth, fontFamily, textColor);
+        renderTreeBreadcrumbs(chart, ctx, cssWidth, textColor);
     }
 
     // Legend. Faceted mode passes `FacetGrid.legendRect` so the
@@ -818,7 +819,6 @@ function renderSunburstTooltip(
     nodeId: number,
     cssWidth: number,
     cssHeight: number,
-    fontFamily: string,
 ): void {
     const store = chart._nodeStore;
     const midA = (store.a0[nodeId] + store.a1[nodeId]) / 2;
@@ -826,14 +826,5 @@ function renderSunburstTooltip(
     const { centerX, centerY } = facetCenterForNode(chart, nodeId);
     const cx = centerX + Math.cos(midA) * midR;
     const cy = centerY + Math.sin(midA) * midR;
-    renderTreeTooltip(
-        chart,
-        ctx,
-        nodeId,
-        cx,
-        cy,
-        cssWidth,
-        cssHeight,
-        fontFamily,
-    );
+    renderTreeTooltip(chart, ctx, nodeId, cx, cy, cssWidth, cssHeight);
 }

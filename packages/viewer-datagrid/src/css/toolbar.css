@@ -43,9 +43,12 @@
 
     &:hover {
         box-shadow:
-            -4px 0 0 var(--psp--color),
-            4px 0 0 var(--psp--color);
-        background-color: var(--psp--color);
+            -4px 0 0 var(--psp-inverted--background-color, var(--psp--color)),
+            4px 0 0 var(--psp-inverted--background-color, var(--psp--color));
+        background-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        );
     }
 }
 
@@ -156,7 +159,7 @@
     content: "";
     -webkit-mask-size: cover;
     mask-size: cover;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
 }
 
 .button.editable:before,
@@ -170,12 +173,16 @@
     align-items: center;
     user-select: none;
     padding: 0 5px;
-    border: 1px solid transparent;
-    border-radius: 3px;
-    border: 1px solid transparent;
+    border: var(--psp--border-width, 1px) solid transparent;
+    border-radius: var(--psp--border-radius, 3px);
+    border: var(--psp--border-width, 1px) solid transparent;
     box-sizing: border-box;
     display: inline-flex;
-    font-size: var(--label--font-size, 0.75em);
+    font-size: var(--psp-label--font-size, 0.75em);
+    font-family: var(--psp-label--font-family, inherit);
+    font-weight: var(--psp-label--font-weight, inherit);
+    letter-spacing: var(--psp-label--letter-spacing, inherit);
+    text-transform: var(--psp-label--text-transform, inherit);
     height: 22px;
     user-select: none;
     white-space: nowrap;
@@ -191,8 +198,8 @@
 .hover-target:focus-within .button,
 .hover-target:hover .button {
     position: relative;
-    background-color: var(--psp--color);
-    color: var(--psp--background-color);
+    background-color: var(--psp-inverted--background-color, var(--psp--color));
+    color: var(--psp-inverted--color, var(--psp--background-color));
     opacity: 1;
     display: flex;
     align-items: center;
@@ -201,7 +208,7 @@
 
 .hover-target:focus-within .button:before,
 .hover-target:hover .button:before {
-    background-color: var(--psp--background-color);
+    background-color: var(--psp-inverted--color, var(--psp--background-color));
 }
 
 /* The label. */
@@ -218,8 +225,9 @@
     white-space: pre-wrap;
     line-height: 1;
     font-size: 9px;
-    background-color: var(--psp--color);
+    background-color: var(--psp-inverted--background-color, var(--psp--color));
     width: 31px;
     text-align: center;
-    border-radius: 0 0 3px 3px;
+    border-radius: 0 0 var(--psp--border-radius, 3px)
+        var(--psp--border-radius, 3px);
 }

@@ -295,11 +295,12 @@ export class SeriesChart extends CategoricalYChart {
     /** The ridge layout of the most recent ridge-mode frame. */
     _ridgeStack: RidgeStack | null = null;
 
-    /** Opaque ridge fill colors at `seriesId * 3`, keyed by the palette and theme they were mixed from. */
+    /** Opaque ridge fill colors at `seriesId * 3`, keyed by the palette, theme and opacity they were mixed from. */
     _ridgeFill: {
         colors: Float32Array;
         palette: unknown;
         theme: unknown;
+        opacity: number;
     } | null = null;
 
     /**

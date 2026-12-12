@@ -506,7 +506,16 @@ function renderSinglePlotFrame(
             // One-shot destructive prep (resizes + clears + scales to
             // DPR). `renderGridlines` itself is non-destructive.
             initCanvas(gridlineCanvas, layout, dpr);
-            renderGridlines(gridlineCanvas, layout, xTicks, yTicks, theme, dpr);
+            renderGridlines(
+                gridlineCanvas,
+                layout,
+                xTicks,
+                yTicks,
+                theme,
+                dpr,
+                xIsDate,
+                yIsDate,
+            );
         });
     } else if (gridlineCanvas && isMap) {
         // Map mode draws no cartesian gridlines, but the gridline
@@ -766,6 +775,8 @@ function renderFacetedFrame(
                     localYTicks,
                     theme,
                     dpr,
+                    xIsDate,
+                    yIsDate,
                 );
             });
         }
@@ -1323,7 +1334,7 @@ function renderScatterLabels(
     const stride = Math.max(1, Math.ceil(visibleCount / MAX_SCATTER_LABELS));
 
     ctx.save();
-    ctx.font = `11px ${theme.fontFamily}`;
+    ctx.font = theme.fonts.tick.css;
     ctx.fillStyle = theme.labelColor;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";

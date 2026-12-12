@@ -22,22 +22,27 @@
         button {
             appearance: none;
             background-color: transparent;
-            border-radius: 3px;
-            border: 1px solid var(--psp--color);
+            border-radius: var(--psp--border-radius, 3px);
+            border: var(--psp--border-width, 1px) solid var(--psp--color);
             color: inherit;
             cursor: pointer;
             flex: 0 1 80px;
-            font-family: inherit;
+            font-family: var(--psp-label--font-family, inherit);
             font-size: 9px;
-            text-transform: uppercase;
+            text-transform: var(--psp-label--text-transform, uppercase);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
             height: 24px;
             text-overflow: ellipsis;
             overflow: hidden;
             width: 0px;
 
             &:not([disabled]):hover {
-                background-color: var(--psp--color);
-                color: var(--psp--background-color);
+                background-color: var(
+                    --psp-inverted--background-color,
+                    var(--psp--color)
+                );
+                color: var(--psp-inverted--color, var(--psp--background-color));
             }
 
             &[aria-pressed="false"] {

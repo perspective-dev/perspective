@@ -17,10 +17,17 @@
     font-size: 0.75em;
     /* box-shadow: 0 2px 4px 0 rgb(0 0 0 / 10%); */
     user-select: none;
-    background-color: var(--psp--color, #fff) !important;
-    color: var(--psp--background-color, #333) !important;
+    background-color: var(
+        --psp-inverted--background-color,
+        var(--psp--color, #fff)
+    ) !important;
+    color: var(
+        --psp-inverted--color,
+        var(--psp--background-color, #333)
+    ) !important;
     /* padding: 6px 8px; */
-    border: 1px solid var(--psp--color) !important;
+    border: var(--psp--border-width, 1px) solid
+        var(--psp-inverted--background-color, var(--psp--color)) !important;
     max-width: 300px;
     overflow: hidden;
     max-height: 600px;
@@ -29,12 +36,12 @@
         --fix: ;
     }
     &::-webkit-scrollbar-thumb {
-        border-radius: 2px;
+        border-radius: var(--psp-control--border-radius, 2px);
         border: 2px solid transparent;
         box-shadow: inset 0px 0px 0 4px var(--psp-inactive--color);
     }
     &:hover::-webkit-scrollbar-thumb {
-        border: 1px solid transparent;
+        border: var(--psp--border-width, 1px) solid transparent;
         box-shadow: inset 0px 0px 0 4px var(--psp-inactive--color);
     }
     &::-webkit-scrollbar,
@@ -48,8 +55,14 @@
     flex-direction: column;
 
     .selected {
-        background-color: var(--psp--background-color) !important;
-        color: var(--psp--color) !important;
+        background-color: var(
+            --psp-inverted--color,
+            var(--psp--background-color)
+        ) !important;
+        color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        ) !important;
     }
 
     span {
@@ -74,7 +87,7 @@
     #add-expression {
         .icon {
             background-repeat: no-repeat;
-            background-color: var(--psp--color);
+            background-color: var(--psp-icon--color, var(--psp--color));
             display: inline-flex;
             -webkit-mask-size: cover;
             mask-size: cover;
@@ -92,14 +105,26 @@
 
 :host(:hover) {
     .selected {
-        background-color: var(--psp--color, #fff) !important;
-        color: var(--psp--background-color, #333) !important;
+        background-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color, #fff)
+        ) !important;
+        color: var(
+            --psp-inverted--color,
+            var(--psp--background-color, #333)
+        ) !important;
     }
 
     span:hover,
     span.selected:hover {
-        background-color: var(--psp--background-color) !important;
-        color: var(--psp--color) !important;
+        background-color: var(
+            --psp-inverted--color,
+            var(--psp--background-color)
+        ) !important;
+        color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        ) !important;
     }
 }
 

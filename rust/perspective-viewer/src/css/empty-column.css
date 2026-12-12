@@ -38,8 +38,8 @@
         box-sizing: border-box;
         width: calc(100% - 7px);
         background-color: var(--psp-placeholder--background);
-        border: 1px solid var(--psp--color);
-        border-radius: 2px;
+        border: var(--psp--border-width, 1px) solid var(--psp--color);
+        border-radius: var(--psp-control--border-radius, 2px);
         margin-right: 6px;
         margin-bottom: 4px;
         min-height: 22px;
@@ -54,8 +54,8 @@
         cursor: auto;
 
         background-color: var(--psp-placeholder--background);
-        border: 1px solid transparent;
-        border-radius: 2px;
+        border: var(--psp--border-width, 1px) solid transparent;
+        border-radius: var(--psp-control--border-radius, 2px);
         padding-bottom: 0px;
         margin-bottom: 4px;
         min-height: 24px;
@@ -66,8 +66,12 @@
     }
 
     .column-empty-input:focus {
-        color: var(--psp--background-color);
-        background-color: var(--psp--color);
-        border: 1px solid var(--psp--color);
+        color: var(--psp-inverted--color, var(--psp--background-color));
+        background-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        );
+        border: var(--psp--border-width, 1px) solid
+            var(--psp-inverted--background-color, var(--psp--color));
     }
 }

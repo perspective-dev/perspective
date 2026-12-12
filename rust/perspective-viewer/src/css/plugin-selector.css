@@ -95,16 +95,25 @@
                 -webkit-mask-size: cover;
                 mask-size: cover;
                 background-repeat: no-repeat;
-                background-color: var(--psp--color);
+                background-color: var(--psp-icon--color, var(--psp--color));
             }
 
             .plugin-select-item:hover {
-                background-color: var(--psp--color, #042121);
-                color: var(--psp--background-color, #fdfffd);
+                background-color: var(
+                    --psp-inverted--background-color,
+                    var(--psp--color, #042121)
+                );
+                color: var(
+                    --psp-inverted--color,
+                    var(--psp--background-color, #fdfffd)
+                );
             }
 
             .plugin-select-item:hover > .icon {
-                background-color: var(--psp--background-color, #fdfffd);
+                background-color: var(
+                    --psp-inverted--color,
+                    var(--psp--background-color, #fdfffd)
+                );
             }
 
             .plugin-select-item[data-plugin="Box"] > .icon {

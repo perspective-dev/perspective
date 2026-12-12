@@ -150,6 +150,7 @@ const SERIES_FIELDS: readonly PluginConfigField[] = [
 const SERIES_Y_FIELDS: readonly PluginConfigField[] = [
     ...SERIES_FIELDS,
     "line_shape",
+    "area_opacity",
     "ridge_overlap",
     "ridge_scale",
 ];

@@ -69,15 +69,17 @@
         appearance: none;
         height: 18px;
         padding: 0 8px;
-        border: 1px solid currentColor;
-        border-radius: 3px;
+        border: var(--psp--border-width, 1px) solid currentColor;
+        border-radius: var(--psp--border-radius, 3px);
         background-color: transparent;
         color: var(--psp--background-color);
         cursor: pointer;
-        font-family: inherit;
+        font-family: var(--psp-label--font-family, inherit);
         font-size: 9px;
         line-height: 16px;
-        text-transform: uppercase;
+        text-transform: var(--psp-label--text-transform, uppercase);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
 
         &:hover {
             background-color: var(--psp--background-color);
