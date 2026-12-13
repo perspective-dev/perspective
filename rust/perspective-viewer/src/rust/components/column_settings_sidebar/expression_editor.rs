@@ -36,10 +36,6 @@ pub struct ExpressionEditorProps {
     /// Session metadata snapshot — threaded from `SessionProps`.
     pub metadata: SessionMetadataRc,
 
-    /// Selected theme name, threaded for PortalModal consumers.
-    #[prop_or_default]
-    pub selected_theme: Option<String>,
-
     // State
     pub session: Session,
 }
@@ -144,7 +140,6 @@ impl Component for ExpressionEditor {
                         {disabled}
                         oninput={self.oninput.clone()}
                         onsave={ctx.props().on_save.clone()}
-                        theme={ctx.props().selected_theme.clone().unwrap_or_default()}
                     />
                     <div id="psp-expression-editor-meta">
                         <div class="error">

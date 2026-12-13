@@ -87,14 +87,6 @@ use wasm_bindgen::prelude::*;
     export function create_element(tag, registry) {
         return document.createElement(tag, { customElementRegistry: registry ?? undefined });
     }
-
-    export function attach_shadow(elem, registry) {
-        return elem.attachShadow({ mode: "open", customElementRegistry: registry ?? undefined });
-    }
-
-    export function registry_of(elem) {
-        return elem.customElementRegistry ?? undefined;
-    }
 "#)]
 extern "C" {
     #[wasm_bindgen(js_name = "bootstrap")]
@@ -114,10 +106,24 @@ extern "C" {
 
     #[wasm_bindgen(js_name = "create_element")]
     fn js_create_element(tag: &str, registry: &JsValue) -> web_sys::Element;
+}
 
+#[wasm_bindgen(inline_js = r#"
+    export function attach_shadow(elem, registry) {
+        return elem.attachShadow({ mode: "open", customElementRegistry: registry ?? undefined });
+    }
+"#)]
+extern "C" {
     #[wasm_bindgen(js_name = "attach_shadow")]
     fn js_attach_shadow(elem: &web_sys::Element, registry: &JsValue) -> web_sys::ShadowRoot;
+}
 
+#[wasm_bindgen(inline_js = r#"
+    export function registry_of(elem) {
+        return elem.customElementRegistry ?? undefined;
+    }
+"#)]
+extern "C" {
     #[wasm_bindgen(js_name = "registry_of")]
     fn js_registry_of(elem: &web_sys::Element) -> JsValue;
 }

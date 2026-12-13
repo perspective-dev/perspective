@@ -34,7 +34,6 @@ use crate::utils::*;
 pub struct CommandMenuProps {
     pub x: f64,
     pub y: f64,
-    pub theme: Option<String>,
     pub presentation: Presentation,
     pub commands: Rc<Vec<CommandSpec>>,
     pub on_pick: Callback<String>,
@@ -84,7 +83,6 @@ impl Component for CommandMenu {
                 target={Some(self.anchor.clone())}
                 own_focus=true
                 on_close={&on_close}
-                theme={ctx.props().theme.clone().unwrap_or_default()}
             >
                 <ContextMenu {entries} {on_close} />
             </PortalModal>
@@ -138,7 +136,6 @@ pub async fn show_command_menu(
     commands: Vec<CommandSpec>,
     x: f64,
     y: f64,
-    theme: Option<String>,
 ) -> ApiResult<()> {
     let host: HtmlElement = global::document().create_element("div")?.unchecked_into();
 
@@ -171,7 +168,6 @@ pub async fn show_command_menu(
     let props = CommandMenuProps {
         x,
         y,
-        theme,
         presentation: presentation.clone(),
         commands: Rc::new(commands),
         on_pick,

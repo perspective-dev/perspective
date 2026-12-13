@@ -467,9 +467,7 @@ where
                                 <InvalidColumn />
                             }
                         </ul>
-                        <label class="pivot-selector-label" for={ctx.props().name}>
-                            <span class="pivot-selector-subtitle" />
-                        </label>
+                        <label class="pivot-selector-label" for={ctx.props().name} />
                     </div>
                 </div>
             </div>

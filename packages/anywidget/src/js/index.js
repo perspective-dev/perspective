@@ -150,6 +150,10 @@ async function render({ model, el }) {
     // widget trait and is excluded from the config sync below. Revisit if the
     // widget ever grows multi-table (master/detail, global filter) support.
     await viewer.load(table_promise);
+    if (model.get("theme")) {
+        await viewer.restoreWorkspace({ theme: model.get("theme") });
+    }
+
     await viewer.restore(
         Object.fromEntries(PERSISTENT_ATTRIBUTES.map((k) => [k, model.get(k)])),
     );
@@ -178,6 +182,8 @@ async function render({ model, el }) {
             }
             config[name] = value;
         }
+
+        config.theme ??= null;
         return config;
     };
 
@@ -223,6 +229,10 @@ async function render({ model, el }) {
             }
         }
         if (Object.keys(diff).length > 0) {
+            if ("theme" in diff) {
+                await viewer.restoreWorkspace({ theme: diff.theme ?? null });
+            }
+
             await viewer.restore(diff);
             await viewer.flush();
         }

@@ -897,6 +897,7 @@ export class DensityGlyph implements Glyph {
                 gl.ONE_MINUS_SRC_ALPHA,
             );
         }
+
         gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     }
 

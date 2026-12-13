@@ -212,6 +212,9 @@ perspective-viewer {
     --psp-label--line-width-px--content: "Linienbreite";
     --psp-label--line-shape--content: "Linienform";
     --psp-label--area-opacity--content: "Flächendeckkraft";
+    --psp-label--theme-panel--content: "Panel";
+    --psp-label--theme-interface--content: "Oberfläche";
+    --psp-label--theme-button--content: "Design";
     --psp-label--point-size-px--content: "Punktgröße";
     --psp-label--band-inner-frac--content: "Bandbreite";
     --psp-label--bar-inner-pad--content: "Balkenabstand";

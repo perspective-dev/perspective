@@ -256,9 +256,16 @@ test.describe("Panel chrome theme variables", () => {
             viewer.style.setProperty("--psp-inverted--color", "rgb(4, 5, 6)");
         });
 
-        const button = page.locator("perspective-viewer #add-expression");
-        await button.hover();
-        await expect(button).toHaveCSS("background-color", "rgb(1, 2, 3)");
-        await expect(button).toHaveCSS("color", "rgb(4, 5, 6)");
+        const target = page.locator(
+            "perspective-viewer #status_bar .hover-target",
+            { has: page.locator("#export") },
+        );
+
+        await target.hover();
+        await expect(target).toHaveCSS("background-color", "rgb(1, 2, 3)");
+        await expect(target.locator("#export")).toHaveCSS(
+            "color",
+            "rgb(4, 5, 6)",
+        );
     });
 });

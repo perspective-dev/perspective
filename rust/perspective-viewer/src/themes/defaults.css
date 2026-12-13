@@ -517,12 +517,6 @@ perspective-viewer,
     --psp-label--sort--subtitle: initial;
     --psp-label--filter--subtitle: initial;
     --psp-label--no-table--subtitle: initial;
-    --psp-label--subtitle--font-family: initial;
-    --psp-label--subtitle--font-weight: initial;
-    --psp-label--subtitle--font-size: initial;
-    --psp-label--subtitle--color: initial;
-    --psp-label--subtitle--gap: initial;
-    --psp-label--subtitle--transform: initial;
 
     --psp-icon--color: initial;
     --psp-inverted--background-color: initial;

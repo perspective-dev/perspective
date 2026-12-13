@@ -1602,6 +1602,7 @@ function renderRidgelineFrame(
                 theme,
                 dpr,
                 false,
+                false,
             ),
         );
     }

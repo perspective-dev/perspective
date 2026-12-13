@@ -30,13 +30,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Theme", () => {
-    test("restore sets the theme attribute on the host element", async ({
+    test("restoreWorkspace sets the theme attribute on the host element", async ({
         page,
     }) => {
         await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer")!;
             await viewer.getTable();
-            await viewer.restore({ theme: "Pro Dark" });
+            await viewer.restoreWorkspace({ theme: "Pro Dark" });
         });
 
         const themeAttr = await page.evaluate(() =>
@@ -90,17 +90,22 @@ test.describe("Theme", () => {
         expect(saved.theme).toBe("Pro Dark");
     });
 
-    test("save reports the applied host theme with no per-panel theme default", async ({
+    test("save omits the theme of a panel that follows the workspace theme", async ({
         page,
     }) => {
-        const saved = await page.evaluate(async () => {
+        const result = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer")!;
             await viewer.getTable();
             await viewer.resetThemes(["Pro Dark"]);
-            return await viewer.save();
+            return {
+                saved: "theme" in (await viewer.save()),
+                tab: viewer
+                    .querySelector("perspective-viewer-tab")!
+                    .getAttribute("theme"),
+            };
         });
 
-        expect(saved.theme).toBe("Pro Dark");
+        expect(result).toEqual({ saved: false, tab: "Pro Dark" });
     });
 
     test("save reports the applied host theme with no per-panel theme 3", async ({
@@ -117,29 +122,40 @@ test.describe("Theme", () => {
         expect(saved.theme).toBe("Pro Dark");
     });
 
-    test("save reports the applied host theme with no per-panel theme 4", async ({
+    test("restore({theme: null}) returns a panel to following the workspace theme", async ({
         page,
     }) => {
-        const saved = await page.evaluate(async () => {
+        const result = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer")!;
             await viewer.getTable();
             await viewer.resetThemes(["Pro Light", "Pro Dark"]);
-            return await viewer.save();
+            await viewer.restore({ theme: "Pro Dark" });
+            await viewer.restore({ theme: null });
+            return {
+                saved: "theme" in (await viewer.save()),
+                tab: viewer
+                    .querySelector("perspective-viewer-tab")!
+                    .getAttribute("theme"),
+            };
         });
 
-        expect(saved.theme).toBe("Pro Light");
+        expect(result).toEqual({ saved: false, tab: "Pro Light" });
     });
 
-    test("switching theme updates the theme attribute", async ({ page }) => {
+    test("switching theme updates the panel's theme attribute", async ({
+        page,
+    }) => {
         const themeAttr = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer")!;
             await viewer.getTable();
-            await viewer.restore({ theme: "Pro Dark" });
             await viewer.restore({ theme: "Pro Light" });
-            return viewer.getAttribute("theme");
+            await viewer.restore({ theme: "Pro Dark" });
+            return viewer
+                .querySelector("perspective-viewer-tab")!
+                .getAttribute("theme");
         });
 
-        expect(themeAttr).toBe("Pro Light");
+        expect(themeAttr).toBe("Pro Dark");
     });
 
     test("theme picker stamps the tab host in the same task as the plugin", async ({
@@ -167,11 +183,23 @@ test.describe("Theme", () => {
                 });
             });
 
-            const select = viewer.shadowRoot!.querySelector(
-                "#theme_selector",
-            ) as HTMLSelectElement;
-            select.value = "Pro Dark";
-            select.dispatchEvent(new Event("input", { bubbles: true }));
+            const press = (el: Element) =>
+                el.dispatchEvent(
+                    new MouseEvent("mousedown", { bubbles: true, button: 0 }),
+                );
+
+            press(viewer.shadowRoot!.querySelector("#theme")!);
+            let menu: Element | null = null;
+            while (!menu) {
+                await new Promise((x) => requestAnimationFrame(x));
+                menu = viewer.querySelector("perspective-theme-menu");
+            }
+
+            const item = [
+                ...menu.shadowRoot!.querySelectorAll(".theme-menu-item"),
+            ].find((x) => x.textContent === "Pro Dark")!;
+
+            press(item);
             return { before, at_plugin_stamp: await at_plugin_stamp };
         });
 

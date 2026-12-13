@@ -212,6 +212,9 @@ perspective-viewer {
     --psp-label--line-width-px--content: "線の幅";
     --psp-label--line-shape--content: "線の形";
     --psp-label--area-opacity--content: "面の不透明度";
+    --psp-label--theme-panel--content: "パネル";
+    --psp-label--theme-interface--content: "インターフェース";
+    --psp-label--theme-button--content: "テーマ";
     --psp-label--point-size-px--content: "点のサイズ";
     --psp-label--band-inner-frac--content: "バンド幅";
     --psp-label--bar-inner-pad--content: "バー間隔";

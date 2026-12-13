@@ -40,6 +40,25 @@ pub enum JsonSource {
     Workspace(WorkspaceHost),
 }
 
+impl PartialEq for JsonSource {
+    fn eq(&self, rhs: &Self) -> bool {
+        match (self, rhs) {
+            (
+                Self::Viewer {
+                    renderer, session, ..
+                },
+                Self::Viewer {
+                    renderer: rhs_renderer,
+                    session: rhs_session,
+                    ..
+                },
+            ) => renderer == rhs_renderer && session == rhs_session,
+            (Self::Workspace(host), Self::Workspace(rhs)) => host.workspace == rhs.workspace,
+            _ => false,
+        }
+    }
+}
+
 /// The listeners that keep a [`JsonPanel`]'s text current, dropped together.
 pub struct JsonSubscriptions {
     _fixed: Vec<Subscription>,
@@ -133,13 +152,12 @@ impl JsonSource {
                 workspace,
             } => {
                 let config: ViewerConfigUpdate = parse(source)?;
-                let active = workspace.active_renderer().as_ref() == Some(renderer);
                 crate::tasks::restore_panel(
                     session,
                     renderer,
                     presentation,
                     workspace,
-                    crate::tasks::RestoreMode::Existing { active },
+                    crate::tasks::RestoreMode::Existing,
                     config,
                     crate::tasks::RestoreErrors::Suppress,
                     MissingTable::Error,
@@ -169,12 +187,17 @@ impl JsonSource {
     fn subscribe(&self, cb: Callback<()>) -> JsonSubscriptions {
         match self {
             Self::Viewer {
-                renderer, session, ..
+                presentation,
+                renderer,
+                session,
+                ..
             } => JsonSubscriptions {
                 _fixed: vec![
                     renderer.style_changed.add_notify_listener(&cb),
                     renderer.reset_changed.add_notify_listener(&cb),
                     session.view_config_changed.add_notify_listener(&cb),
+                    session.title_changed.add_notify_listener(&cb),
+                    presentation.theme_config_updated.add_notify_listener(&cb),
                 ],
                 _panels: Default::default(),
             },
@@ -197,6 +220,9 @@ impl JsonSource {
                         workspace.filters_changed().add_notify_listener(&cb),
                         workspace.bindings_changed().add_notify_listener(&cb),
                         workspace.hosted_tables_changed().add_notify_listener(&cb),
+                        host.presentation
+                            .theme_config_updated
+                            .add_notify_listener(&cb),
                     ],
                     _panels: panels,
                 }
@@ -220,7 +246,7 @@ pub struct JsonPanelProps {
 
 impl PartialEq for JsonPanelProps {
     fn eq(&self, rhs: &Self) -> bool {
-        self.id == rhs.id && self.initial_width == rhs.initial_width
+        self.id == rhs.id && self.source == rhs.source && self.initial_width == rhs.initial_width
     }
 }
 
@@ -242,8 +268,8 @@ pub fn json_panel(props: &JsonPanelProps) -> Html {
     let select_all = use_memo((), |()| PubSub::default());
     let modified = use_state_eq(|| false);
     let dirty: Dirty = use_memo((), |()| Cell::new(false));
-    let formatted: Formatted = use_memo((), |()| Cell::new(true));
-    let is_formatted = use_state_eq(|| true);
+    let formatted: Formatted = use_memo((), |()| Cell::new(false));
+    let is_formatted = use_state_eq(|| false);
 
     // Measure natural width on mount and route up to `SettingsPanel`.
     let sizer = use_node_ref();
@@ -257,11 +283,13 @@ pub fn json_panel(props: &JsonPanelProps) -> Html {
         }
     });
 
-    use_effect_with((), {
+    use_effect_with(props.source.clone(), {
         clone!(error, modified, dirty, formatted);
         let state = props.clone();
         let text = expr.setter();
-        move |()| {
+        move |_| {
+            dirty.set(false);
+            modified.set(false);
             state.set_text(text.clone(), dirty.clone(), formatted.clone());
             error.set(None);
             let subs = state.source.subscribe(Callback::from(state.reset_callback(

@@ -390,10 +390,7 @@ export interface PluginConfig {
      * outside a grid layout (overlay, ridge, no `split_by`).
      */
     facet_axis_mode:
-        | "shared"
-        | "independent_x"
-        | "independent_y"
-        | "independent";
+        "shared" | "independent_x" | "independent_y" | "independent";
 
     /**
      * Series-chart value-axis behavior on zoom.

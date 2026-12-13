@@ -30,6 +30,7 @@ mod reconcile;
 mod render;
 mod render_warning;
 mod status_bar;
+mod theme_menu;
 mod update;
 
 pub mod msg;
@@ -187,7 +188,7 @@ impl MainPanelProps {
             .iter()
             .find(|(pid, _)| pid == id)
             .and_then(|(_, theme)| theme.clone())
-            .or_else(|| self.presentation_props.available_themes.first().cloned())
+            .or_else(|| self.presentation_props.workspace_theme.clone())
     }
 }
 

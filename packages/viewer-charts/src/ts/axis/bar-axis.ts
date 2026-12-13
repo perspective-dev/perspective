@@ -350,13 +350,14 @@ export function renderBarGridlines(
     theme: Theme,
     dpr: number,
     isHorizontal = false,
+    zero = true,
 ): void {
     const ctx = initCanvas(canvas, layout, dpr);
     if (!ctx) {
         return;
     }
 
-    drawBarGrid(ctx, layout, valueTicks, category, theme, isHorizontal);
+    drawBarGrid(ctx, layout, valueTicks, category, theme, isHorizontal, zero);
 }
 
 /**
@@ -379,7 +380,7 @@ export function renderBarGridlinesCell(
         return;
     }
 
-    drawBarGrid(ctx, layout, valueTicks, category, theme, horizontal);
+    drawBarGrid(ctx, layout, valueTicks, category, theme, horizontal, true);
 }
 
 /**
@@ -419,13 +420,14 @@ function drawBarGrid(
     category: BarGridCategory,
     theme: Theme,
     horizontal: boolean,
+    zero: boolean,
 ): void {
     const value: GridAxis = {
         ticks: valueTicks,
         toPixel: horizontal
             ? (v) => layout.dataToPixel(v, 0).px
             : (v) => layout.dataToPixel(0, v).py,
-        zero: true,
+        zero,
     };
 
     const marks =

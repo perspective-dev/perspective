@@ -27,7 +27,7 @@ use crate::*;
 /// How a [`restore_panel`] call reached the pipeline — the only two genuine
 /// forks between updating a live panel and materializing a freshly-created one.
 pub(crate) enum RestoreMode {
-    Existing { active: bool },
+    Existing,
     Fresh,
 }
 
@@ -199,7 +199,6 @@ pub(crate) async fn restore_panel_step(
     errors: RestoreErrors,
     missing: MissingTable,
 ) -> ApiResult<()> {
-    let active = matches!(mode, RestoreMode::Existing { active: true });
     let fresh = matches!(mode, RestoreMode::Fresh);
 
     crate::tasks::resolve_table_ref(workspace, &mut update, missing).await?;
@@ -244,16 +243,7 @@ pub(crate) async fn restore_panel_step(
         .map(|id| overlay_for(workspace, &PanelId::from(id)));
 
     let rebound = !matches!(plan, BindPlan::Keep);
-    let prepared = prepare(
-        session,
-        renderer,
-        presentation,
-        active,
-        plan,
-        overlay,
-        update,
-    )
-    .await?;
+    let prepared = prepare(session, renderer, plan, overlay, update).await?;
     let Outcome { committed, result } =
         commit_and_render(session, renderer, presentation, origin, prepared).await;
 

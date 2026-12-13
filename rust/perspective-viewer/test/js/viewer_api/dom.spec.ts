@@ -45,7 +45,6 @@ const RESULT = {
     sort: [],
     split_by: [],
     table: "load-viewer-csv",
-    theme: "Pro Light",
     title: null,
     group_rollup_mode: "rollup",
     split_rollup_mode: "flat",
@@ -167,6 +166,34 @@ test.describe("DOM API", () => {
             });
 
             await compareContentsToSnapshot(contents);
+        });
+
+        test("append > stamps the color scheme of the new parent", async ({
+            page,
+        }) => {
+            const scheme = await page.evaluate(async () => {
+                const old = document.querySelector("perspective-viewer")!;
+                old.parentElement!.removeChild(old);
+                const parent = document.createElement("div");
+                parent.style.colorScheme = "dark";
+                document.body.appendChild(parent);
+                const viewer = document.createElement("perspective-viewer");
+                await viewer.load((window as any).__TEST_WORKER__);
+                await viewer.restore({ table: "load-viewer-csv" });
+                const detached = viewer.style.getPropertyValue(
+                    "--psp-page-color-scheme",
+                );
+
+                parent.appendChild(viewer);
+                const attached = viewer.style.getPropertyValue(
+                    "--psp-page-color-scheme",
+                );
+
+                await viewer.flush();
+                return { detached, attached };
+            });
+
+            expect(scheme).toEqual({ detached: "", attached: "dark" });
         });
     });
 });

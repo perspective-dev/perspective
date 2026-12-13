@@ -79,7 +79,6 @@ test.describe("Events", () => {
             settings: true,
             sort: [],
             table: "load-viewer-csv",
-            theme: "Pro Light",
             title: null,
         });
 

@@ -17,7 +17,6 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::*;
 
-use super::update_theme::seed_default_themes;
 use crate::components::viewer::{PerspectiveViewer, PerspectiveViewerMsg};
 use crate::js::{ResizeObserver, ResizeObserverEntry};
 use crate::presentation::Presentation;
@@ -125,7 +124,7 @@ impl ResizeObserverHandle {
                 // plugin captures its `--psp-*` CSS at first draw.
                 if plans.iter().any(|(_, needs_render)| *needs_render) {
                     presentation.reset_attached();
-                    seed_default_themes(&presentation, &workspace).await;
+                    presentation.get_default_theme_name().await;
                 }
 
                 join_all(plans.into_iter().map(|(panel, needs_render)| async move {

@@ -15,6 +15,7 @@ import { expect, test } from "@perspective-dev/test";
 import { gotoBasic, restoreChart, waitOneFrame } from "./helpers";
 
 const FRAME_RGB: [number, number, number] = [255, 0, 255];
+const ZERO_RGB: [number, number, number] = [0, 255, 255];
 
 async function setPluginStyle(
     page: Page,
@@ -91,7 +92,7 @@ async function markColumns(
         const canvas = [...viewer.children]
             .map((x) =>
                 x.shadowRoot?.querySelector<HTMLCanvasElement>(
-                    '[part="gridlines"]',
+                    '[part="glyphs"]',
                 ),
             )
             .find((x) => !!x)!;
@@ -182,7 +183,7 @@ test.describe("chart theme chrome", () => {
     test("plot frame is drawn only when the theme colors it", async ({
         page,
     }) => {
-        expect(await countPixels(page, "gridlines", FRAME_RGB)).toBe(0);
+        expect(await countPixels(page, "glyphs", FRAME_RGB)).toBe(0);
         await setPluginStyle(
             page,
             "--psp-charts--plot-frame--color",
@@ -190,7 +191,7 @@ test.describe("chart theme chrome", () => {
         );
 
         await expect
-            .poll(() => countPixels(page, "gridlines", FRAME_RGB))
+            .poll(() => countPixels(page, "glyphs", FRAME_RGB))
             .toBeGreaterThan(0);
     });
 
@@ -204,8 +205,38 @@ test.describe("chart theme chrome", () => {
         );
 
         await expect
-            .poll(() => countPixels(page, "gridlines", FRAME_RGB))
+            .poll(() => countPixels(page, "glyphs", FRAME_RGB))
             .toBeGreaterThan(0);
+    });
+
+    test("a ridge chart draws no zero line on a ridge baseline", async ({
+        page,
+    }) => {
+        await restoreChart(page, {
+            plugin: "Y Area",
+            plugin_config: { facet_mode: "ridge" },
+            columns: ["Sales"],
+            group_by: ["Category"],
+            split_by: ["Region"],
+        });
+
+        await setPluginStyle(
+            page,
+            "--psp-charts--zero-line--color",
+            `rgb(${ZERO_RGB.join(", ")})`,
+        );
+
+        await setPluginStyle(
+            page,
+            "--psp-charts--plot-frame--color",
+            `rgb(${FRAME_RGB.join(", ")})`,
+        );
+
+        await expect
+            .poll(() => countPixels(page, "glyphs", FRAME_RGB))
+            .toBeGreaterThan(0);
+
+        expect(await countPixels(page, "glyphs", ZERO_RGB)).toBe(0);
     });
 
     test("registration marks follow the category axis when zooming", async ({

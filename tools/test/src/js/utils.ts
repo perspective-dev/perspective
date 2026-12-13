@@ -41,7 +41,6 @@ export const DEFAULT_CONFIG: ViewerConfigUpdate = {
     version: API_VERSION,
     table: "load-viewer-csv",
     title: null,
-    theme: "Pro Light",
 };
 
 /**

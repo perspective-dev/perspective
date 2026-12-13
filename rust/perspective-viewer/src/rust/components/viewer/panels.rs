@@ -404,21 +404,8 @@ impl PerspectiveViewer {
         inject_active_callbacks(ctx, &session, &renderer);
         self._active_subscriptions = create_active_subscriptions(ctx, &session, &renderer);
         self.session_props = session.to_props();
-        self.renderer_props = renderer.to_props(None);
+        self.renderer_props = renderer.to_props();
         self.active_session = session;
         self.active_renderer = renderer;
-        let presentation = ctx.props().presentation.clone();
-        let workspace = ctx.props().workspace.clone();
-        ApiFuture::spawn(async move {
-            // Only an EXPLICITLY themed panel mirrors onto the host; an
-            // unpinned one inherits whatever the host already shows, so
-            // activating it must not restate (and thereby pin) that value.
-            if let Some(theme) = workspace.active_renderer().and_then(|x| x.theme()) {
-                presentation.set_theme_name(Some(&theme)).await?;
-                presentation.publish_theme_config().await?;
-            }
-
-            Ok(())
-        });
     }
 }

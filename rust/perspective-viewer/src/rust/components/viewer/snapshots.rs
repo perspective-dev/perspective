@@ -23,7 +23,7 @@ use super::PerspectiveViewer;
 use crate::presentation::{DragDropProps, PresentationProps};
 use crate::renderer::RendererProps;
 use crate::session::{SessionProps, TableLoadState};
-use crate::tasks::{resize_visible_panels, submit_theme};
+use crate::tasks::{resize_visible_panels, restyle_followers};
 
 impl PerspectiveViewer {
     pub(super) fn refresh_session_snapshot(&mut self, ctx: &Context<Self>) {
@@ -80,40 +80,8 @@ impl PerspectiveViewer {
         ctx: &Context<Self>,
         props: PresentationProps,
     ) -> bool {
-        // Boot fill-in: theme discovery resolving turns an empty registry
-        // into a real one, and any panel created before that has no theme to
-        // stamp. Give those — and ONLY those — the new default, then restyle
-        // the ones whose captured `--psp-*` CSS is now stale
-        // (`Renderer::needs_restyle`; plugins re-read CSS only at
-        // `restyle()`/first-draw, so a plain redraw would not repaint them).
-        //
-        // A panel that already has a theme is never touched here: `theme` is
-        // concrete state, so re-ordering the registry — or any other
-        // `resetThemes` that leaves a panel's theme available — must repaint
-        // nothing.
-        let old_default = self.presentation_props.available_themes.first().cloned();
-        let new_default = props.available_themes.first().cloned();
-        if old_default != new_default {
-            for panel in ctx
-                .props()
-                .workspace
-                .panel_ids()
-                .into_iter()
-                .filter_map(|id| ctx.props().workspace.panel(&id))
-            {
-                if panel.renderer.theme().is_some() {
-                    continue;
-                }
-
-                submit_theme(&panel.session, &panel.renderer, new_default.clone());
-                if panel.renderer.needs_restyle() {
-                    let renderer = panel.renderer.clone();
-                    crate::utils::spawn_owned("default-theme-restyle", async move {
-                        renderer.restyle_all().await?;
-                        Ok(())
-                    });
-                }
-            }
+        if self.presentation_props.workspace_theme != props.workspace_theme {
+            restyle_followers(&ctx.props().workspace);
         }
 
         let changed = props != self.presentation_props;

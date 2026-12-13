@@ -18,9 +18,7 @@
 //!
 //! Both stages are body-mounted [`PortalModal`]s positioned against a shared
 //! session-long cursor anchor, so the menu is themed exactly like the pickers:
-//! the host (`<perspective-context-menu theme="X">`) is matched by the
-//! document theme rules' modal selector groups, with `X` = the TARGET panel's
-//! effective theme (not the active/host theme).
+//! its unthemed host inherits the workspace theme from the viewer.
 //!
 //! One menu "session" spans right-click → (menu | picker) → dismissal:
 //! `on_close` fires exactly once, when the session ends (blur dismissal, a
@@ -76,10 +74,6 @@ pub struct PanelMenuProps {
     /// For `export_method_to_blob`.
     pub presentation: Presentation,
 
-    /// The TARGET panel's effective theme (its own, else the registry
-    /// default), stamped on both stages' `PortalModal` hosts.
-    pub theme: Option<String>,
-
     /// Whether the target panel is currently maximized (drives the
     /// Maximize/Restore item).
     pub maximized: bool,
@@ -115,7 +109,6 @@ impl PartialEq for PanelMenuProps {
             && self.y == rhs.y
             && self.panel_id == rhs.panel_id
             && self.chrome == rhs.chrome
-            && self.theme == rhs.theme
             && self.maximized == rhs.maximized
             && self.is_settings_open == rhs.is_settings_open
             && self.open_column == rhs.open_column

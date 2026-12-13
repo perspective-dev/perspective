@@ -79,6 +79,9 @@ pub struct ColumnSettingsPanelProps {
     #[derivative(Debug = "ignore")]
     pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
 
+    /// The theme capture the plugin's schema defaults were read under.
+    pub theme_capture: Option<PtrEqRc<Option<String>>>,
+
     /// Session metadata snapshot — threaded from `SessionProps`.
     pub metadata: SessionMetadataRc,
 
@@ -87,9 +90,6 @@ pub struct ColumnSettingsPanelProps {
 
     /// Per-column stats snapshot — threaded from `SessionProps`.
     pub column_stats: PtrEqRc<std::collections::HashMap<String, crate::session::ColumnStats>>,
-
-    /// Selected theme name, threaded for PortalModal consumers.
-    pub selected_theme: Option<String>,
 
     // State
     #[derivative(Debug = "ignore")]
@@ -111,10 +111,10 @@ impl PartialEq for ColumnSettingsPanelProps {
             && self.selected_tab == other.selected_tab
             && self.plugin_name == other.plugin_name
             && self.config_defaults == other.config_defaults
+            && self.theme_capture == other.theme_capture
             && self.metadata == other.metadata
             && self.view_config == other.view_config
             && self.column_stats == other.column_stats
-            && self.selected_theme == other.selected_theme
             && self.auto_width == other.auto_width
             && self.is_pinned == other.is_pinned
     }
@@ -431,7 +431,6 @@ impl Component for ColumnSettingsPanel {
             disabled: !ctx.props().selected_column.is_expr(),
             reset_count: self.reset_count,
             metadata: ctx.props().metadata.clone(),
-            selected_theme: ctx.props().selected_theme.clone(),
             session: &ctx.props().session
         });
 
@@ -483,7 +482,6 @@ impl Component for ColumnSettingsPanel {
                 reset_count: self.reset_count,
                 presentation: ctx.props().presentation.clone(),
                 session: ctx.props().session.clone(),
-                selected_theme: ctx.props().selected_theme.clone(),
             },
             save_section: SaveSettingsProps {
                 save_enabled: self.window_value.is_some() && window_changed && self.header_valid,
@@ -500,7 +498,7 @@ impl Component for ColumnSettingsPanel {
             metadata: ctx.props().metadata.clone(),
             column_stats: ctx.props().column_stats.clone(),
             config_defaults: ctx.props().config_defaults.clone(),
-            selected_theme: ctx.props().selected_theme.clone(),
+            theme_capture: ctx.props().theme_capture.clone(),
             presentation: ctx.props().presentation.clone(),
             renderer: ctx.props().renderer.clone(),
             session: ctx.props().session.clone(),

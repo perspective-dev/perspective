@@ -134,6 +134,12 @@ await elem.restoreWorkspace({ global_filters: [["Region", "==", "West"]] });
 await elem.restoreWorkspace({ global_filters: null }); // clear
 ```
 
+The top-level `theme` is the workspace theme: the theme of the element's own
+interface (status bar, settings panels and menus) and of every panel without a
+`theme` of its own; see [Theming](./theming.md). It is omitted from a
+`saveWorkspace()` token when it is the first loaded theme, and it is not part
+of the single-panel `save()` and `restore()` config.
+
 ### Derived tables
 
 A workspace token carries a top-level `derived_tables` map, one entry per

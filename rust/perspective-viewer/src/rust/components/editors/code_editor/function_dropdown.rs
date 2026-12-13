@@ -78,7 +78,6 @@ impl FunctionDropDownElement {
 #[derive(Properties, PartialEq)]
 pub struct FunctionDropDownPortalProps {
     pub element: FunctionDropDownElement,
-    pub theme: String,
 }
 
 pub struct FunctionDropDownPortal {
@@ -126,7 +125,6 @@ impl Component for FunctionDropDownPortal {
                     {target}
                     own_focus=false
                     {on_close}
-                    theme={ctx.props().theme.clone()}
                 >
                     <FunctionDropDownView {values} {selected} {on_select} />
                 </PortalModal>

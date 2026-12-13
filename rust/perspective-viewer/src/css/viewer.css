@@ -175,18 +175,8 @@
     user-select: none;
 
     &::before {
-        content: var(--psp-label--no-table--content, "No table loaded");
-    }
-
-    &::after {
-        content: var(--psp-label--no-table--subtitle, none);
-        font-family: var(--psp-label--subtitle--font-family, inherit);
-        font-weight: var(--psp-label--subtitle--font-weight, inherit);
-        font-size: var(--psp-label--subtitle--font-size, inherit);
-        color: var(--psp-label--subtitle--color, inherit);
-        margin-left: var(--psp-label--subtitle--gap, 0.5em);
-        transform: var(--psp-label--subtitle--transform, none);
-        transform-origin: left center;
+        content: var(--psp-label--no-table--content, "No table loaded")
+            var(--psp-label--no-table--subtitle, "");
     }
 }
 

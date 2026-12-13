@@ -122,6 +122,13 @@ test.describe("saveWorkspace / restoreWorkspace", () => {
         expect(ws.plugin).toBeUndefined();
         const only = Object.values(ws.panels)[0] as any;
         expect(only.table).toBe(TABLE);
+        expect("version" in only).toBe(false);
+        const single = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            return await viewer.save();
+        });
+
+        expect(single.version).toBe(ws.version);
     });
 
     test("saveWorkspace differs from save() on a single panel", async ({

@@ -14,7 +14,6 @@ use std::rc::Rc;
 
 use crate::config::PluginStaticConfig;
 use crate::renderer::config_defaults::ConfigDefaultsSlots;
-use crate::renderer::limits::RenderLimits;
 use crate::renderer::plugin_config::ColumnConfigMap;
 use crate::renderer::state::RenderError;
 use crate::utils::PtrEqRc;
@@ -32,10 +31,6 @@ pub struct RendererProps {
     /// rollup modes, render caps, etc.). Shared with the renderer's
     /// internal `metadata` — `Rc::ptr_eq` works.
     pub config: Rc<PluginStaticConfig>,
-
-    /// The most recently emitted render limits, only while a cap is in
-    /// effect.
-    pub render_limits: Option<RenderLimits>,
 
     /// Names of all registered plugins, in registration order.
     pub available_plugins: PtrEqRc<Vec<String>>,
@@ -60,6 +55,10 @@ pub struct RendererProps {
 
     /// The page-wide config defaults, compared by pointer.
     pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
+
+    /// The theme the active plugin's CSS was last captured under, replaced on
+    /// every capture.
+    pub theme_capture: Option<PtrEqRc<Option<String>>>,
 
     /// The failure of the last draw, which stands until the next commit.
     pub render_error: Option<RenderError>,

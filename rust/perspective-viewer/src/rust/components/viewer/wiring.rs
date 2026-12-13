@@ -61,7 +61,7 @@ pub(super) fn subscribe_panel_status(ctx: &Context<PerspectiveViewer>) -> Vec<Su
                 p.session.table_unloaded.add_notify_listener(&cb),
                 p.session.table_errored.add_notify_listener(&cb),
                 p.session.commit_reconciled.add_notify_listener(&cb),
-                p.session.stats_changed.add_notify_listener(&cb),
+                p.session.table_cells_changed.add_notify_listener(&cb),
                 p.session.config_runs.changed().add_notify_listener(&cb),
                 p.renderer.failure_changed.add_notify_listener(&cb),
             ]
@@ -97,19 +97,19 @@ pub(super) fn create_active_subscriptions(
     let renderer_props_sub = {
         let cb_plugin = ctx.link().callback({
             let renderer = renderer.clone();
-            move |_: JsPerspectiveViewerPlugin| UpdateRenderer(Box::new(renderer.to_props(None)))
+            move |_: JsPerspectiveViewerPlugin| UpdateRenderer(Box::new(renderer.to_props()))
         });
 
         let cb_plugin_config = ctx.link().callback({
             let renderer = renderer.clone();
             move |_: serde_json::Map<String, serde_json::Value>| {
-                UpdateRenderer(Box::new(renderer.to_props(None)))
+                UpdateRenderer(Box::new(renderer.to_props()))
             }
         });
 
         let cb_columns_config = ctx.link().callback({
             let renderer = renderer.clone();
-            move |_: ColumnConfigMap| UpdateRenderer(Box::new(renderer.to_props(None)))
+            move |_: ColumnConfigMap| UpdateRenderer(Box::new(renderer.to_props()))
         });
 
         let sub1 = renderer.plugin_changed.add_listener(cb_plugin);
@@ -123,7 +123,7 @@ pub(super) fn create_active_subscriptions(
 
         let cb_config_defaults = ctx.link().callback({
             let renderer = renderer.clone();
-            move |()| UpdateRenderer(Box::new(renderer.to_props(None)))
+            move |()| UpdateRenderer(Box::new(renderer.to_props()))
         });
 
         let sub4 = renderer
@@ -132,11 +132,17 @@ pub(super) fn create_active_subscriptions(
 
         let cb_failure = ctx.link().callback({
             let renderer = renderer.clone();
-            move |()| UpdateRenderer(Box::new(renderer.to_props(None)))
+            move |()| UpdateRenderer(Box::new(renderer.to_props()))
         });
 
         let sub5 = renderer.failure_changed.add_listener(cb_failure);
-        vec![sub1, sub2, sub3, sub4, sub5]
+        let cb_style = ctx.link().callback({
+            let renderer = renderer.clone();
+            move |()| UpdateRenderer(Box::new(renderer.to_props()))
+        });
+
+        let sub6 = renderer.style_changed.add_listener(cb_style);
+        vec![sub1, sub2, sub3, sub4, sub5, sub6]
     };
 
     let mut subscriptions = Vec::new();
@@ -157,7 +163,7 @@ pub(super) fn create_shared_subscriptions(ctx: &Context<PerspectiveViewer>) -> V
             let pres = presentation.clone();
             ctx.link()
                 .callback(move |(themes, _): (PtrEqRc<Vec<String>>, _)| {
-                    UpdatePresentation(Box::new(pres.to_props(themes)))
+                    UpdateTheme(Box::new(pres.to_props(themes)))
                 })
         };
 
@@ -239,32 +245,26 @@ pub(super) fn inject_active_callbacks(
         *session.on_stats_changed.borrow_mut() = Some(cb);
     }
 
-    // Renderer: on_render_limits_changed (combines UpdateRenderer + column
-    // locator recheck that were previously two separate PubSub subscriptions).
+    // Renderer: on_draw (combines UpdateRenderer + column locator recheck
+    // that were previously two separate PubSub subscriptions).
     {
         let presentation = ctx.props().presentation.clone();
         let r = renderer.clone();
         let s = session.clone();
-        let cb = ctx.link().batch_callback(move |limits: RenderLimits| {
-            let mut msgs = vec![UpdateRenderer(Box::new(r.to_props(Some(limits))))];
-            if !limits.is_update {
-                let ocs = presentation.get_open_column_settings();
-                let still_open =
-                    get_current_column_locator(&ocs, &r, &s.get_view_config(), &s.metadata())
-                        .is_some();
+        let cb = ctx.link().batch_callback(move |()| {
+            let ocs = presentation.get_open_column_settings();
+            let still_open =
+                get_current_column_locator(&ocs, &r, &s.get_view_config(), &s.metadata()).is_some();
 
-                msgs.push(OpenColumnSettings {
-                    target: ocs.target.filter(|_| still_open),
-                    tab: None,
-                    sender: None,
-                    toggle: false,
-                });
-            }
-
-            msgs
+            vec![UpdateRenderer(Box::new(r.to_props())), OpenColumnSettings {
+                target: ocs.target.filter(|_| still_open),
+                tab: None,
+                sender: None,
+                toggle: false,
+            }]
         });
 
-        *renderer.on_render_limits_changed.borrow_mut() = Some(cb);
+        *renderer.on_draw.borrow_mut() = Some(cb);
     }
 }
 
@@ -272,7 +272,7 @@ pub(super) fn inject_active_callbacks(
 /// no-longer-active panel stops driving the root's snapshots.
 pub(super) fn clear_active_callbacks(session: &Session, renderer: &Renderer) {
     *session.on_stats_changed.borrow_mut() = None;
-    *renderer.on_render_limits_changed.borrow_mut() = None;
+    *renderer.on_draw.borrow_mut() = None;
 }
 
 /// Inject element-level (shared) presentation callbacks. Created once at

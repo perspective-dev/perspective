@@ -56,11 +56,6 @@ pub struct WindowEditorProps {
     /// Threaded for the slots' autocomplete dropdown
     /// ([`ColumnDropDownElement`]).
     pub session: Session,
-
-    /// Selected theme name, threaded for the autocomplete dropdown's
-    /// `PortalModal`.
-    #[prop_or_default]
-    pub selected_theme: Option<String>,
 }
 
 impl PartialEq for WindowEditorProps {
@@ -68,7 +63,6 @@ impl PartialEq for WindowEditorProps {
         self.metadata == other.metadata
             && self.initial == other.initial
             && self.reset_count == other.reset_count
-            && self.selected_theme == other.selected_theme
     }
 }
 
@@ -584,10 +578,7 @@ impl Component for WindowEditor {
                         <div class="row window-editor-error">{ error.clone() }</div>
                     }
                 </div>
-                <ColumnDropDownPortal
-                    element={self.column_dropdown.clone()}
-                    theme={ctx.props().selected_theme.clone().unwrap_or_default()}
-                />
+                <ColumnDropDownPortal element={self.column_dropdown.clone()} />
             </>
         }
     }

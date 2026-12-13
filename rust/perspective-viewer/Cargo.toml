@@ -173,6 +173,7 @@ web-sys.features = [
   "HtmlSelectElement",
   "InputEvent",
   "KeyboardEvent",
+  "MediaQueryList",
   "MessageChannel",
   "MessageEvent",
   "MessagePort",

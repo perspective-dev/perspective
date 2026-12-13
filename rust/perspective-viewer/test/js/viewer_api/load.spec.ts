@@ -225,7 +225,6 @@ test.describe("Viewer Load", () => {
             sort: [],
             split_by: [],
             table: "load-viewer-csv",
-            theme: "Pro Light",
             title: null,
             version: expect.any(String),
         });

@@ -202,33 +202,6 @@
             pointer-events: none;
         }
 
-        .pivot-selector-subtitle:before {
-            display: inline-block;
-            font-family: var(--psp-label--subtitle--font-family, inherit);
-            font-weight: var(--psp-label--subtitle--font-weight, inherit);
-            font-size: var(--psp-label--subtitle--font-size, inherit);
-            color: var(--psp-label--subtitle--color, inherit);
-            margin-left: var(--psp-label--subtitle--gap, 0.5em);
-            transform: var(--psp-label--subtitle--transform, none);
-            transform-origin: left center;
-        }
-
-        #group_by .pivot-selector-subtitle:before {
-            content: var(--psp-label--group-by--subtitle, none);
-        }
-
-        #split_by .pivot-selector-subtitle:before {
-            content: var(--psp-label--split-by--subtitle, none);
-        }
-
-        #sort .pivot-selector-subtitle:before {
-            content: var(--psp-label--sort--subtitle, none);
-        }
-
-        #filter .pivot-selector-subtitle:before {
-            content: var(--psp-label--filter--subtitle, none);
-        }
-
         /* `--psp-label--pivot--content` is set inline by the pivot slot
          * when the ACTIVE plugin declares what the field draws (a `Y Line`
          * groups by its X axis; a `Treemap` by its hierarchy). The slot
@@ -243,9 +216,10 @@
          * since CSS cannot test whether a custom property is set. */
         #group_by label.pivot-selector-label:before {
             content: var(
-                --psp-label--pivot--content,
-                var(--psp-label--group-by--content, var(--psp-missing))
-            );
+                    --psp-label--pivot--content,
+                    var(--psp-label--group-by--content, var(--psp-missing))
+                )
+                var(--psp-label--group-by--subtitle, "");
         }
 
         #group_by label.pivot-selector-label:after {
@@ -255,9 +229,10 @@
 
         #split_by label.pivot-selector-label:before {
             content: var(
-                --psp-label--pivot--content,
-                var(--psp-label--split-by--content, var(--psp-missing))
-            );
+                    --psp-label--pivot--content,
+                    var(--psp-label--split-by--content, var(--psp-missing))
+                )
+                var(--psp-label--split-by--subtitle, "");
         }
 
         #split_by label.pivot-selector-label:after {
@@ -274,11 +249,13 @@
         }
 
         #sort label.pivot-selector-label:before {
-            content: var(--psp-label--sort--content, var(--psp-missing));
+            content: var(--psp-label--sort--content, var(--psp-missing))
+                var(--psp-label--sort--subtitle, "");
         }
 
         #filter label.pivot-selector-label:before {
-            content: var(--psp-label--filter--content, var(--psp-missing));
+            content: var(--psp-label--filter--content, var(--psp-missing))
+                var(--psp-label--filter--subtitle, "");
         }
 
         #window-source label.pivot-selector-label:before {

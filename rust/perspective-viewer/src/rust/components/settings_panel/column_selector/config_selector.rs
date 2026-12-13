@@ -74,9 +74,6 @@ pub struct ConfigSelectorProps {
     /// plugin's role labels on screen until the panel was reopened.
     pub plugin_static_config: Rc<PluginStaticConfig>,
 
-    /// Selected theme name, threaded for PortalModal consumers.
-    pub selected_theme: Option<String>,
-
     // State
     pub session: Session,
     pub renderer: Renderer,
@@ -89,7 +86,6 @@ impl PartialEq for ConfigSelectorProps {
             && self.selected_column == other.selected_column
             && self.drag_column == other.drag_column
             && self.metadata == other.metadata
-            && self.selected_theme == other.selected_theme
             && self.plugin_static_config == other.plugin_static_config
     }
 }
@@ -852,14 +848,8 @@ impl Component for ConfigSelector {
                         </FilterSelector>
                     }
                 </div>
-                <ColumnDropDownPortal
-                    element={self.column_dropdown.clone()}
-                    theme={ctx.props().selected_theme.clone().unwrap_or_default()}
-                />
-                <FilterDropDownPortal
-                    element={self.filter_dropdown.clone()}
-                    theme={ctx.props().selected_theme.clone().unwrap_or_default()}
-                />
+                <ColumnDropDownPortal element={self.column_dropdown.clone()} />
+                <FilterDropDownPortal element={self.filter_dropdown.clone()} />
             </>
         }
     }

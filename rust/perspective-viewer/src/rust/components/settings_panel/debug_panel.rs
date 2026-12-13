@@ -39,7 +39,9 @@ pub struct DebugPanelProps {
 
 impl PartialEq for DebugPanelProps {
     fn eq(&self, rhs: &Self) -> bool {
-        self.initial_width == rhs.initial_width
+        self.session == rhs.session
+            && self.renderer == rhs.renderer
+            && self.initial_width == rhs.initial_width
     }
 }
 

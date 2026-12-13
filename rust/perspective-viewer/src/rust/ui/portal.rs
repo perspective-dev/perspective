@@ -55,7 +55,6 @@ pub struct PortalModalProps {
     pub children: Children,
     pub target: Option<HtmlElement>,
     pub tag_name: &'static str,
-    pub theme: String,
     pub sheet: web_sys::CssStyleSheet,
 
     /// Adds this component's own light-dismiss (an outside `pointerdown` or
@@ -290,16 +289,18 @@ impl PortalModal {
         }
     }
 
-    /// This component's light-dismiss for `own_focus` modals: an outside
-    /// `pointerdown` (document capture) or Escape.
-    fn setup_dismiss_handlers(&mut self, ctx: &Context<Self>) {
+    /// This component's light-dismiss for `own_focus` modals: Escape, or a
+    /// `pointerdown` (document capture) outside both the modal and its
+    /// invoker, which decides for itself what a press on it does.
+    fn setup_dismiss_handlers(&mut self, ctx: &Context<Self>, target: &HtmlElement) {
         let on_close = Self::close_callback(ctx);
 
         let host = self.host.clone();
         let pointerdown = Closure::wrap(Box::new({
-            let on_close = on_close.clone();
+            clone!(on_close, target);
             move |event: PointerEvent| {
-                if !event.composed_path().includes(host.as_ref(), 0) {
+                let path = event.composed_path();
+                if !path.includes(host.as_ref(), 0) && !path.includes(target.as_ref(), 0) {
                     on_close.emit(());
                 }
             }
@@ -462,19 +463,13 @@ impl Component for PortalModal {
     fn rendered(&mut self, ctx: &Context<Self>, _first_render: bool) {
         if let Some(target) = &ctx.props().target {
             if !self.host.is_connected() {
-                let theme = ctx.props().theme.as_str();
-                self.host.set_attribute("theme", theme).unwrap();
-                if let Some(theme) = target.get_attribute("theme") {
-                    let _ = self.host.set_attribute("theme", &theme);
-                }
-
                 self.position_against_target(target);
                 self.attach(ctx, target);
                 self.setup_viewport_handlers(ctx, target);
                 target.class_list().add_1("modal-target").unwrap();
                 if ctx.props().own_focus {
                     self.host.set_attribute("tabindex", "0").unwrap();
-                    self.setup_dismiss_handlers(ctx);
+                    self.setup_dismiss_handlers(ctx, target);
                     let _ = self.host.focus();
                 }
 

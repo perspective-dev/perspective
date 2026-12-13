@@ -19,9 +19,6 @@ use crate::config::PluginStaticConfig;
 /// configuration.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RenderLimits {
-    /// Whether this render was an incremental update (`true`) or a full
-    /// draw (`false`).
-    pub is_update: bool,
     /// Total number of columns in the view.
     pub num_cols: usize,
     /// Total number of rows in the view.
@@ -64,7 +61,6 @@ pub async fn get_row_and_col_limits(
     let num_rows = dimensions.num_view_rows as usize;
     match (config.max_columns, render_warning) {
         (Some(_), false) => Ok(RenderLimits {
-            is_update: false,
             num_cols,
             num_rows,
             max_cols: None,
@@ -93,7 +89,6 @@ pub async fn get_row_and_col_limits(
             });
 
             Ok(RenderLimits {
-                is_update: false,
                 num_cols,
                 num_rows,
                 max_cols,

@@ -20,7 +20,7 @@ use perspective_client::config::ViewConfigUpdate;
 use perspective_js::utils::*;
 
 use super::pipeline::{Committed, RunCommit, RunOrigin, RunSpec, locked_run, run_locked};
-use crate::config::{OptionalUpdate, SettingsUpdate, ThemeUpdate, ViewerConfigUpdate};
+use crate::config::{OptionalUpdate, SettingsUpdate, ViewerConfigUpdate};
 use crate::presentation::Presentation;
 use crate::renderer::{
     PluginRef, PreparedRenderer, Renderer, ValidatedColumnsConfig, ValidatedPluginConfig,
@@ -56,15 +56,12 @@ struct PreparedState {
 /// restore can no longer be rejected, as part of rendering it.
 pub(crate) struct Effects {
     settings: SettingsUpdate,
-    host_theme: ThemeUpdate,
 }
 
 /// Every fallible and asynchronous part of a restore.
 pub(crate) async fn prepare(
     session: &Session,
     renderer: &Renderer,
-    presentation: &Presentation,
-    active: bool,
     plan: BindPlan,
     overlay: Option<Rc<Vec<OverlayClause>>>,
     update: ViewerConfigUpdate,
@@ -106,10 +103,7 @@ pub(crate) async fn prepare(
 
     let panel_theme = match &theme {
         OptionalUpdate::Update(theme) => Some(Some(theme.clone())),
-        OptionalUpdate::SetDefault => Some(presentation.get_default_theme_name().await),
-        OptionalUpdate::Missing if renderer.committed_theme().is_none() => {
-            Some(presentation.get_default_theme_name().await).filter(|x| x.is_some())
-        },
+        OptionalUpdate::SetDefault => Some(None),
         OptionalUpdate::Missing => None,
     };
 
@@ -129,14 +123,7 @@ pub(crate) async fn prepare(
             theme: panel_theme,
             title,
         },
-        effects: Effects {
-            settings,
-            host_theme: if active {
-                theme
-            } else {
-                OptionalUpdate::Missing
-            },
-        },
+        effects: Effects { settings },
     })
 }
 
@@ -201,7 +188,6 @@ fn edit_of(
         },
         effects: Effects {
             settings: OptionalUpdate::Missing,
-            host_theme: OptionalUpdate::Missing,
         },
     })
 }
@@ -280,16 +266,7 @@ pub(crate) async fn restore_in_place(
     origin: RunOrigin,
     update: ViewerConfigUpdate,
 ) -> ApiResult<()> {
-    let prepared = prepare(
-        session,
-        renderer,
-        presentation,
-        false,
-        BindPlan::Keep,
-        None,
-        update,
-    )
-    .await?;
+    let prepared = prepare(session, renderer, BindPlan::Keep, None, update).await?;
     commit_and_render(session, renderer, presentation, origin, prepared)
         .await
         .result
@@ -312,28 +289,17 @@ pub(crate) async fn commit_and_render(
     origin: RunOrigin,
     Prepared { state, effects }: Prepared,
 ) -> Outcome {
-    let Effects {
-        settings,
-        host_theme,
-    } = effects;
+    let Effects { settings } = effects;
 
     let did_commit = std::rc::Rc::new(std::cell::Cell::new(false));
-    let result = render(
-        session,
-        renderer,
-        presentation,
-        origin,
-        settings,
-        host_theme,
-        {
-            let (session, renderer, did_commit) =
-                (session.clone(), renderer.clone(), did_commit.clone());
-            Box::new(move || {
-                did_commit.set(true);
-                commit(&session, &renderer, state)
-            })
-        },
-    )
+    let result = render(session, renderer, presentation, origin, settings, {
+        let (session, renderer, did_commit) =
+            (session.clone(), renderer.clone(), did_commit.clone());
+        Box::new(move || {
+            did_commit.set(true);
+            commit(&session, &renderer, state)
+        })
+    })
     .await;
 
     Outcome {
@@ -349,24 +315,11 @@ async fn render(
     presentation: &Presentation,
     origin: RunOrigin,
     settings: SettingsUpdate,
-    host_theme: ThemeUpdate,
     commit: Box<dyn FnOnce() -> (Committed, BindingEffects)>,
 ) -> ApiResult<()> {
     if let OptionalUpdate::Update(x) = settings {
         presentation.set_settings_attribute(x);
         presentation.set_settings_before_open(x);
-    }
-
-    match host_theme {
-        OptionalUpdate::SetDefault => {
-            if presentation.get_selected_theme_name().await.is_some() {
-                presentation.set_theme_name(None).await?;
-            }
-        },
-        OptionalUpdate::Update(x) => {
-            presentation.set_theme_name(Some(&x)).await?;
-        },
-        OptionalUpdate::Missing => {},
     }
 
     locked_run(session, renderer, RunSpec {

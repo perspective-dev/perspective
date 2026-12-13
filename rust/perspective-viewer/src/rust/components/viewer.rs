@@ -188,7 +188,7 @@ impl Component for PerspectiveViewer {
         let active_subscriptions =
             create_active_subscriptions(ctx, &active_session, &active_renderer);
         let session_props = active_session.to_props();
-        let renderer_props = active_renderer.to_props(None);
+        let renderer_props = active_renderer.to_props();
         let presentation_props = ctx.props().presentation.to_props(PtrEqRc::new(vec![]));
         let on_close_column_settings = ctx.link().callback(|_| OpenColumnSettings {
             target: None,
@@ -422,6 +422,10 @@ impl Component for PerspectiveViewer {
             UpdateGlobalFilters => self.on_update_global_filters(ctx),
             UpdateRenderer(props) => self.on_update_renderer(*props),
             UpdatePresentation(props) => self.on_update_presentation(ctx, *props),
+            UpdateTheme(props) => {
+                self.on_update_presentation(ctx, *props);
+                true
+            },
             UpdateSettingsOpen(open) => self.on_update_settings_open(open),
             UpdateIsWorkspace(is_workspace) => self.on_update_is_workspace(is_workspace),
             UpdateColumnSettings(ocs) => self.on_update_column_settings(ctx, *ocs),

@@ -18,12 +18,6 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 export type Theme = "light" | "dark";
 
-/** The `perspective-viewer` theme each color scheme selects. */
-const VIEWER_THEMES: Record<Theme, string> = {
-    light: "Pro Light",
-    dark: "Pro Dark",
-};
-
 const THEME = signal<Theme>(stored() ?? preferred());
 
 function stored(): Theme | undefined {
@@ -49,34 +43,6 @@ function stampChrome(theme: Theme, explicit: boolean) {
     }
 }
 
-/**
- * Re-order the viewer's theme registry so this scheme's theme is the default.
- *
- * The registry's FIRST entry is the default, which is what every panel
- * carrying `theme: null` resolves to — so ordering it is what makes the
- * corpus follow the toggle without pinning a theme into any config.
- *
- * @param viewer the app's `perspective-viewer`.
- */
-let pending = 0;
-async function stampViewer(viewer: HTMLPerspectiveViewerElement, theme: Theme) {
-    const generation = ++pending;
-    const want = VIEWER_THEMES[theme];
-    const themes: string[] = await viewer.getThemes();
-    if (generation !== pending || !themes.includes(want)) {
-        return;
-    }
-
-    await viewer.resetThemes([want, ...themes.filter((x) => x !== want)]);
-
-    // A zero-panel viewer has nothing to restore INTO — `restore()` without
-    // a `table` rejects there — and needs nothing: `resetThemes` above
-    // re-stamped the default every future panel adopts.
-    if (viewer.getPanelNames().length > 0) {
-        await viewer.restore({ theme: want }).catch(() => {});
-    }
-}
-
 /** The active color scheme. */
 export function currentTheme(): Theme {
     return THEME.get();
@@ -92,11 +58,12 @@ export function subscribeTheme(listener: (theme: Theme) => void): () => void {
 }
 
 /**
- * Bind the theme to the viewer and adopt the stored or preferred scheme.
+ * Adopt the stored or preferred color scheme and restyle the viewer on every
+ * change.
  *
  * @param viewer the app's `perspective-viewer`.
  */
-export async function initTheme(viewer: any) {
+export async function initTheme(viewer: HTMLPerspectiveViewerElement) {
     stampChrome(THEME.get(), stored() !== undefined);
     matchMedia(DARK_QUERY).addEventListener("change", (event) => {
         if (stored() === undefined) {
@@ -105,7 +72,7 @@ export async function initTheme(viewer: any) {
     });
 
     await customElements.whenDefined("perspective-viewer");
-    subscribeTheme((theme) => void stampViewer(viewer, theme));
+    subscribeTheme(() => void viewer.restyleElement());
 }
 
 /**

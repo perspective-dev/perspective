@@ -71,6 +71,29 @@ const viewer = document.querySelector("perspective-viewer");
 await viewer.restore({ theme: "Pro Dark" });
 ```
 
+### Panel themes and the workspace theme
+
+A `<perspective-viewer>` has a _workspace theme_, which styles its own interface
+(the status bar, the settings and column settings panels, the workspace panel
+and every menu) and every panel that has no theme of its own. It is the
+top-level `theme` of `restoreWorkspace()`, or the `theme` attribute, and
+defaults to the first loaded theme:
+
+```javascript
+await viewer.restoreWorkspace({ theme: "Pro Dark" });
+```
+
+A panel may also be given its own `theme` with `restore()`, which styles that
+panel's visualization and its tab and no longer follows the workspace theme;
+`null` returns the panel to following it:
+
+```javascript
+await viewer.restore({ theme: "Pro Light" }); // this panel only
+await viewer.restore({ theme: null }); // follow the workspace theme again
+```
+
+`save()` writes `theme` only for a panel that has its own.
+
 ## Custom Themes
 
 The best way to write a new theme is to
@@ -107,30 +130,29 @@ without the base `themes.css` package available.
 Beyond colors, a theme can set the following. Each falls back to the built-in
 value when unset.
 
-| Variable                                                                                                | Applies to                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `--psp--border-radius`, `--psp-control--border-radius`                                                  | Corner radius of panels and menus, and of controls                                                                          |
-| `--psp--border-width`, `--psp-panel--border-width`                                                      | Border width of controls, and of floating menus                                                                             |
-| `--psp-label--font-family`, `--font-size`, `--font-weight`                                              | UI labels, tabs and buttons                                                                                                 |
-| `--psp-label--letter-spacing`, `--psp-label--text-transform`                                            | UI labels, tabs and buttons                                                                                                 |
-| `--psp-label--<name>--subtitle`                                                                         | A second string after the label, where `<name>` is `group-by`, `split-by`, `sort`, `filter` or `no-table`                   |
-| `--psp-label--subtitle--font-family`, `--font-weight`, `--font-size`, `--color`, `--gap`, `--transform` | Style of label subtitles                                                                                                    |
-| `--psp-sidebar--background`                                                                             | Background of the settings sidebar                                                                                          |
-| `--psp-icon--color`                                                                                     | Icons, in place of the text color `--psp--color`                                                                            |
-| `--psp-inverted--background-color`, `--psp-inverted--color`                                             | Fill and text of a hovered, focused, pressed or open control, in place of `--psp--color` and `--psp--background-color`      |
-| `--psp-layout--line-color`                                                                              | Separator lines between panels                                                                                              |
-| `--psp-layout--padding`, `--psp-layout--line-width`                                                     | Space between a panel's border line and its contents, and the line's width; read from the viewer's own theme, not a panel's |
-| `--psp-layout--gap`, `--psp-layout--border-radius`                                                      | Space between panels; above `0` each panel draws its own border with this corner radius, in the viewer theme's line color   |
-| `--psp-panel-tab--background`, `--psp-panel-tab--color`                                                 | Panel tab fill and title; `--psp-panel-tab--selected--background` and `--selected--color` for the front tab of a stack      |
-| `--psp--transition-duration`, `--psp--easing`                                                           | UI transitions                                                                                                              |
-| `--psp-status-icon--animation-duration`, `--timing-function`                                            | The status indicator's update animation                                                                                     |
-| `--psp-datagrid--header--color`, `--background`                                                         | Datagrid column headers                                                                                                     |
-| `--psp-datagrid--header--border-color`, `--border-width`                                                | The rule beneath the Datagrid column headers                                                                                |
-| `--psp-datagrid--header--font-family`, `--font-weight`                                                  | Datagrid column headers                                                                                                     |
-| `--psp-datagrid--miter--gap`, `--psp-datagrid--miter--color`                                            | The gapped borders between Datagrid header groups                                                                           |
-| `--psp-summary--value--font-family`, `--font-weight`                                                    | Summary tile values                                                                                                         |
-| `--psp-summary--label--font-family`, `--font-weight`                                                    | Summary tile labels                                                                                                         |
-| `--psp-summary--label--text-transform`, `--opacity`                                                     | Summary tile labels                                                                                                         |
+| Variable                                                     | Applies to                                                                                                                              |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--psp--border-radius`, `--psp-control--border-radius`       | Corner radius of panels and menus, and of controls                                                                                      |
+| `--psp--border-width`, `--psp-panel--border-width`           | Border width of controls, and of floating menus                                                                                         |
+| `--psp-label--font-family`, `--font-size`, `--font-weight`   | UI labels, tabs and buttons                                                                                                             |
+| `--psp-label--letter-spacing`, `--psp-label--text-transform` | UI labels, tabs and buttons                                                                                                             |
+| `--psp-label--<name>--subtitle`                              | Text appended to the label as written (start it with a space), where `<name>` is `group-by`, `split-by`, `sort`, `filter` or `no-table` |
+| `--psp-sidebar--background`                                  | Background of the settings sidebar                                                                                                      |
+| `--psp-icon--color`                                          | Icons, in place of the text color `--psp--color`                                                                                        |
+| `--psp-inverted--background-color`, `--psp-inverted--color`  | Fill and text of a hovered, focused, pressed or open control, in place of `--psp--color` and `--psp--background-color`                  |
+| `--psp-layout--line-color`                                   | Separator lines between panels                                                                                                          |
+| `--psp-layout--padding`, `--psp-layout--line-width`          | Space between a panel's border line and its contents, and the line's width; read from the viewer's own theme, not a panel's             |
+| `--psp-layout--gap`, `--psp-layout--border-radius`           | Space between panels; above `0` each panel draws its own border with this corner radius, in the viewer theme's line color               |
+| `--psp-panel-tab--background`, `--psp-panel-tab--color`      | Panel tab fill and title; `--psp-panel-tab--selected--background` and `--selected--color` for the front tab of a stack                  |
+| `--psp--transition-duration`, `--psp--easing`                | UI transitions                                                                                                                          |
+| `--psp-status-icon--animation-duration`, `--timing-function` | The status indicator's update animation                                                                                                 |
+| `--psp-datagrid--header--color`, `--background`              | Datagrid column headers                                                                                                                 |
+| `--psp-datagrid--header--border-color`, `--border-width`     | The rule beneath the Datagrid column headers                                                                                            |
+| `--psp-datagrid--header--font-family`, `--font-weight`       | Datagrid column headers                                                                                                                 |
+| `--psp-datagrid--miter--gap`, `--psp-datagrid--miter--color` | The gapped borders between Datagrid header groups                                                                                       |
+| `--psp-summary--value--font-family`, `--font-weight`         | Summary tile values                                                                                                                     |
+| `--psp-summary--label--font-family`, `--font-weight`         | Summary tile labels                                                                                                                     |
+| `--psp-summary--label--text-transform`, `--opacity`          | Summary tile labels                                                                                                                     |
 
 ### Chart Chrome
 
@@ -175,5 +197,4 @@ A theme that ships its own typeface should declare it with top-level
 which only sees `@font-face` rules that are readable from the page: rules behind
 an `@import`, or in a cross-origin stylesheet without CORS, are styled in the UI
 but fall back to a default face in charts. Font files must be same-origin,
-embedded as `data:` URIs, or served with CORS headers. The `Halation` theme
-embeds its fonts this way.
+embedded as `data:` URIs, or served with CORS headers.

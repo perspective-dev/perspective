@@ -39,12 +39,27 @@ enum FilterDropDownState {
     Open(OpenState),
 }
 
+/// What the list shows once its column's values are known.
+struct Request {
+    input: String,
+    exclude: HashSet<String>,
+    target: HtmlElement,
+    on_select: Callback<String>,
+}
+
+/// The one fetch in flight for `column`, and the latest request waiting on it.
+struct Loading {
+    column: (usize, String),
+    request: Option<Request>,
+}
+
 #[derive(Clone)]
 pub struct FilterDropDownElement {
     state: Rc<RefCell<FilterDropDownState>>,
     session: Session,
     column: Rc<RefCell<Option<(usize, String)>>>,
     all_values: Rc<RefCell<Option<Vec<String>>>>,
+    loading: Rc<RefCell<Option<Loading>>>,
     notify: Rc<PubSub<()>>,
 }
 
@@ -63,10 +78,13 @@ impl FilterDropDownElement {
             session,
             column: Default::default(),
             all_values: Default::default(),
+            loading: Default::default(),
             notify: Rc::default(),
         }
     }
 
+    /// Show the suggestions for `input`, fetching `column`'s values at most
+    /// once and answering only the latest request made while they load.
     pub fn autocomplete(
         &self,
         column: (usize, String),
@@ -75,25 +93,61 @@ impl FilterDropDownElement {
         target: HtmlElement,
         callback: Callback<String>,
     ) {
-        let current_column = self.column.borrow().clone();
-        match current_column {
-            Some(filter_col) if filter_col == column => {
-                let values = filter_values(&input, &self.all_values, &exclude);
-                self.show(values, &input, target, callback);
-            },
-            _ => {
-                let this = self.clone();
-                ApiFuture::spawn(async move {
-                    let fetched =
-                        crate::queries::get_column_values(&this.session, column.1.clone()).await?;
-                    *this.all_values.borrow_mut() = Some(fetched);
-                    *this.column.borrow_mut() = Some(column);
-                    let values = filter_values(&input, &this.all_values, &exclude);
-                    this.show(values, &input, target, callback);
-                    Ok(())
-                });
-            },
+        let request = Request {
+            input,
+            exclude,
+            target,
+            on_select: callback,
+        };
+
+        if self.column.borrow().as_ref() == Some(&column) {
+            return self.answer(request);
         }
+
+        let is_loading = match &mut *self.loading.borrow_mut() {
+            Some(loading) if loading.column == column => {
+                loading.request = Some(request);
+                true
+            },
+            loading => {
+                *loading = Some(Loading {
+                    column: column.clone(),
+                    request: Some(request),
+                });
+
+                false
+            },
+        };
+
+        if !is_loading {
+            let this = self.clone();
+            ApiFuture::spawn(async move {
+                let fetched =
+                    crate::queries::get_column_values(&this.session, column.1.clone()).await;
+
+                let loading = this
+                    .loading
+                    .borrow_mut()
+                    .take_if(|loading| loading.column == column);
+
+                let Some(loading) = loading else {
+                    return Ok(());
+                };
+
+                *this.all_values.borrow_mut() = Some(fetched?);
+                *this.column.borrow_mut() = Some(column);
+                if let Some(request) = loading.request {
+                    this.answer(request);
+                }
+
+                Ok(())
+            });
+        }
+    }
+
+    fn answer(&self, request: Request) {
+        let values = filter_values(&request.input, &self.all_values, &request.exclude);
+        self.show(values, &request.input, request.target, request.on_select);
     }
 
     /// Open the list, or dismiss it when `input` is its one exact match.
@@ -156,8 +210,13 @@ impl FilterDropDownElement {
         }
     }
 
-    /// Close the list, keeping the column's values for the next keystroke.
+    /// Close the list and drop any request still waiting on a fetch, keeping
+    /// the column's values for the next keystroke.
     pub fn dismiss(&self) {
+        if let Some(loading) = &mut *self.loading.borrow_mut() {
+            loading.request = None;
+        }
+
         *self.state.borrow_mut() = FilterDropDownState::Hidden;
         self.notify.emit(());
     }
@@ -166,6 +225,7 @@ impl FilterDropDownElement {
     pub fn reset(&self) {
         self.column.borrow_mut().take();
         self.all_values.borrow_mut().take();
+        self.loading.borrow_mut().take();
         self.dismiss();
     }
 }
@@ -173,7 +233,6 @@ impl FilterDropDownElement {
 #[derive(Properties, PartialEq)]
 pub struct FilterDropDownPortalProps {
     pub element: FilterDropDownElement,
-    pub theme: String,
 }
 
 pub struct FilterDropDownPortal {
@@ -217,7 +276,6 @@ impl Component for FilterDropDownPortal {
                 target={Some(open.target.clone())}
                 own_focus=false
                 {on_close}
-                theme={ctx.props().theme.clone()}
             >
                 <FilterDropDownView
                     values={open.values.clone()}

@@ -25,7 +25,6 @@ use crate::components::main_panel::render_warning::RenderWarning;
 use crate::components::main_panel::status_bar::StatusBar;
 use crate::js::RegularLayout;
 use crate::session::TableLoadState;
-use crate::tasks::dismiss_render_warning_callback;
 use crate::ui::HostElement;
 use crate::utils::{css_ident, css_string};
 use crate::workspace::PanelId;
@@ -50,7 +49,6 @@ impl MainPanel {
         }
 
         let pointerdown = ctx.link().callback(MainPanelMsg::PointerEvent);
-        let on_dismiss_warning = dismiss_render_warning_callback(session, renderer);
 
         // Each panel's plugin is mounted in the viewer's light DOM under its
         // panel-id slot (see `renderer::activate`). Render one
@@ -237,13 +235,10 @@ impl MainPanel {
             let closing_tabs = closing.iter().filter_map(|id| {
                 let panel = ctx.props().workspace.closing_panel(id)?;
                 let title = panel.session.get_title().filter(|t| !t.is_empty());
-                let theme = panel.renderer.theme().or_else(|| {
-                    ctx.props()
-                        .presentation_props
-                        .available_themes
-                        .first()
-                        .cloned()
-                });
+                let theme = panel
+                    .renderer
+                    .theme()
+                    .or_else(|| ctx.props().presentation_props.workspace_theme.clone());
                 Some((id, panel.session, title, theme, true))
             });
             let tabs = ctx
@@ -367,16 +362,6 @@ impl MainPanel {
             .as_ref()
             .map(|menu| {
                 let id = &menu.panel;
-                let theme = match id {
-                    Some(id) => ctx.props().effective_panel_theme(id),
-                    None => ctx
-                        .props()
-                        .presentation_props
-                        .available_themes
-                        .first()
-                        .cloned(),
-                };
-
                 let maximized = id
                     .as_deref()
                     .is_some_and(|id| self.maximized.as_deref() == Some(id));
@@ -389,7 +374,6 @@ impl MainPanel {
                         chrome={menu.chrome.clone()}
                         workspace={ctx.props().workspace.clone()}
                         presentation={ctx.props().presentation.clone()}
-                        {theme}
                         {maximized}
                         is_settings_open={ctx.props().is_settings_open}
                         open_column={ctx.props().presentation_props.open_column_settings.name()}
@@ -410,6 +394,7 @@ impl MainPanel {
                     session_props={ctx.props().session_props.clone()}
                     render_error={ctx.props().renderer_props.render_error.clone()}
                     presentation_props={ctx.props().presentation_props.clone()}
+                    panel_theme={ctx.props().renderer.theme()}
                     is_settings_open={ctx.props().is_settings_open}
                     is_empty={ctx.props().is_empty}
                     has_clients={ctx.props().has_clients}
@@ -431,10 +416,7 @@ impl MainPanel {
                     {class}
                     onpointerdown={pointerdown}
                 >
-                    <RenderWarning
-                        on_dismiss={on_dismiss_warning}
-                        dimensions={ctx.props().renderer_props.render_limits}
-                    />
+                    <RenderWarning session={session.clone()} renderer={renderer.clone()} />
                     { plugin_area }
                 </div>
                 { panel_menu }

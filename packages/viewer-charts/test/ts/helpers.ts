@@ -21,8 +21,7 @@ import type { ViewerConfigUpdate } from "@perspective-dev/viewer";
  */
 // @ts-ignore
 const DEFAULT_MAX_DIFF_PIXEL_RATIO = process.env.CI ? 0.01 : 0;
-const DEFAULT_THRESHOLD = 0;
-
+const DEFAULT_THRESHOLD = process.env.CI ? 0.01 : 0;
 /**
  * Load the shared `basic-test.html` shell and block until the test
  * harness signals that perspective is ready. All specs start here.

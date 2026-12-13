@@ -52,10 +52,6 @@ pub struct CodeEditorProps {
 
     #[prop_or_default]
     pub contained: bool,
-
-    /// Selected theme name, threaded for PortalModal consumers.
-    #[prop_or_default]
-    pub theme: String,
 }
 
 /// A syntax-highlighted text editor component.
@@ -205,10 +201,7 @@ pub fn code_editor(props: &CodeEditorProps) -> Html {
                     <div id="editor-height-sizer" />
                 </MirroredTextarea>
             </div>
-            <FunctionDropDownPortal
-                element={(*portal_dropdown).clone()}
-                theme={props.theme.clone()}
-            />
+            <FunctionDropDownPortal element={(*portal_dropdown).clone()} />
         </>
     }
 }

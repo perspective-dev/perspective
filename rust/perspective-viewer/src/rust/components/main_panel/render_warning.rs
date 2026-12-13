@@ -12,43 +12,90 @@
 
 use yew::prelude::*;
 
+use crate::renderer::Renderer;
 use crate::renderer::limits::RenderLimits;
-use crate::utils::left_click;
+use crate::session::Session;
+use crate::tasks::dismiss_render_warning_callback;
+use crate::utils::{Subscription, left_click};
 
 #[derive(Properties, PartialEq)]
 pub struct RenderWarningProps {
-    pub dimensions: Option<RenderLimits>,
-
-    /// Called when the user clicks "Render all points".  The parent disables
-    /// the render warning on the active plugin and re-draws.
-    pub on_dismiss: Callback<()>,
+    pub session: Session,
+    pub renderer: Renderer,
 }
 
-#[function_component(RenderWarning)]
-pub fn render_warning(props: &RenderWarningProps) -> Html {
-    let dimensions = props.dimensions;
-    let (col_warn, row_warn) = if let Some(limits) = dimensions {
-        let col_warn = if limits.is_col_capped() {
-            Some((limits.max_cols.unwrap(), limits.num_cols))
-        } else {
-            None
+pub enum RenderWarningMsg {
+    LimitsChanged,
+}
+
+/// The active panel's render-cap warning, which subscribes to its
+/// `Renderer::render_limits_changed` itself.
+pub struct RenderWarning {
+    limits: Option<RenderLimits>,
+    _sub: Subscription,
+}
+
+impl RenderWarning {
+    fn subscribe(ctx: &Context<Self>) -> Subscription {
+        let cb = ctx.link().callback(|()| RenderWarningMsg::LimitsChanged);
+        ctx.props()
+            .renderer
+            .render_limits_changed
+            .add_notify_listener(&cb)
+    }
+}
+
+impl Component for RenderWarning {
+    type Message = RenderWarningMsg;
+    type Properties = RenderWarningProps;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        Self {
+            limits: ctx.props().renderer.render_limits(),
+            _sub: Self::subscribe(ctx),
+        }
+    }
+
+    fn changed(&mut self, ctx: &Context<Self>, old: &Self::Properties) -> bool {
+        if ctx.props().renderer != old.renderer {
+            self._sub = Self::subscribe(ctx);
+            self.limits = ctx.props().renderer.render_limits();
+        }
+
+        true
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+        match msg {
+            RenderWarningMsg::LimitsChanged => {
+                let limits = ctx.props().renderer.render_limits();
+                let changed = limits != self.limits;
+                self.limits = limits;
+                changed
+            },
+        }
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let (col_warn, row_warn) = match self.limits {
+            Some(limits) => (
+                limits
+                    .is_col_capped()
+                    .then(|| (limits.max_cols.unwrap(), limits.num_cols)),
+                limits.is_row_capped().then(|| {
+                    (
+                        limits.num_cols * limits.max_rows.unwrap(),
+                        limits.num_cols * limits.num_rows,
+                    )
+                }),
+            ),
+            None => (None, None),
         };
 
-        let row_warn = if limits.is_row_capped() {
-            Some((
-                limits.num_cols * limits.max_rows.unwrap(),
-                limits.num_cols * limits.num_rows,
-            ))
-        } else {
-            None
-        };
+        if col_warn.is_none() && row_warn.is_none() {
+            return html! {};
+        }
 
-        (col_warn, row_warn)
-    } else {
-        (None, None)
-    };
-
-    if col_warn.is_some() || row_warn.is_some() {
         let warning = match (col_warn, row_warn) {
             (Some((x, y)), Some((a, b))) => html! {
                 <span style="white-space: nowrap">
@@ -76,7 +123,9 @@ pub fn render_warning(props: &RenderWarningProps) -> Html {
             _ => html! { <div /> },
         };
 
-        let on_dismiss = props.on_dismiss.clone();
+        let on_dismiss =
+            dismiss_render_warning_callback(&ctx.props().session, &ctx.props().renderer);
+
         let onclick = left_click(Callback::from(move |_: MouseEvent| on_dismiss.emit(())));
         html! {
             <>
@@ -96,8 +145,6 @@ pub fn render_warning(props: &RenderWarningProps) -> Html {
                 </div>
             </>
         }
-    } else {
-        html! {}
     }
 }
 

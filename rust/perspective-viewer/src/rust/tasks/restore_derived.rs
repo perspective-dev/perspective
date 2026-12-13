@@ -166,7 +166,6 @@ pub async fn purge_derived(workspace: &Workspace, presentation: &Presentation) -
         cursor
     };
 
-    let active = workspace.active_id();
     let mut rebinds = Vec::new();
     for panel in workspace.panels() {
         let Some(bound) = panel
@@ -188,7 +187,6 @@ pub async fn purge_derived(workspace: &Workspace, presentation: &Presentation) -
             ..ViewerConfigUpdate::default()
         };
 
-        let is_active = active.as_ref() == Some(&panel.id);
         let presentation = presentation.clone();
         let workspace = workspace.clone();
         rebinds.push(async move {
@@ -197,7 +195,7 @@ pub async fn purge_derived(workspace: &Workspace, presentation: &Presentation) -
                 &panel.renderer,
                 &presentation,
                 &workspace,
-                RestoreMode::Existing { active: is_active },
+                RestoreMode::Existing,
                 update,
                 RestoreErrors::Publish,
                 MissingTable::Pend,

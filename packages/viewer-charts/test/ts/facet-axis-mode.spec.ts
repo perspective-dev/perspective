@@ -310,9 +310,7 @@ test.describe("facet_axis_mode", () => {
                     ...base,
                     facet_axis_mode: "shared",
                 });
-                expect(await calibratePlotBaseline(page)).toEqual(
-                    sharedPixels,
-                );
+                expect(await calibratePlotBaseline(page)).toEqual(sharedPixels);
             });
         }
 

@@ -83,6 +83,8 @@ pub(crate) enum GeometryCmd {
 /// clone (cheap enough for resize-tick-rate runs). While pinned, the
 /// per-panel element getters (`getViewConfigPanel`, `getTablePanel`,
 /// `getClientPanel`, `getEditPortPanel`) answer from it — the plugin ABI is
+type ThemeSource = Rc<dyn Fn() -> Option<String>>;
+
 /// inside the snapshot boundary.
 pub struct RenderContext {
     pub view_config: Rc<perspective_client::config::ViewConfig>,
@@ -161,8 +163,22 @@ pub struct RendererData {
     /// target when later calls coalesced onto it.
     geometry_cmd: Cell<Option<GeometryCmd>>,
 
-    /// Fires after every draw/update with the computed render limits.
-    pub on_render_limits_changed: RefCell<Option<Callback<RenderLimits>>>,
+    /// Injected callback from the root component, fired when a full draw (not
+    /// a data update) reaches the plugin.
+    pub on_draw: RefCell<Option<Callback<()>>>,
+
+    /// Fires when [`Renderer::render_limits`] changes.
+    pub render_limits_changed: PubSub<()>,
+
+    /// The render limits of the last draw or update, while a cap is in effect.
+    render_limits: Cell<Option<RenderLimits>>,
+
+    /// The theme shown in place of this panel's own while a pick is hovered,
+    /// where the inner `None` follows the workspace theme.
+    theme_preview: RefCell<Option<Option<String>>>,
+
+    /// The pointer-compared snapshots [`Renderer::to_props`] last handed out.
+    props_memo: RefCell<PropsMemo>,
 
     /// The layout slot name (panel id) under which this renderer mounts its
     /// plugin in the viewer's light DOM, so multiple panels' plugins can
@@ -180,7 +196,10 @@ pub struct RendererData {
     /// The effective theme stamped at the active plugin's last `--psp-*`
     /// CSS CAPTURE — its first paint ([`Renderer::draw_view`]) or last
     /// [`Renderer::restyle_all`].
-    captured_theme: RefCell<Option<Option<String>>>,
+    captured_theme: RefCell<Option<PtrEqRc<Option<String>>>>,
+
+    /// Reads the workspace theme, for a panel with no theme of its own.
+    workspace_theme: RefCell<Option<ThemeSource>>,
 
     /// The [`RenderContext`] of the currently-bound `View` (built at bind
     /// time by the pipeline). Cleared on `dispose`/`delete`.
@@ -215,6 +234,21 @@ pub struct RendererData {
     /// `draw_view` dispatch — set BEFORE the plugin's data fetch, so an
     /// update landing mid-draw re-marks it and can never be lost.
     data_stale: Cell<bool>,
+}
+
+#[derive(Default)]
+struct PropsMemo {
+    available_plugins: Option<PtrEqRc<Vec<String>>>,
+    plugin_config: Option<PtrEqRc<serde_json::Map<String, serde_json::Value>>>,
+    columns_config: Option<PtrEqRc<ColumnConfigMap>>,
+}
+
+/// `value` as a snapshot, which is the one in `slot` when that is equal.
+fn memoize<T: PartialEq>(slot: &mut Option<PtrEqRc<T>>, value: T) -> PtrEqRc<T> {
+    match slot {
+        Some(cached) if **cached == value => cached.clone(),
+        _ => slot.insert(PtrEqRc::new(value)).clone(),
+    }
 }
 
 /// Mutable state
@@ -281,10 +315,15 @@ impl Renderer {
             render_warning: Cell::new(true),
             presize_pending: Cell::new(0),
             presized_box: Cell::new(None),
-            on_render_limits_changed: Default::default(),
+            on_draw: Default::default(),
+            render_limits_changed: Default::default(),
+            render_limits: Cell::new(None),
+            theme_preview: Default::default(),
+            props_memo: Default::default(),
             slot_name: Default::default(),
             has_drawn: Cell::new(false),
             captured_theme: Default::default(),
+            workspace_theme: Default::default(),
             cached_context: Default::default(),
             active_context: Default::default(),
             is_active_panel: Cell::new(false),
@@ -363,8 +402,41 @@ impl Renderer {
         self.stamp_theme(None);
     }
 
-    /// This panel's theme name, as the UI sees it: the committed theme, or the
-    /// latest pending pick.
+    /// Set how a panel with no theme of its own reads the workspace theme.
+    pub fn set_workspace_theme_source(&self, source: impl Fn() -> Option<String> + 'static) {
+        *self.0.workspace_theme.borrow_mut() = Some(Rc::new(source));
+    }
+
+    /// The theme this panel shows: the hovered pick, else its own, else the
+    /// workspace theme.
+    pub fn effective_theme(&self) -> Option<String> {
+        let preview = self.0.theme_preview.borrow().clone();
+        preview.unwrap_or_else(|| self.theme()).or_else(|| {
+            let source = self.0.workspace_theme.borrow().clone();
+            source.and_then(|source| source())
+        })
+    }
+
+    /// Show `preview` in place of this panel's own theme without choosing it,
+    /// or its own theme again for `None`.
+    pub fn preview_theme(&self, preview: Option<Option<String>>) {
+        *self.0.theme_preview.borrow_mut() = preview;
+    }
+
+    /// The render limits of the last draw or update, while a cap is in effect.
+    pub fn render_limits(&self) -> Option<RenderLimits> {
+        self.0.render_limits.get()
+    }
+
+    fn set_render_limits(&self, limits: Option<RenderLimits>) {
+        let limits = limits.filter(RenderLimits::is_capped);
+        if self.0.render_limits.replace(limits) != limits {
+            self.0.render_limits_changed.emit(());
+        }
+    }
+
+    /// This panel's own theme name, as the UI sees it: the committed theme, or
+    /// the latest pending pick, where `None` follows the workspace theme.
     pub fn theme(&self) -> Option<String> {
         let pending = self
             .0
@@ -385,7 +457,7 @@ impl Renderer {
     /// CSS capture (first paint / last restyle).
     pub fn needs_restyle(&self) -> bool {
         match &*self.0.captured_theme.borrow() {
-            Some(captured) => *captured != self.theme(),
+            Some(captured) => **captured != self.effective_theme(),
             None => false,
         }
     }
@@ -398,6 +470,7 @@ impl Renderer {
     /// (e.g. the datagrid toolbar, `slot=statusbar-extra-<id>`).
     pub fn dispose(&self) -> ApiFuture<()> {
         self.0.has_drawn.set(false);
+        self.set_render_limits(None);
         self.0.captured_theme.borrow_mut().take();
         self.0.cached_context.borrow_mut().take();
         let this = self.clone();
@@ -433,6 +506,7 @@ impl Renderer {
 
     pub fn delete(&self) -> ApiResult<()> {
         self.0.has_drawn.set(false);
+        self.set_render_limits(None);
         self.0.captured_theme.borrow_mut().take();
         self.0.cached_context.borrow_mut().take();
         if let Some(plugin) = self.active_plugin() {
@@ -821,45 +895,36 @@ impl Renderer {
     /// Snapshot the current renderer state as a [`RendererProps`] value
     /// suitable for passing as a Yew prop.  Called by the root component
     /// whenever a renderer-related PubSub event fires.
-    pub fn to_props(&self, render_limits: Option<RenderLimits>) -> RendererProps {
-        let render_limits = render_limits.filter(RenderLimits::is_capped);
+    pub fn to_props(&self) -> RendererProps {
         let has_plugin = self.active_plugin().is_some();
-        if has_plugin {
-            let config = self.metadata();
-            let plugin_name = Some(config.name.clone());
-            let is_chart = !config.renders_text;
+        let (config, available_plugins, plugin_config, columns_config) = if has_plugin {
             let available_plugins = self
                 .get_all_plugin_configs()
                 .into_iter()
                 .map(|c| c.name.clone())
-                .collect::<Vec<_>>()
-                .into();
+                .collect::<Vec<_>>();
 
-            let plugin_config = PtrEqRc::new(self.get_plugin_config());
-            let columns_config = PtrEqRc::new(self.all_columns_configs());
-            RendererProps {
-                plugin_name,
-                config,
-                render_limits,
+            (
+                self.metadata(),
                 available_plugins,
-                is_chart,
-                plugin_config,
-                columns_config,
-                config_defaults: CONFIG_DEFAULTS.with(ConfigDefaults::slots),
-                render_error: self.failure(),
-            }
+                self.get_plugin_config(),
+                self.all_columns_configs(),
+            )
         } else {
-            RendererProps {
-                plugin_name: None,
-                config: Rc::new(PluginStaticConfig::default()),
-                render_limits,
-                available_plugins: PtrEqRc::new(vec![]),
-                is_chart: false,
-                plugin_config: PtrEqRc::default(),
-                columns_config: PtrEqRc::default(),
-                config_defaults: CONFIG_DEFAULTS.with(ConfigDefaults::slots),
-                render_error: self.failure(),
-            }
+            Default::default()
+        };
+
+        let mut memo = self.0.props_memo.borrow_mut();
+        RendererProps {
+            plugin_name: has_plugin.then(|| config.name.clone()),
+            is_chart: has_plugin && !config.renders_text,
+            config,
+            available_plugins: memoize(&mut memo.available_plugins, available_plugins),
+            plugin_config: memoize(&mut memo.plugin_config, plugin_config),
+            columns_config: memoize(&mut memo.columns_config, columns_config),
+            config_defaults: CONFIG_DEFAULTS.with(ConfigDefaults::slots),
+            theme_capture: self.0.captured_theme.borrow().clone(),
+            render_error: self.failure(),
         }
     }
 }

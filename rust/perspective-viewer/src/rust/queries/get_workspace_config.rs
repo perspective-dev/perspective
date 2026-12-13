@@ -25,7 +25,7 @@ pub async fn get_workspace_config(
     full_palette: bool,
 ) -> ApiResult<WorkspaceConfig> {
     host.workspace.effects().settle().await;
-    let mut panels: BTreeMap<String, PanelViewerConfig<String, String>> = Default::default();
+    let mut panels: BTreeMap<String, PanelViewerConfig<String>> = Default::default();
     for id in &host.workspace.panel_ids() {
         let panel = host.workspace.panel(id).into_apierror()?;
         let config = panel
@@ -83,6 +83,7 @@ pub async fn get_workspace_config(
     Ok(WorkspaceConfig {
         version: API_VERSION.to_string(),
         active,
+        theme: host.presentation.workspace_theme(),
         layout: layout.map(WorkspaceLayout::from),
         panels,
         derived_tables: host

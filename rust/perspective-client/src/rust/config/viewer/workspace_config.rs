@@ -183,7 +183,7 @@ impl<'de> serde::Deserialize<'de> for TableRef {
 /// emitted by `saveWorkspace()`.
 ///
 /// - `panels` entries are [`PanelViewerConfig`]s: per-panel state only, no
-///   `settings` key (element-level state).
+///   `settings` key (element-level state) and no `version` of their own.
 /// - `active` names the panel targeted by the *open* settings sidebar; it is
 ///   omitted when the sidebar is closed.
 ///
@@ -198,6 +198,13 @@ pub struct WorkspaceConfig {
     #[ts(optional)]
     pub active: Option<String>,
 
+    /// The theme name of the element's own interface, which a panel with no
+    /// `theme` of its own also takes; omitted when it is the first registered
+    /// theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub theme: Option<String>,
+
     /// The panel arrangement, `{}` when there are no panels.
     pub layout: Option<WorkspaceLayout>,
 
@@ -205,7 +212,7 @@ pub struct WorkspaceConfig {
     /// DETERMINISTIC (sorted) key order — a fresh `HashMap` per call
     /// iterates in a per-instance random order, which made consecutive
     /// `save()` outputs byte-unstable.
-    pub panels: BTreeMap<String, PanelViewerConfig<String, String>>,
+    pub panels: BTreeMap<String, PanelViewerConfig<String>>,
 
     /// Named derived `Table`s, each a `View` of its `table` promoted to a
     /// `Table`. A `BTreeMap` for the same determinism reason as `panels`.
@@ -265,6 +272,14 @@ pub struct WorkspaceConfigUpdate {
     #[ts(as = "Option<_>")]
     #[ts(optional)]
     pub active: OptionalUpdate<String>,
+
+    /// The theme name of the element's own interface (status bar, settings
+    /// panels, menus), which a panel with no `theme` of its own also takes;
+    /// `null` selects the first registered theme.
+    #[serde(default)]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub theme: OptionalUpdate<String>,
 
     /// The layout tree to stage, naming `panels` keys (or, without `panels`,
     /// existing panel ids) at most once; a panel it omits is dropped, and

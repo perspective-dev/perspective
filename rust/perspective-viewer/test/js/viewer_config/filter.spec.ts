@@ -186,6 +186,110 @@ test.describe("Filter Config", () => {
             await expect(search(page)).toHaveValue("LV");
         });
 
+        test("a slow value fetch answers only the latest input", async ({
+            page,
+        }) => {
+            await page.evaluate(async () => {
+                const perspective = (
+                    await import(
+                        "/node_modules/@perspective-dev/client/dist/cdn/perspective.js" as any
+                    )
+                ).default;
+
+                const gate = { count: 0, slow: false };
+                let chain = Promise.resolve();
+                let proxy: any;
+                const worker = (window as any).__TEST_WORKER__;
+                const session = worker.new_proxy_session((bytes: Uint8Array) =>
+                    proxy.handle_response(bytes),
+                );
+
+                proxy = await perspective.make_client(
+                    async (bytes: Uint8Array) => {
+                        const copy = bytes.slice();
+                        chain = chain.then(async () => {
+                            gate.count += 1;
+                            if (gate.slow) {
+                                await new Promise((x) => setTimeout(x, 100));
+                            }
+
+                            await session.handle_request(copy);
+                        });
+                    },
+                );
+
+                (window as any).__DRAIN__ = async () => {
+                    let seen: number;
+                    do {
+                        seen = gate.count;
+                        await chain;
+                        await new Promise((x) => setTimeout(x, 100));
+                    } while (seen !== gate.count);
+                };
+
+                await worker.table(
+                    [{ area: "EE" }, { area: "LT" }, { area: "LV" }],
+                    { name: "slow-areas" },
+                );
+
+                document.querySelector("perspective-viewer")!.remove();
+                const viewer = document.createElement(
+                    "perspective-viewer",
+                ) as any;
+
+                document.body.append(viewer);
+                await viewer.load(proxy);
+                await viewer.restore({
+                    table: "slow-areas",
+                    plugin: "Debug",
+                    settings: true,
+                    filter: [["area", "==", ""]],
+                });
+
+                await viewer.flush();
+                gate.slow = true;
+            });
+
+            await search(page).focus();
+            const open = await page.evaluate(async () => {
+                const viewer = document.querySelector(
+                    "perspective-viewer",
+                ) as any;
+
+                const input = viewer.shadowRoot.querySelector(
+                    "input[type=search]",
+                ) as HTMLInputElement;
+
+                const type = (value: string) => {
+                    input.value = value;
+                    input.dispatchEvent(
+                        new InputEvent("input", { bubbles: true }),
+                    );
+                };
+
+                const shown = new Promise<void>((resolve) => {
+                    const observer = new MutationObserver(() => {
+                        if (viewer.querySelector("perspective-dropdown")) {
+                            observer.disconnect();
+                            type("LV");
+                            resolve();
+                        }
+                    });
+
+                    observer.observe(viewer, { childList: true });
+                });
+
+                type("L");
+                await shown;
+                await (window as any).__DRAIN__();
+                await viewer.flush();
+                return viewer.querySelector("perspective-dropdown") !== null;
+            });
+
+            expect(open).toBe(false);
+            expect(await saved_filter(page)).toEqual([["area", "==", "LV"]]);
+        });
+
         test("Enter on a visible list accepts the highlighted suggestion", async ({
             page,
         }) => {
