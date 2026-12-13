@@ -16,6 +16,7 @@ import { WorkerPlugin } from "@perspective-dev/esbuild-plugin/worker.js";
 import { NodeModulesExternal } from "@perspective-dev/esbuild-plugin/external.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { createRequire } from "node:module";
 import {
     bundle as bundleCss,
     composeVisitors,
@@ -187,6 +188,7 @@ export async function build_all() {
         "blueprint",
         "eggplant",
         "velvet",
+        "halation",
         "themes",
     ];
 
@@ -207,7 +209,28 @@ export async function build_all() {
             resolver: resolveNPM(import.meta.url),
         });
 
-        fs.writeFileSync(`dist/css/${name}.css`, code);
+        const charset = code.some((byte) => byte > 127)
+            ? Buffer.from('@charset "UTF-8";')
+            : Buffer.alloc(0);
+
+        fs.writeFileSync(
+            `dist/css/${name}.css`,
+            Buffer.concat([charset, code]),
+        );
+    }
+
+    const _require = createRequire(import.meta.url);
+    const theme_fonts = [
+        "barlow-condensed",
+        "league-gothic",
+        "share-tech-mono",
+    ];
+    fs.mkdirSync("./dist/css/licenses", { recursive: true });
+    for (const font of theme_fonts) {
+        fs.copyFileSync(
+            _require.resolve(`@fontsource/${font}/LICENSE`),
+            `dist/css/licenses/${font}.OFL.txt`,
+        );
     }
 
     const intl_langs = ["ar", "de", "es", "fr", "ja", "pt", "zh"];

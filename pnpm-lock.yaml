@@ -12,9 +12,18 @@ catalogs:
     '@duckdb/duckdb-wasm':
       specifier: ^1.32.0
       version: 1.32.0
+    '@fontsource/barlow-condensed':
+      specifier: 5.3.1
+      version: 5.3.1
+    '@fontsource/league-gothic':
+      specifier: 5.3.1
+      version: 5.3.1
     '@fontsource/roboto-mono':
       specifier: 4.5.10
       version: 4.5.10
+    '@fontsource/share-tech-mono':
+      specifier: 5.3.1
+      version: 5.3.1
     '@iarna/toml':
       specifier: 3.0.0
       version: 3.0.0
@@ -1102,6 +1111,15 @@ importers:
         specifier: 'catalog:'
         version: 0.9.0
     devDependencies:
+      '@fontsource/barlow-condensed':
+        specifier: 'catalog:'
+        version: 5.3.1
+      '@fontsource/league-gothic':
+        specifier: 'catalog:'
+        version: 5.3.1
+      '@fontsource/share-tech-mono':
+        specifier: 'catalog:'
+        version: 5.3.1
       '@perspective-dev/esbuild-plugin':
         specifier: workspace:^
         version: link:../../tools/esbuild-plugin
@@ -1548,8 +1566,17 @@ packages:
     resolution: {integrity: sha512-myWGlfxN97vV3qvv34QAxCH389Oo2SH0EGN4eyrGdZSb+UlFjv9HR1TYM18GRhdM1ASg7jFwnIvGDcw7oM+qNA==}
     deprecated: This package is no longer maintained. Please upgrade to @perspective-dev/client
 
+  '@fontsource/barlow-condensed@5.3.1':
+    resolution: {integrity: sha512-SEowCWoitdlMlYn4zSME7DcmpLwU5KFOnoyetqwJ7FowreqvUlBVIF1vD4csKU8zEcRMOlcE8yBmf0nuJKXBrg==}
+
+  '@fontsource/league-gothic@5.3.1':
+    resolution: {integrity: sha512-X38XECnoYevTl8KQEa5XSXvlo7oab/JFmkT64sG5ZqQ8wSt5/gADtB4QB8ohJhbUVzjvKb6CdEywZQPRkkoqjA==}
+
   '@fontsource/roboto-mono@4.5.10':
     resolution: {integrity: sha512-KrJdmkqz6DszT2wV/bbhXef4r0hV3B0vw2mAqei8A2kRnvq+gcJLmmIeQ94vu9VEXrUQzos5M9lH1TAAXpRphw==}
+
+  '@fontsource/share-tech-mono@5.3.1':
+    resolution: {integrity: sha512-QmsitwQJrPROoa7K+31Fik5fCMSI8guDcOQ10UBUIP/Eh9c7C4byol/182c9UvVCKDmIQ/uoTGHJE5TzHa82kQ==}
 
   '@fortawesome/fontawesome-free@5.15.4':
     resolution: {integrity: sha512-eYm8vijH/hpzr/6/1CJ/V/Eb1xQFW2nnUKArb3z+yUWv7HTwj6M7SP957oMjfZjAHU6qpoNc2wQvIxBLWYa/Jg==}
@@ -5073,7 +5100,13 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@fontsource/barlow-condensed@5.3.1': {}
+
+  '@fontsource/league-gothic@5.3.1': {}
+
   '@fontsource/roboto-mono@4.5.10': {}
+
+  '@fontsource/share-tech-mono@5.3.1': {}
 
   '@fortawesome/fontawesome-free@5.15.4': {}
 

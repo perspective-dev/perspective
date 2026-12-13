@@ -73,6 +73,9 @@
         "regular-layout": "catalog:"
     },
     "devDependencies": {
+        "@fontsource/barlow-condensed": "catalog:",
+        "@fontsource/league-gothic": "catalog:",
+        "@fontsource/share-tech-mono": "catalog:",
         "@perspective-dev/esbuild-plugin": "workspace:^",
         "@perspective-dev/test": "workspace:^",
         "@perspective-dev/metadata": "workspace:^",

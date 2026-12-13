@@ -1,0 +1,348 @@
+/* ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+ * ┃ ██████ ██████ ██████       █      █      █      █      █ █▄  ▀███ █       ┃
+ * ┃ ▄▄▄▄▄█ █▄▄▄▄▄ ▄▄▄▄▄█  ▀▀▀▀▀█▀▀▀▀▀ █ ▀▀▀▀▀█ ████████▌▐███ ███▄  ▀█ █ ▀▀▀▀▀ ┃
+ * ┃ █▀▀▀▀▀ █▀▀▀▀▀ █▀██▀▀ ▄▄▄▄▄ █ ▄▄▄▄▄█ ▄▄▄▄▄█ ████████▌▐███ █████▄   █ ▄▄▄▄▄ ┃
+ * ┃ █      ██████ █  ▀█▄       █ ██████      █      ███▌▐███ ███████▄ █       ┃
+ * ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+ * ┃ Copyright (c) 2017, the Perspective Authors.                              ┃
+ * ┃ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ┃
+ * ┃ This file is part of the Perspective library, distributed under the terms ┃
+ * ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
+ * ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛ */
+
+@import "./defaults.css";
+
+@font-face {
+    font-family: "Barlow Condensed";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2")
+        format("woff2");
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+        U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+        U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: "League Gothic";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("@fontsource/league-gothic/files/league-gothic-latin-400-normal.woff2")
+        format("woff2");
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+        U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+        U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: "Share Tech Mono";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("@fontsource/share-tech-mono/files/share-tech-mono-latin-400-normal.woff2")
+        format("woff2");
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+        U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+        U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+perspective-viewer,
+perspective-viewer[theme="Halation"],
+perspective-viewer [theme="Halation"] {
+    --psp-theme-name: "Halation";
+}
+
+perspective-viewer[theme="Halation"],
+perspective-viewer [theme="Halation"] {
+    color-scheme: dark;
+
+    /* perspective-viewer-halation--palette */
+    --theme-bg: #060405;
+    --theme-surface: #0b0607;
+    --theme-surface-2: #12090a;
+    --theme-ink: #f4e8dc;
+    --theme-muted: #9a918a;
+    --theme-accent: #f08724;
+    --theme-border: #7b4614;
+    --theme-border-soft: #3e230c;
+    --theme-mint: #5ee39b;
+    --theme-alert: #ff3b28;
+    --theme-alert-dim: #8e1a0c;
+    --theme-blue: #4c96ff;
+    --theme-amber: #ffa31a;
+    --theme-mint-lit: #5cf2b4;
+    --theme-yellow: #f3d76a;
+    --theme-magenta: #d84eb4;
+    --theme-cyan: #32e8d8;
+    --theme-lime: #a7ee3a;
+    --theme-teal: #1fb3a3;
+    --theme-orange: #f86024;
+    --theme-tick: #c9742e;
+    --theme-chart-muted: #b06a33;
+    --theme-chart-ink: #f6c08a;
+    --theme-mark: #2e6849;
+    --theme-glow: rgba(240, 135, 36, 0.42);
+
+    --theme-mono:
+        "Share Tech Mono", "ui-monospace", "SFMono-Regular", "SF Mono", "Menlo",
+        "Consolas", "Liberation Mono", monospace;
+    --theme-label:
+        "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+    --theme-numeral:
+        "League Gothic", "Barlow Condensed", "Arial Narrow", sans-serif;
+
+    /* perspective-viewer-halation--colors */
+    color: var(--theme-ink);
+    background-color: var(--theme-bg);
+    --psp--color: var(--theme-ink);
+    --psp-icon--color: var(--theme-accent);
+    --psp--background-color: var(--theme-bg);
+    --psp-active--color: var(--theme-accent);
+    --psp-active--background: rgba(240, 135, 36, 0.24);
+    --psp-error--color: var(--theme-alert);
+    --psp-inactive--color: var(--theme-chart-muted);
+    --psp-inactive--border-color: var(--theme-border-soft);
+    --psp-expression--operator--color: var(--theme-muted);
+    --psp-expression--function--color: var(--theme-accent);
+    --psp-expression--psp-error--color: var(--theme-alert);
+    --psp-calendar--filter: invert(1);
+    --psp-input--filter: invert(1);
+    --psp-warning--color: var(--theme-bg);
+    --psp-warning--background: var(--theme-accent);
+    --psp-box-shadow--color: rgba(240, 135, 36, 0.13);
+    --psp-dropdown--box-shadow: 0 0 12px var(--theme-glow);
+
+    --psp-status-icon--connected--color: var(--theme-mint);
+    --psp-status-icon--initializing--color: var(--theme-accent);
+    --psp-status-icon--psp-error--color: var(--theme-alert);
+
+    --psp-code-editor--symbol--color: var(--theme-ink);
+    --psp-code-editor--literal--color: var(--theme-yellow);
+    --psp-code-editor--operator--color: var(--theme-accent);
+    --psp-code-editor--comment--color: var(--theme-muted);
+    --psp-code-editor--column--color: var(--theme-mint);
+
+    /* perspective-viewer-halation--type */
+    font-family: var(--theme-mono);
+    --psp-interface-monospace--font-family: var(--theme-mono);
+    --psp-label--font-family: var(--theme-label);
+    --psp-label--font-weight: 700;
+    --psp-label--letter-spacing: 0.06em;
+    --psp-label--text-transform: uppercase;
+
+    /* perspective-viewer-halation--subtitles */
+    --psp-label--group-by--subtitle: " グループ化";
+    --psp-label--split-by--subtitle: " 分割";
+    --psp-label--sort--subtitle: " 並べ替え";
+    --psp-label--filter--subtitle: " フィルター";
+    --psp-label--no-table--subtitle: " テーブルが読み込まれていません";
+
+    /* perspective-viewer-halation--surfaces */
+    --psp-sidebar--background: var(--theme-surface)
+        url("../svg/bg-pattern-hex.svg");
+
+    /* perspective-viewer-halation--layout */
+    --psp-layout--line-color: var(--theme-accent);
+    
+    --psp-panel-tab--color: var(--theme-muted);
+    --psp-panel-tab--selected--color: var(--theme-accent);
+
+    /* perspective-viewer-halation--shape */
+    --psp--border-radius: 0px;
+    --psp-control--border-radius: 0px;
+    --psp--border-width: 1.5px;
+    --psp-panel--border-width: 2px;
+    --psp-status-bar--border-radius: 0px;
+    --psp-main-column--border-radius: 0px;
+
+    /* perspective-viewer-halation--motion */
+    --psp--transition-duration: 120ms;
+    --psp--easing: cubic-bezier(0.23, 1, 0.32, 1);
+    --psp-status-icon--animation-duration: 250ms;
+    --psp-status-icon--animation-timing-function: steps(1, end);
+    --psp-status-icon--updating-keyframes-start--filter: opacity(1);
+    --psp-status-icon--updating-keyframes-end--filter: opacity(0.25);
+    --psp-status-icon--updating-keyframes-start--transform: scale(1);
+    --psp-status-icon--updating-keyframes-end--transform: scale(1);
+    --psp-status-icon--keyframes-start--transform: scale(1);
+    --psp-status-icon--keyframes-end--transform: scale(1);
+
+    /* perspective-viewer-halation--datagrid */
+    --psp-datagrid--pos-cell--color: var(--theme-mint);
+    --psp-datagrid--neg-cell--color: var(--theme-alert);
+    --psp-datagrid--header--color: var(--theme-accent);
+    --psp-datagrid--header--background: var(--theme-surface-2);
+    --psp-datagrid--header--border-color: var(--theme-border);
+    --psp-datagrid--header--border-width: 1.5px;
+    --psp-datagrid--header--font-family: var(--theme-label);
+    --psp-datagrid--header--font-weight: 700;
+    --psp-datagrid--header--letter-spacing: 0.04em;
+    --psp-datagrid--miter--gap: 0px;
+
+    /* perspective-viewer-halation--summary */
+    --psp-summary--value--font-family: var(--theme-numeral);
+    --psp-summary--label--font-family: var(--theme-label);
+    --psp-summary--label--font-weight: 700;
+    --psp-summary--label--text-transform: uppercase;
+    --psp-summary--label--color: var(--theme-accent);
+    --psp-summary--label--opacity: 1;
+
+    /* perspective-viewer-halation--webgl */
+    --psp-charts--font-family: var(--theme-mono);
+    --psp-charts--label--font-family: var(--theme-label);
+    --psp-charts--tick--font-size: 10.5px;
+    --psp-charts--axis-label--font-size: 12px;
+    --psp-charts--axis-label--font-weight: 700;
+    --psp-charts--legend--font-size: 11px;
+    --psp-charts--legend-header--font-size: 11px;
+    --psp-charts--legend-header--font-weight: 700;
+    --psp-charts--tooltip--font-size: 11.5px;
+    --psp-charts--badge--font-size: 11px;
+    --psp-charts--badge--font-weight: 700;
+
+    --psp-charts--legend--color: var(--theme-chart-muted);
+    --psp-charts--legend-border--color: var(--theme-border);
+    --psp-charts--treemap--labels: var(--theme-ink);
+    --psp-charts--treemap--hover-highlight: var(--theme-ink);
+    --psp-charts--tooltip--color: var(--theme-chart-ink);
+    --psp-charts--tooltip--background: rgba(12, 5, 2, 0.94);
+    --psp-charts--tooltip--border-color: var(--theme-border);
+    --psp-charts--legend--background: var(--psp--background-color);
+    --psp-charts--area--opacity: 0.34;
+
+    --psp-charts--axis-ticks--color: var(--theme-tick);
+    --psp-charts--axis-ticks--width: 1.5px;
+    --psp-charts--axis-ticks--length: 4px;
+    --psp-charts--axis-labels--gap: 4px;
+    --psp-charts--axis-lines--color: var(--theme-accent);
+    --psp-charts--axis-lines--width: 2px;
+    --psp-charts--gridline--color: var(--theme-mark);
+    --psp-charts--gridline--width: 1.4px;
+    --psp-charts--gridline--marks: cross;
+    --psp-charts--gridline--mark-size: 8px;
+    --psp-charts--zero-line--color: var(--theme-muted);
+    --psp-charts--zero-line--width: 1.5px;
+    --psp-charts--plot-frame--color: var(--theme-border);
+    --psp-charts--plot-frame--width: 1.5px;
+    --psp-charts--crosshair--dash: 6 6;
+
+    --psp-charts--series--color: var(--theme-amber);
+    --psp-charts--series-1--color: var(--theme-amber);
+    --psp-charts--series-2--color: var(--theme-mint-lit);
+    --psp-charts--series-3--color: var(--theme-blue);
+    --psp-charts--series-4--color: var(--theme-alert);
+    --psp-charts--series-5--color: var(--theme-yellow);
+    --psp-charts--series-6--color: var(--theme-magenta);
+    --psp-charts--series-7--color: var(--theme-cyan);
+    --psp-charts--series-8--color: var(--theme-lime);
+    --psp-charts--series-9--color: var(--theme-ink);
+    --psp-charts--series-10--color: var(--theme-orange);
+    --psp-datagrid--series-1--color: var(--theme-amber);
+    --psp-datagrid--series-2--color: var(--theme-mint-lit);
+    --psp-datagrid--series-3--color: var(--theme-blue);
+    --psp-datagrid--series-4--color: var(--theme-alert);
+    --psp-datagrid--series-5--color: var(--theme-yellow);
+    --psp-datagrid--series-6--color: var(--theme-magenta);
+    --psp-datagrid--series-7--color: var(--theme-cyan);
+    --psp-datagrid--series-8--color: var(--theme-lime);
+    --psp-datagrid--series-9--color: var(--theme-ink);
+    --psp-datagrid--series-10--color: var(--theme-orange);
+
+    --psp-charts--gradient--background: linear-gradient(
+        var(--theme-alert) 0%,
+        var(--theme-alert-dim) 25%,
+        var(--theme-bg) 50%,
+        var(--theme-teal) 75%,
+        var(--theme-lime) 100%
+    );
+
+    /* perspective-viewer-halation--openlayers */
+    --psp-openlayers--tile-url: "http://{a-c}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png";
+    --psp-openlayers--attribution--filter: invert(1) hue-rotate(180deg);
+    --psp-openlayers--element--background: var(--theme-surface);
+    --psp-openlayers--category-1--color: var(--theme-amber);
+    --psp-openlayers--category-2--color: var(--theme-mint-lit);
+    --psp-openlayers--category-3--color: var(--theme-blue);
+    --psp-openlayers--category-4--color: var(--theme-alert);
+    --psp-openlayers--category-5--color: var(--theme-yellow);
+    --psp-openlayers--category-6--color: var(--theme-magenta);
+    --psp-openlayers--category-7--color: var(--theme-cyan);
+    --psp-openlayers--category-8--color: var(--theme-lime);
+    --psp-openlayers--category-9--color: var(--theme-ink);
+    --psp-openlayers--category-10--color: var(--theme-orange);
+    --psp-openlayers--gradient--background: linear-gradient(
+        var(--theme-alert) 0%,
+        var(--theme-alert-dim) 25%,
+        var(--theme-bg) 50%,
+        var(--theme-teal) 75%,
+        var(--theme-lime) 100%
+    );
+}
+
+perspective-viewer[theme="Halation"] {
+    --psp-layout--line-width: 1px;
+    --psp-layout--border-radius: 3px;
+    --psp-layout--gap: 3px;
+}
+
+perspective-viewer[theme="Halation"],
+perspective-viewer[theme="Halation"] > perspective-viewer-tab:not([theme]),
+perspective-viewer [theme="Halation"] {
+    --psp-column-type--integer--mask-image: url("../svg/halation/integer-type.svg");
+    --psp-column-type--float--mask-image: url("../svg/halation/float-type.svg");
+    --psp-column-type--string--mask-image: url("../svg/halation/string-type.svg");
+    --psp-column-type--date--mask-image: url("../svg/halation/date-type.svg");
+    --psp-column-type--datetime--mask-image: url("../svg/halation/datetime-type.svg");
+    --psp-column-type--boolean--mask-image: url("../svg/halation/boolean-type.svg");
+    --psp-icon--column-drag-handle--mask-image: url("../svg/halation/drag-handle.svg");
+    --psp-icon--radio-on--mask-image: url("../svg/halation/radio-on.svg");
+    --psp-icon--radio-hover--mask-image: url("../svg/halation/radio-hover.svg");
+    --psp-icon--radio-off--mask-image: url("../svg/halation/radio-off.svg");
+    --psp-icon--checkbox-on--mask-image: url("../svg/halation/checkbox-on.svg");
+    --psp-icon--checkbox-hover--mask-image: url("../svg/halation/checkbox-hover.svg");
+    --psp-icon--checkbox-off--mask-image: url("../svg/halation/checkbox-off.svg");
+    --psp-icon--sort-asc--mask-image: url("../svg/halation/sort-asc-icon.svg");
+    --psp-icon--sort-desc--mask-image: url("../svg/halation/sort-desc-icon.svg");
+    --psp-icon--sort-col-asc--mask-image: url("../svg/halation/sort-col-asc-icon.svg");
+    --psp-icon--sort-col-desc--mask-image: url("../svg/halation/sort-col-desc-icon.svg");
+    --psp-icon--sort-abs-asc--mask-image: url("../svg/halation/sort-abs-asc-icon.svg");
+    --psp-icon--sort-abs-desc--mask-image: url("../svg/halation/sort-abs-desc-icon.svg");
+    --psp-icon--sort-abs-col-asc--mask-image: url("../svg/halation/sort-abs-col-asc-icon.svg");
+    --psp-icon--sort-abs-col-desc--mask-image: url("../svg/halation/sort-abs-col-desc-icon.svg");
+    --psp-icon--sort-none--mask-image: url("../svg/halation/sort-none-icon.svg");
+    --psp-icon--close--mask-image: url("../svg/halation/close-icon.svg");
+    --psp-icon--status-ok--mask-image: url("../svg/halation/status_ok.svg");
+    --psp-icon--status-pending--mask-image: url("../svg/halation/status_pending.svg");
+    --psp-icon--drawer-tab--mask-image: url("../svg/halation/drawer-tab.svg");
+    --psp-icon--drawer-tab-hover--mask-image: url("../svg/halation/drawer-tab-hover.svg");
+    --psp-icon--drawer-tab-inverted--mask-image: url("../svg/halation/drawer-tab-invert.svg");
+    --psp-icon--drawer-tab-inverted-hover--mask-image: url("../svg/halation/drawer-tab-invert-hover.svg");
+}
+
+perspective-viewer[theme="Halation"] > :not([theme])::part(glyphs),
+perspective-viewer [theme="Halation"]::part(glyphs) {
+    filter: drop-shadow(0 0 4px rgba(240, 135, 36, 0.55));
+    /* animation: psp-halation-wipe 1.2s steps(12, end) both; */
+}
+
+@keyframes psp-halation-wipe {
+    from {
+        clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+        clip-path: inset(0 0 0 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    perspective-viewer[theme="Halation"] > :not([theme])::part(glyphs),
+    perspective-viewer [theme="Halation"]::part(glyphs) {
+        animation: none;
+    }
+}

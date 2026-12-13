@@ -72,7 +72,10 @@ catalog:
     # Dev Dependencies
     "@clickhouse/client-web": "^1.12.0"
     "@duckdb/duckdb-wasm": "^1.32.0"
+    "@fontsource/barlow-condensed": "5.3.1"
+    "@fontsource/league-gothic": "5.3.1"
     "@fontsource/roboto-mono": "4.5.10"
+    "@fontsource/share-tech-mono": "5.3.1"
     "@iarna/toml": "3.0.0"
     "@jupyterlab/builder": "^4"
     "@playwright/experimental-ct-react": "=1.62.0"
