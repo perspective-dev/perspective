@@ -58,8 +58,9 @@ Python-specific data loading support for [NumPy](https://numpy.org/),
 Additionally, `perspective-python` provides a session manager suitable for
 integration into server systems such as
 [Tornado websockets](https://www.tornadoweb.org/en/stable/websocket.html),
-[AIOHTTP](https://docs.aiohttp.org/en/stable/web_quickstart.html#websockets), or
-[Starlette](https://www.starlette.io/websockets/)/[FastAPI](https://fastapi.tiangolo.com/advanced/websockets/),
+[AIOHTTP](https://docs.aiohttp.org/en/stable/web_quickstart.html#websockets),
+[Starlette](https://www.starlette.io/websockets/)/[FastAPI](https://fastapi.tiangolo.com/advanced/websockets/), or
+[Robyn](https://robyn.tech/documentation/en/api_reference/websockets),
 which allows fully _virtual_ Perspective tables to be interacted with by
 multiple `<perspective-viewer>` in a web browser. You can also interact with a
 Perspective table from python clients, and to that end client libraries are
@@ -89,6 +90,8 @@ The `perspective` module exports several tools:
         [FastAPI](https://fastapi.tiangolo.com)
     -   `perspective.handlers.aiohttp.PerspectiveAIOHTTPHandler` for
         [AIOHTTP](https://docs.aiohttp.org),
+    -   `perspective.handlers.robyn.PerspectiveRobynHandler` for
+        [Robyn](https://robyn.tech)
 
 This user's guide provides an overview of the most common ways to use
 Perspective in Python: the `Table` API, the JupyterLab widget, and the Tornado

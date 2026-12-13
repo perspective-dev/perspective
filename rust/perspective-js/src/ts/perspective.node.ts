@@ -332,7 +332,14 @@ export const make_session = async (
     send_response: (buffer: Uint8Array) => Promise<void>,
 ) => SYNC_SERVER.make_session(send_response);
 
-// Helper function to create client emitter/receiver pairs
+/**
+ * Create a `Client` which sends requests through `send_request`; feed its
+ * responses to `client.handle_response()`.
+ *
+ * `buffer` is a view into wasm memory that is only valid until `send_request`
+ * returns, not until its `Promise` resolves, so copy it (e.g. `buffer.slice()`)
+ * before the first `await`.
+ */
 export function make_client(
     send_request: (buffer: Uint8Array) => Promise<void>,
     close?: Function,

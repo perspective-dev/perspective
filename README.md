@@ -52,7 +52,7 @@ already have.
 
 - A symmetric client/server architecture — the same Client API connects to an
   engine in-process, in a Web Worker, or remotely over WebSocket, with server
-  bindings for Python (aiohttp, Starlette, Tornado), Node.js and Rust.
+  bindings for Python (aiohttp, Robyn, Starlette, Tornado), Node.js and Rust.
   Datasets can be mirrored to the browser for fluid interaction or virtualized
   server-side, streaming only what's visible.
 
@@ -81,6 +81,7 @@ already have.
     - [`perspective`](https://perspective-dev.github.io/python/index.html)
     - [`perspective.widget`](https://perspective-dev.github.io/python/perspective/widget.html)
     - [`perspective.handlers.aiohttp`](https://perspective-dev.github.io/python/perspective/handlers/aiohttp.html)
+    - [`perspective.handlers.robyn`](https://perspective-dev.github.io/python/perspective/handlers/robyn.html)
     - [`perspective.handlers.starlette`](https://perspective-dev.github.io/python/perspective/handlers/starlette.html)
     - [`perspective.handlers.tornado`](https://perspective-dev.github.io/python/perspective/handlers/tornado.html)
     - [`perspective.virtual_servers.clickhouse`](https://perspective-dev.github.io/python/perspective/virtual_servers/clickhouse.html)

@@ -10,8 +10,9 @@
 #  ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 #  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-import asyncio
 import perspective
+
+from perspective.handlers._session import open_session, serve
 
 
 class PerspectiveStarletteHandler(object):
@@ -24,6 +25,16 @@ class PerspectiveStarletteHandler(object):
     and is not safe to expose to untrusted networks — see
     [`SECURITY.md`](https://github.com/perspective-dev/perspective/blob/master/SECURITY.md)
     for the full threat model.
+
+    # Arguments
+
+    -   `perspective_server`: The server to host, defaulting to
+        `perspective.GLOBAL_SERVER`.
+    -   `websocket`: The Starlette `WebSocket` to serve.
+    -   `executor`: An optional executor for processing requests on servers
+        without a pull-based `new_session()`, such as virtual servers.
+    -   `max_queue_bytes`: The unsent response bytes past which a connection
+        is closed, defaulting to 256 MiB.
 
     # Examples
 
@@ -41,22 +52,18 @@ class PerspectiveStarletteHandler(object):
         self._server = kwargs.pop("perspective_server", perspective.GLOBAL_SERVER)
         self._websocket = kwargs.pop("websocket")
         self._executor = kwargs.pop("executor", None)
-        self._loop = kwargs.pop("loop", asyncio.get_event_loop())
+        self._max_queue_bytes = kwargs.pop("max_queue_bytes", None)
+        kwargs.pop("loop", None)
         super().__init__(**kwargs)
 
     async def run(self) -> None:
-        def inner(msg):
-            self._loop.create_task(self._websocket.send_bytes(msg))
-
-        self.session = self._server.new_session(inner)
-
+        self.session = open_session(self._server, self._executor, self._max_queue_bytes)
         try:
             await self._websocket.accept()
-            while True:
-                message = await self._websocket.receive_bytes()
-                if self._executor is not None:
-                    self._executor.submit(self.session.handle_request, message)
-                else:
-                    self.session.handle_request(message)
+            await serve(self.session, self._read, self._websocket.send_bytes)
         finally:
             self.session.close()
+
+    async def _read(self, submit):
+        while True:
+            submit(await self._websocket.receive_bytes())

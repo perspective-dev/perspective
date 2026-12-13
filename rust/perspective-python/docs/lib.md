@@ -29,10 +29,11 @@ Python-specific data loading support for [NumPy](https://numpy.org/),
 Additionally, `perspective-python` provides a session manager suitable for
 integration into server systems such as
 [Tornado websockets](https://www.tornadoweb.org/en/stable/websocket.html),
-[AIOHTTP](https://docs.aiohttp.org/en/stable/web_quickstart.html#websockets), or
+[AIOHTTP](https://docs.aiohttp.org/en/stable/web_quickstart.html#websockets),
 [Starlette](https://www.starlette.io/websockets/)/[FastAPI](https://fastapi.tiangolo.com/advanced/websockets/),
-which allows fully _virtual_ Perspective tables to be interacted with by
-multiple `<perspective-viewer>` in a web browser. You can also interact with a
+or [Robyn](https://robyn.tech/documentation/en/api_reference/websockets), which
+allows fully _virtual_ Perspective tables to be interacted with by multiple
+`<perspective-viewer>` in a web browser. You can also interact with a
 Perspective table from python clients, and to that end client libraries are
 implemented for both Tornado and AIOHTTP.
 
@@ -60,6 +61,8 @@ The `perspective` module exports several tools:
       [FastAPI](https://fastapi.tiangolo.com)
     - `perspective.handlers.aiohttp.PerspectiveAIOHTTPHandler` for
       [AIOHTTP](https://docs.aiohttp.org),
+    - `perspective.handlers.robyn.PerspectiveRobynHandler` for
+      [Robyn](https://robyn.tech)
 
 This user's guide provides an overview of the most common ways to use
 Perspective in Python: the `Table` API, the JupyterLab widget, and the Tornado
@@ -300,10 +303,11 @@ For a more complex example that offers distributed editing of the server
 dataset, see
 [client_server_editing.html](https://github.com/perspective-dev/perspective/blob/master/examples/python-tornado/client_server_editing.html).
 
-We also provide examples for Starlette/FastAPI and AIOHTTP:
+We also provide examples for Starlette/FastAPI, AIOHTTP and Robyn:
 
 - [Starlette Example Project](https://github.com/perspective-dev/perspective/tree/master/examples/python-starlette).
 - [AIOHTTP Example Project](https://github.com/perspective-dev/perspective/tree/master/examples/python-aiohttp).
+- [Robyn Example Project](https://github.com/perspective-dev/perspective/tree/master/examples/python-robyn).
 
 ### Server-only Mode
 

@@ -18,17 +18,21 @@ perspective.set_num_cpus(2)
 
 ## Server handlers
 
-Perspective's server handler implementations each take an optional `executor`
-constructor argument, which (when provided) will configure the handler to
-process WebSocket `Client` requests on a thread pool.
+Perspective's server handlers process each connection's requests to a
+`perspective.Server` in order on Perspective's own thread pool, so a query
+never blocks the web server's event loop, and responses are queued without the
+GIL. Because requests run on that pool, `View.on_update` callbacks triggered
+by a WebSocket client's request also run there, not on the event loop thread.
+
+A connection whose unsent responses exceed `max_queue_bytes` (256 MiB by
+default) is closed:
 
 ```python
-from concurrent.futures import ThreadPoolExecutor
 from tornado.web import Application
 from perspective.handlers.tornado import PerspectiveTornadoHandler
 from perspective import Server
 
-args = {"perspective_server": Server(), "executor": ThreadPoolExecutor()}
+args = {"perspective_server": Server(), "max_queue_bytes": 64 * 1024 * 1024}
 
 app = Application(
     [
@@ -38,6 +42,20 @@ app = Application(
 
     ]
 )
+```
+
+Virtual servers run their queries in Python, so they process requests on the
+event loop unless the handler is given an `executor`, which runs them on a
+thread pool, still in order per connection:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+from perspective.virtual_servers.duckdb import DuckDBVirtualServer
+
+args = {
+    "perspective_server": DuckDBVirtualServer(db),
+    "executor": ThreadPoolExecutor(),
+}
 ```
 
 ## `on_poll_request`

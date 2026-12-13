@@ -1,0 +1,11 @@
+{
+    "name": "python-robyn",
+    "private": true,
+    "version": "5.12.0",
+    "description": "An example of serving a `perspective-python` server from Robyn.",
+    "scripts": {
+        "start": "PYTHONPATH=../../python/perspective python3 server.py"
+    },
+    "keywords": [],
+    "license": "Apache-2.0"
+}

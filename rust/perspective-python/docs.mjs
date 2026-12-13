@@ -16,6 +16,7 @@ import "zx/globals";
 const FILES = [
     "perspective/__init__.py",
     "perspective/handlers/aiohttp.py",
+    "perspective/handlers/robyn.py",
     "perspective/handlers/starlette.py",
     "perspective/handlers/tornado.py",
     "perspective/widget/__init__.py",
