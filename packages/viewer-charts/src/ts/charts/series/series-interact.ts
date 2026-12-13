@@ -23,6 +23,7 @@ import {
     uploadBarInstances,
     rebuildGlyphBuffers,
     rightAxisDataToPixel,
+    rightAxisWindow,
     layoutForRecord,
 } from "./series-render.ts";
 import { tooltipStyleOf } from "../../interaction/tooltip-grid.ts";
@@ -182,16 +183,18 @@ function hitTestInLayout(
         pxPerDataYLeft = plot.height / (padYMax - padYMin);
     }
 
-    const dataYRight =
-        chart._hasRightAxis && chart._rightDomain && !chart._isHorizontal
-            ? chart._rightDomain.max -
-              ((my - plot.y) / plot.height) *
-                  (chart._rightDomain.max - chart._rightDomain.min)
-            : dataYLeft;
-    const pxPerDataYRight =
-        chart._hasRightAxis && chart._rightDomain && !chart._isHorizontal
-            ? plot.height / (chart._rightDomain.max - chart._rightDomain.min)
-            : pxPerDataYLeft;
+    // A facet cell the frame resolved on its own carries its own right
+    // window (`splitFilter` is the cell index in faceted frames).
+    const right =
+        chart._hasRightAxis && !chart._isHorizontal
+            ? rightAxisWindow(chart, splitFilter)
+            : null;
+    const dataYRight = right
+        ? right.max - ((my - plot.y) / plot.height) * (right.max - right.min)
+        : dataYLeft;
+    const pxPerDataYRight = right
+        ? plot.height / (right.max - right.min)
+        : pxPerDataYLeft;
 
     let nextBarIdx = -1;
     let nextSample: SeriesChartRecord | null = null;
@@ -799,6 +802,7 @@ export function handleBarLegendClick(
             // also invalidated — they hold a pointer to the hidden
             // set used at build time and rebuild on next read.
             chart._autoFitCache = null;
+            chart._facetAutoFitCaches.length = 0;
             chart._legendCacheValid = false;
             chart._catExtentsHidden = null;
             if (chart._glManager) {
@@ -1056,7 +1060,13 @@ function pinTooltip(
             ? chart._isHorizontal
                 ? layout.dataToPixel(anchorV, b.xCenter)
                 : layout.dataToPixel(b.xCenter, anchorV)
-            : rightAxisDataToPixel(chart, b.xCenter, anchorV, layout);
+            : rightAxisDataToPixel(
+                  chart,
+                  b.xCenter,
+                  anchorV,
+                  layout,
+                  b.splitIdx,
+              );
 
     const grid = buildBarTooltipLines(chart, b);
     if (grid.length === 0) {

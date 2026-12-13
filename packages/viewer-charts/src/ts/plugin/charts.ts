@@ -55,6 +55,13 @@ export interface ChartTypeConfig {
     facet_modes?: readonly PluginConfig["facet_mode"][];
 
     /**
+     * The `facet_axis_mode` variants this chart type offers. Map charts
+     * keep both axes on one scale, so they list only `"shared"` and
+     * `"independent"`. Defaults to {@link FACET_AXIS_MODES}.
+     */
+    facet_axis_modes?: readonly PluginConfig["facet_axis_mode"][];
+
+    /**
      * What `group_by` DRAWS in this chart, e.g. `"X Axis"` for the
      * Y-series charts. Omitted where the field has no visual role of
      * its own and is a plain aggregation key — the X/Y and map charts,
@@ -133,6 +140,7 @@ export const TOOLTIP_FIELDS: readonly PluginConfigField[] = [
 const SERIES_FIELDS: readonly PluginConfigField[] = [
     "auto_alt_y_axis",
     "facet_mode",
+    "facet_axis_mode",
     "series_zoom_mode",
     "include_zero",
     "domain_mode",
@@ -166,6 +174,21 @@ export const FACET_MODES: readonly PluginConfig["facet_mode"][] = [
     "overlay",
 ];
 
+export const FACET_AXIS_MODES: readonly PluginConfig["facet_axis_mode"][] = [
+    "shared",
+    "independent_x",
+    "independent_y",
+    "independent",
+];
+
+// Maps lock the aspect ratio, which ties the two axes to one scale: a
+// cell can fit its own region or share the grid's, but not one axis of
+// each.
+const MAP_FACET_AXIS_MODES: readonly PluginConfig["facet_axis_mode"][] = [
+    "shared",
+    "independent",
+];
+
 const SERIES_X_FACET_MODES: readonly PluginConfig["facet_mode"][] = [
     ...FACET_MODES,
     "last_group_by_grid",
@@ -192,6 +215,7 @@ const ZERO_ANCHORED_DEFAULTS: Partial<PluginConfig> = {
 // band geometry; gets the facet-routing variant of zoom_mode.
 const CARTESIAN_FIELDS: readonly PluginConfigField[] = [
     "facet_mode",
+    "facet_axis_mode",
     "facet_zoom_mode",
     "domain_mode",
     "line_width_px",
@@ -204,6 +228,7 @@ const CARTESIAN_FIELDS: readonly PluginConfigField[] = [
 // and add their two stroke widths.
 const FIN_FIELDS: readonly PluginConfigField[] = [
     "facet_mode",
+    "facet_axis_mode",
     "series_zoom_mode",
     "domain_mode",
     "band_inner_frac",
@@ -215,6 +240,7 @@ const FIN_FIELDS: readonly PluginConfigField[] = [
 
 const BOX_FIELDS: readonly PluginConfigField[] = [
     "facet_mode",
+    "facet_axis_mode",
     "series_zoom_mode",
     "domain_mode",
     "band_inner_frac",
@@ -243,6 +269,7 @@ const HEATMAP_FIELDS: readonly PluginConfigField[] = [
 // gradient knobs on top.
 const MAP_BASE_FIELDS: readonly PluginConfigField[] = [
     "facet_mode",
+    "facet_axis_mode",
     "facet_zoom_mode",
     "domain_mode",
     "map_tile_provider",
@@ -273,6 +300,7 @@ const MAP_DENSITY_FIELDS: readonly PluginConfigField[] = [
 // shader-specific knobs.
 const DENSITY_FIELDS: readonly PluginConfigField[] = [
     "facet_mode",
+    "facet_axis_mode",
     "facet_zoom_mode",
     "domain_mode",
     "gradient_color_mode",
@@ -299,6 +327,7 @@ function make(
             | "default_chart_type"
             | "plugin_field_defaults"
             | "facet_modes"
+            | "facet_axis_modes"
             | "group_by_role"
             | "split_by_role"
             | "connects_row_order"
@@ -328,6 +357,9 @@ function make(
             : {}),
         ...(overrides?.facet_modes
             ? { facet_modes: overrides.facet_modes }
+            : {}),
+        ...(overrides?.facet_axis_modes
+            ? { facet_axis_modes: overrides.facet_axis_modes }
             : {}),
         ...(overrides?.group_by_role
             ? { group_by_role: overrides.group_by_role }
@@ -362,7 +394,10 @@ const CART_ROLES = {};
 const HIER_ROLES = { group_by_role: "Hierarchy", split_by_role: "Facets" };
 const HEATMAP_ROLES = { group_by_role: "X Axis", split_by_role: "Y Axis" };
 const FIN_ROLES = { group_by_role: "X Axis", split_by_role: "Series" };
-const MAP_ROLES = { aggregates: MAP_AGGREGATES };
+const MAP_ROLES = {
+    aggregates: MAP_AGGREGATES,
+    facet_axis_modes: MAP_FACET_AXIS_MODES,
+};
 
 const CHARTS: ChartTypeConfig[] = [
     make("X Bar", "x-bar", SERIES, SELECT, 1, X_AXIS, SERIES_FIELDS, {

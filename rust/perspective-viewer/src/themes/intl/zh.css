@@ -207,6 +207,7 @@ perspective-viewer {
     --psp-label--auto-alt-y-axis--content: "自动双Y轴";
     --psp-label--facet-mode--content: "分割模式";
     --psp-label--facet-zoom-mode--content: "缩放模式";
+    --psp-label--facet-axis-mode--content: "坐标轴模式";
     --psp-label--series-zoom-mode--content: "系列缩放模式";
     --psp-label--line-width-px--content: "线宽";
     --psp-label--line-shape--content: "线条形状";

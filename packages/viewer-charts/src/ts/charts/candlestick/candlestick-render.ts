@@ -30,6 +30,8 @@ import {
 } from "../../interaction/axis-indicators.ts";
 import { computeNiceTicks, stepTickFormatter } from "../../layout/ticks.ts";
 import {
+    renderCellXAxis,
+    renderCellYAxis,
     renderOuterXAxis,
     renderOuterYAxis,
     type AxisDomain,
@@ -50,6 +52,11 @@ import {
     buildFacetGrid,
     leftColumnLayouts,
 } from "../../layout/facet-grid.ts";
+import {
+    facetCategoryWindow,
+    isUsableRange,
+    type FacetDomain,
+} from "../../layout/facet-axes.ts";
 import { drawFacetTitle } from "../../axis/facet-chrome.ts";
 import { getScaledContext, initCanvas } from "../../axis/canvas.ts";
 import {
@@ -214,8 +221,17 @@ export function renderCandlestickFrame(
         }
     }
 
+    // Per-facet base domains belong to one faceted frame; only
+    // `renderFacetedCandlestickFrame` re-fills them.
+    chart._facetBaseDomains.length = 0;
+
     if (chart._facetActive && chart._splitPrefixes.length > 1) {
-        renderFacetedCandlestickFrame(chart, glManager, vis);
+        renderFacetedCandlestickFrame(chart, glManager, vis, {
+            xMin: xDomainMin,
+            xMax: xDomainMax,
+            yMin: chart._yDomain.min,
+            yMax: chart._yDomain.max,
+        });
         return;
     }
 
@@ -319,20 +335,35 @@ export function renderCandlestickFrame(
     chart._defer2D(() => renderCandlestickChromeOverlay(chart));
 }
 
+/**
+ * Faceted frame — one sub-plot per split. `vis` is the window the
+ * shared prologue resolved for every facet; `base` the unzoomed domain
+ * behind it.
+ *
+ * `facet_axis_mode` frees either axis per facet (see
+ * {@link resolveFacetWindows}): that side then gets its own window,
+ * ticks and axis in every cell, and the one zoom state is applied to
+ * each cell's own base, so cells zoom by the same proportion.
+ */
 function renderFacetedCandlestickFrame(
     chart: CandlestickChart,
     glManager: WebGLContextManager,
-    vis: { xMin: number; xMax: number; yMin: number; yMax: number },
+    vis: FacetDomain,
+    base: FacetDomain,
 ): void {
     const gl = glManager.gl;
     const dpr = glManager.dpr;
     const theme = chart._resolveTheme();
     const numericCat = chart._categoryAxisMode === "numeric";
+
+    // Axes every facet resolves on its own; such a side has no single
+    // domain for an outer band.
+    const axes = chart.facetAxisIndependence();
     const grid = buildFacetGrid(chart._splitPrefixes, {
         cssWidth: gl.canvas.width / dpr,
         cssHeight: gl.canvas.height / dpr,
-        xAxis: numericCat ? "outer" : "cell",
-        yAxis: "outer",
+        xAxis: numericCat && !axes.x ? "outer" : "cell",
+        yAxis: axes.y ? "cell" : "outer",
         hasXLabel: chart._groupBy.length > 0,
         hasYLabel: true,
         gap: chart._facetConfig.facet_padding,
@@ -346,7 +377,20 @@ function renderFacetedCandlestickFrame(
 
     chart.syncFacetZoomLayouts(grid.cells);
 
-    const yTicks = computeNiceTicks(vis.yMin, vis.yMax, 6);
+    // Per-facet windows, or `null` when every facet shares `vis` (the
+    // default).
+    const windows = resolveFacetWindows(
+        chart,
+        base,
+        grid.cells.length,
+        axes.x,
+        axes.y,
+    );
+
+    // With the value axis still shared, `resolveFacetWindows` gave
+    // every facet the same value window, which the outer band shows.
+    const sharedY = windows && !axes.y ? windows[0] : vis;
+    const yTicks = computeNiceTicks(sharedY.yMin, sharedY.yMax, 6);
     const catTicks = numericCat
         ? computeNiceTicks(vis.xMin, vis.xMax, 6)
         : null;
@@ -365,12 +409,23 @@ function renderFacetedCandlestickFrame(
 
     clearAndSetupFrame(gl);
     for (let p = 0; p < grid.cells.length; p++) {
-        const layout = grid.cells[p].layout;
+        const cell = grid.cells[p];
+        const layout = cell.layout;
+
+        // This facet's window: its own when the frame resolves facets
+        // one by one, else the frame's single shared window.
+        const w = windows ? windows[p] : vis;
+        const cellYTicks =
+            windows && axes.y ? computeNiceTicks(w.yMin, w.yMax, 6) : yTicks;
+        const cellCatTicks =
+            windows && axes.x && numericCat
+                ? computeNiceTicks(w.xMin, w.xMax, 6)
+                : catTicks;
         const projection = layout.buildProjectionMatrix(
-            vis.xMin,
-            vis.xMax,
-            vis.yMin,
-            vis.yMax,
+            w.xMin,
+            w.xMax,
+            w.yMin,
+            w.yMax,
             "y",
             undefined,
             undefined,
@@ -378,13 +433,26 @@ function renderFacetedCandlestickFrame(
             0,
         );
 
+        if (windows) {
+            // What this cell was drawn with, for the chrome overlay
+            // and the hover tooltip.
+            cell.frame = {
+                xMin: w.xMin,
+                xMax: w.xMax,
+                yMin: w.yMin,
+                yMax: w.yMax,
+                xTicks: cellCatTicks,
+                yTicks: cellYTicks,
+            };
+        }
+
         if (gridlineCanvas) {
             chart._defer2D(() =>
                 renderBarGridlinesCell(
                     gridlineCanvas,
                     layout,
-                    yTicks,
-                    catTicks ?? xDomain,
+                    cellYTicks,
+                    cellCatTicks ?? xDomain,
                     theme,
                     dpr,
                     false,
@@ -399,13 +467,111 @@ function renderFacetedCandlestickFrame(
 
     chart._lastXDomain = xDomain;
     chart._lastYDomain = {
-        min: vis.yMin,
-        max: vis.yMax,
+        min: sharedY.yMin,
+        max: sharedY.yMax,
         label: chart._columnSlots[anchorSlot(chart._slots)] || "",
     };
     chart._lastYTicks = yTicks;
     chart._lastCatTicks = catTicks;
     chart._defer2D(() => renderCandlestickChromeOverlay(chart));
+}
+
+/**
+ * Resolve every facet's own window for a frame with an independent
+ * axis, mirroring the shared prologue of `renderCandlestickFrame` per
+ * facet:
+ *
+ *  1. base window — the facet's own value range (`independentY`) and
+ *     its own first-to-last category span (`independentX`), each
+ *     falling back to the shared `base` when the facet has none usable;
+ *  2. the chart's single zoom state applied to that base, so every
+ *     facet zooms by the same proportion of its own range;
+ *  3. the auto-fit of the value axis over the facet's visible
+ *     categories, from that facet's records only.
+ *
+ * With `independentX` alone the value axis stays shared, so every
+ * facet gets ONE value window: the union of the per-facet refits (each
+ * facet shows a different category window, so the prologue's single
+ * refit would not cover them).
+ *
+ * Also publishes each base on `chart._facetBaseDomains` for the zoom
+ * router. Returns `null` (and publishes nothing) when no axis is
+ * independent — the caller then uses the shared window untouched.
+ */
+function resolveFacetWindows(
+    chart: CandlestickChart,
+    base: FacetDomain,
+    count: number,
+    independentX: boolean,
+    independentY: boolean,
+): FacetDomain[] | null {
+    chart._facetBaseDomains.length = 0;
+    if (!independentX && !independentY) {
+        return null;
+    }
+
+    const zc = chart._zoomController;
+    const ranges = independentY ? chart._facetYRanges : null;
+    const halfBand =
+        chart._categoryAxisMode === "numeric"
+            ? (chart._numericCategoryDomain?.bandWidth ?? 0) / 2
+            : 0.5;
+
+    // Same gate as the shared prologue: refit only once the category
+    // axis is itself zoomed.
+    const refit = chart._autoFitValue && !!zc && !zc.isXDefault();
+    let unionMin = Infinity;
+    let unionMax = -Infinity;
+
+    const windows: FacetDomain[] = [];
+    for (let p = 0; p < count; p++) {
+        const span = independentX
+            ? facetCategoryWindow(
+                  chart._facetCatSpans,
+                  p,
+                  chart._categoryPositions,
+                  halfBand,
+              )
+            : null;
+        const ownY =
+            ranges !== null &&
+            p < ranges.count &&
+            isUsableRange(ranges.min[p], ranges.max[p]);
+        const cellBase: FacetDomain = {
+            xMin: span ? span.min : base.xMin,
+            xMax: span ? span.max : base.xMax,
+            yMin: ownY ? ranges!.min[p] : base.yMin,
+            yMax: ownY ? ranges!.max[p] : base.yMax,
+        };
+        chart._facetBaseDomains[p] = cellBase;
+
+        const w: FacetDomain = zc
+            ? zc.visibleDomainFor(cellBase)
+            : { ...cellBase };
+        if (refit) {
+            const fit = computeVisibleCandleExtent(chart, w.xMin, w.xMax, p);
+            if (fit.hasFit) {
+                if (independentY) {
+                    w.yMin = fit.min;
+                    w.yMax = fit.max;
+                } else {
+                    unionMin = Math.min(unionMin, fit.min);
+                    unionMax = Math.max(unionMax, fit.max);
+                }
+            }
+        }
+
+        windows.push(w);
+    }
+
+    if (!independentY && unionMin <= unionMax) {
+        for (const w of windows) {
+            w.yMin = unionMin;
+            w.yMax = unionMax;
+        }
+    }
+
+    return windows;
 }
 
 /**
@@ -445,6 +611,21 @@ function paintFacetedChromeOverlay(chart: CandlestickChart): void {
 
     const catDomain = chart._lastXDomain;
     const hasCatLabel = chart._groupBy.length > 0;
+    const numericCatAxisDomain: AxisDomain | null = numericCat
+        ? {
+              min: numericDomain.min,
+              max: numericDomain.max,
+              isDate: numericDomain.isDate,
+              label: numericDomain.label,
+              dateModifiers: numericDomain.dateModifiers,
+          }
+        : null;
+    const catFmt = chart.getColumnFormatter(chart._groupBy[0], "tick");
+    const valueFmt = chart.getColumnFormatter(
+        chart._columnSlots[anchorSlot(chart._slots)],
+        "tick",
+    );
+
     for (const cell of grid.cells) {
         const ctx = getScaledContext(canvas, dpr);
         if (!ctx) {
@@ -464,28 +645,54 @@ function paintFacetedChromeOverlay(chart: CandlestickChart): void {
             renderCategoricalXTicks(ctx, cell.layout, catDomain, theme);
         }
 
+        // A numeric side with no outer band is one the facets resolve
+        // on their own (`facet_axis_mode`): it paints per cell, from
+        // the window and ticks the frame stamped on `cell.frame`.
+        const f = cell.frame;
+        if (numericCatAxisDomain && !grid.outerXAxisRect) {
+            renderCellXAxis(
+                canvas,
+                f
+                    ? { ...numericCatAxisDomain, min: f.xMin, max: f.xMax }
+                    : numericCatAxisDomain,
+                cell.layout,
+                f?.xTicks ?? catTicks!,
+                theme,
+                hasCatLabel,
+                dpr,
+                catFmt,
+            );
+        }
+
+        if (!grid.outerYAxisRect) {
+            renderCellYAxis(
+                canvas,
+                f ? { ...valueDomain, min: f.yMin, max: f.yMax } : valueDomain,
+                cell.layout,
+                f?.yTicks ?? valueTicks,
+                theme,
+                true,
+                dpr,
+                valueFmt,
+            );
+        }
+
         if (cell.titleRect) {
             drawFacetTitle(canvas, cell.label, cell.titleRect, theme, dpr);
         }
     }
 
-    if (numericCat && grid.outerXAxisRect) {
+    if (numericCatAxisDomain && grid.outerXAxisRect) {
         renderOuterXAxis(
             canvas,
             grid.outerXAxisRect,
-            {
-                min: numericDomain.min,
-                max: numericDomain.max,
-                isDate: numericDomain.isDate,
-                label: numericDomain.label,
-                dateModifiers: numericDomain.dateModifiers,
-            },
-            catTicks,
+            numericCatAxisDomain,
+            catTicks!,
             bottomRowLayouts(grid),
             theme,
             hasCatLabel,
             dpr,
-            chart.getColumnFormatter(chart._groupBy[0], "tick"),
+            catFmt,
         );
     }
 
@@ -499,10 +706,7 @@ function paintFacetedChromeOverlay(chart: CandlestickChart): void {
             theme,
             true,
             dpr,
-            chart.getColumnFormatter(
-                chart._columnSlots[anchorSlot(chart._slots)],
-                "tick",
-            ),
+            valueFmt,
         );
     }
 
@@ -663,6 +867,13 @@ function renderCandlestickTooltip(chart: CandlestickChart): void {
     const datumPos = layout.dataToPixel(xCenter, value);
     const indicators: AxisIndicator[] = [];
 
+    // Ticks of the candle's own facet cell when the frame resolved
+    // facets one by one — they set the label precision — else the
+    // chart's shared ticks.
+    const frame = chart._facetGrid?.cells[candles.splitIdx[i]]?.frame;
+    const catTicks = frame ? frame.xTicks : chart._lastCatTicks;
+    const valueTicks = frame ? frame.yTicks : chart._lastYTicks;
+
     let categoryText: string;
     if (
         chart._categoryAxisMode === "numeric" &&
@@ -673,7 +884,7 @@ function renderCandlestickTooltip(chart: CandlestickChart): void {
             chart.getColumnFormatter(chart._groupBy[0], "tick") ??
             stepTickFormatter(
                 chart._numericCategoryDomain.isDate,
-                chart._lastCatTicks,
+                catTicks,
                 chart._numericCategoryDomain.dateModifiers,
             );
         categoryText = catFmt(chart._categoryPositions[candles.catIdx[i]]);
@@ -693,7 +904,7 @@ function renderCandlestickTooltip(chart: CandlestickChart): void {
     if (Number.isFinite(value)) {
         const valueFmt =
             chart.getColumnFormatter(valueColumn, "tick") ??
-            stepTickFormatter(chart._lastYDomain?.isDate, chart._lastYTicks);
+            stepTickFormatter(chart._lastYDomain?.isDate, valueTicks);
         indicators.push({
             side: "left",
             px: datumPos.px,
@@ -726,13 +937,21 @@ function renderCandlestickTooltip(chart: CandlestickChart): void {
  *
  * Cache lifetime: reset on data upload ([candlestick.ts]
  * `uploadAndRender`).
+ *
+ * `split` (a `splitIdx`) restricts the extent to one facet's records —
+ * its contiguous run in `_splitOffsets` — memoized per facet on
+ * `chart._facetAutoFitCaches`; omitted, the extent spans every split.
  */
 function computeVisibleCandleExtent(
     chart: CandlestickChart,
     visXMin: number,
     visXMax: number,
+    split = -1,
 ): VisibleExtent {
-    const cache = chart._autoFitCache;
+    const cache =
+        split < 0
+            ? chart._autoFitCache
+            : (chart._facetAutoFitCaches[split] ?? null);
     if (cache && cache.xMin === visXMin && cache.xMax === visXMax) {
         return cache;
     }
@@ -752,7 +971,11 @@ function computeVisibleCandleExtent(
     const lows = candles.low;
     const highs = candles.high;
     const mids = chart._slots.mid >= 0 ? candles.mid : null;
-    for (let j = 0; j < candles.count; j++) {
+    const offsets = chart._splitOffsets;
+    const oneSplit = split >= 0 && split + 1 < offsets.length;
+    const first = oneSplit ? offsets[split] : 0;
+    const end = oneSplit ? offsets[split + 1] : candles.count;
+    for (let j = first; j < end; j++) {
         const cx = xC[j];
         if (cx < visXMin || cx > visXMax) {
             continue;
@@ -783,7 +1006,11 @@ function computeVisibleCandleExtent(
     next.min = hasFit ? lo : 0;
     next.max = hasFit ? hi : 1;
     next.hasFit = hasFit;
-    chart._autoFitCache = next;
+    if (split < 0) {
+        chart._autoFitCache = next;
+    } else {
+        chart._facetAutoFitCaches[split] = next;
+    }
 
     // Reference suppression — `computeVisibleExtent` retained for the
     // shared common helper but no longer used in this fast path.

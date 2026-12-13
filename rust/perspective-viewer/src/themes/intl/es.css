@@ -207,6 +207,7 @@ perspective-viewer {
     --psp-label--auto-alt-y-axis--content: "Eje Y dual automático";
     --psp-label--facet-mode--content: "Modo de división";
     --psp-label--facet-zoom-mode--content: "Zoom de facetas";
+    --psp-label--facet-axis-mode--content: "Modo de ejes";
     --psp-label--series-zoom-mode--content: "Zoom de series";
     --psp-label--line-width-px--content: "Ancho de línea";
     --psp-label--line-shape--content: "Forma de línea";

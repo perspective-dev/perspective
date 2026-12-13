@@ -64,7 +64,12 @@ import { ScatterGlyph } from "./glyphs/draw-scatter.ts";
 import { AreaGlyph } from "./glyphs/draw-areas.ts";
 import { createQuadCornerBuffer } from "../../webgl/instanced-attrs.ts";
 import { compileProgram } from "../../webgl/program-cache.ts";
-import { expandDomainInPlace } from "../common/expand-domain.ts";
+import {
+    expandDomainInPlace,
+    expandFacetRangesInPlace,
+    type Domain,
+} from "../common/expand-domain.ts";
+import type { FacetRanges } from "../../layout/facet-axes.ts";
 import {
     createLastGroupBySplitScratch,
     lastGroupBySplit,
@@ -338,6 +343,19 @@ export class SeriesChart extends CategoricalYChart {
     _hasRightAxis = false;
 
     /**
+     * Per-split extents of the current facet-grid build, indexed by
+     * `splitIdx`: each facet's own VALUE range per axis side, and its
+     * first / last category carrying data (`[2p]`, `[2p + 1]`; `-1`
+     * for a split with no data). The faceted frame fits a cell to
+     * these when `facet_axis_mode` frees that side. `null` outside a
+     * facet-grid build; the value ranges are also `null` on a
+     * categorical value axis.
+     */
+    _facetLeftRanges: FacetRanges | null = null;
+    _facetRightRanges: FacetRanges | null = null;
+    _facetCatSpans: Int32Array | null = null;
+
+    /**
      * `domain_mode: "expand"` accumulators. Hold the running union of
      * every prior build's VALUE-axis extents (primary + alt) for as
      * long as the option is active. The category axis deliberately has
@@ -352,6 +370,14 @@ export class SeriesChart extends CategoricalYChart {
      */
     _expandedLeftDomain: { min: number; max: number } | null = null;
     _expandedRightDomain: { min: number; max: number } | null = null;
+
+    /**
+     * The same accumulators per facet, keyed by split label so a
+     * facet keeps its history when splits are added or reordered.
+     * Same lifetime and reset triggers as the pair above.
+     */
+    _expandedFacetLeft: Map<string, Domain> | null = null;
+    _expandedFacetRight: Map<string, Domain> | null = null;
 
     /**
      * The axis partition (per-aggregate axis side) the expand
@@ -487,6 +513,13 @@ export class SeriesChart extends CategoricalYChart {
     _autoFitCache: SeriesAutoFitCache | null = null;
 
     /**
+     * The same memo per facet (indexed by `splitIdx`), for frames that
+     * auto-fit each facet cell on its own. Emptied wherever
+     * `_autoFitCache` is nulled.
+     */
+    _facetAutoFitCaches: (SeriesAutoFitCache | undefined)[] = [];
+
+    /**
      * Per-category extent buckets. Built once per data load (and
      * rebuilt when `_hiddenSeries` changes), then read per-frame by
      * `computeVisibleValueExtent` to compute the auto-fit window over
@@ -498,6 +531,11 @@ export class SeriesChart extends CategoricalYChart {
      * typical N (≤ 1000 cats) this is < 35 KB; for high-cardinality
      * N = 100k it's 3.4 MB. Acceptable trade for eliminating the
      * O(N×M×P) per-frame walk during pan/zoom animations.
+     *
+     * `stride` is the number of slots per category: 1 normally, the
+     * split count when the frame fits facet cells on their own — then
+     * slot `catIdx * stride + splitIdx` holds one split's extent and
+     * the memory above scales by the split count.
      */
     _catExtents: {
         leftMin: Float64Array;
@@ -507,6 +545,7 @@ export class SeriesChart extends CategoricalYChart {
         hasLeft: Uint8Array;
         hasRight: Uint8Array;
         n: number;
+        stride: number;
     } | null = null;
 
     /**
@@ -776,6 +815,8 @@ export class SeriesChart extends CategoricalYChart {
             if (this._expandedAxisSig !== axisSig) {
                 this._expandedLeftDomain = null;
                 this._expandedRightDomain = null;
+                this._expandedFacetLeft = null;
+                this._expandedFacetRight = null;
                 this._expandedAxisSig = axisSig;
             }
 
@@ -790,9 +831,28 @@ export class SeriesChart extends CategoricalYChart {
                     result.rightDomain,
                 );
             }
+
+            // Per-facet ranges grow the same way, each under its own
+            // split label.
+            this._expandedFacetLeft = result.facetLeftRanges
+                ? expandFacetRangesInPlace(
+                      this._expandedFacetLeft,
+                      result.splitPrefixes,
+                      result.facetLeftRanges,
+                  )
+                : null;
+            this._expandedFacetRight = result.facetRightRanges
+                ? expandFacetRangesInPlace(
+                      this._expandedFacetRight,
+                      result.splitPrefixes,
+                      result.facetRightRanges,
+                  )
+                : null;
         } else {
             this._expandedLeftDomain = null;
             this._expandedRightDomain = null;
+            this._expandedFacetLeft = null;
+            this._expandedFacetRight = null;
             this._expandedAxisSig = null;
         }
 
@@ -889,6 +949,7 @@ export class SeriesChart extends CategoricalYChart {
         // per-category extent identity so the bucket rebuilds on
         // next read.
         this._autoFitCache = null;
+        this._facetAutoFitCaches.length = 0;
         this._legendCacheValid = false;
         this._paletteCache = null;
         this._paletteCacheKey = null;
@@ -909,6 +970,9 @@ export class SeriesChart extends CategoricalYChart {
         this._leftDomain = result.leftDomain;
         this._rightDomain = result.rightDomain;
         this._hasRightAxis = result.hasRightAxis;
+        this._facetLeftRanges = result.facetLeftRanges;
+        this._facetRightRanges = result.facetRightRanges;
+        this._facetCatSpans = result.facetCatSpans;
         this._leftValueAxisMode = result.leftValueAxisMode;
         this._rightValueAxisMode = result.rightValueAxisMode;
         this._leftValueCategoryDomain = result.leftValueCategoryDomain;
@@ -949,7 +1013,28 @@ export class SeriesChart extends CategoricalYChart {
     override resetExpandedDomain(): void {
         this._expandedLeftDomain = null;
         this._expandedRightDomain = null;
+        this._expandedFacetLeft = null;
+        this._expandedFacetRight = null;
         this._expandedAxisSig = null;
+    }
+
+    /**
+     * Facet cells can fit their own VALUE axis (when it is numeric)
+     * and their own CATEGORY window. Only a facet-grid build has the
+     * per-split extents — overlay, ridgeline and no-split frames
+     * answer "neither". Canvas orientation: X Bar swaps the sides.
+     */
+    override facetAxisIndependence(): { x: boolean; y: boolean } {
+        if (!this._facetActive || this._ridgeline) {
+            return { x: false, y: false };
+        }
+
+        const axes = this.configuredFacetAxes();
+        const value = this._facetLeftRanges !== null;
+        const category = this._facetCatSpans !== null;
+        return this._isHorizontal
+            ? { x: axes.x && value, y: axes.y && category }
+            : { x: axes.x && category, y: axes.y && value };
     }
 
     protected destroyInternal(): void {

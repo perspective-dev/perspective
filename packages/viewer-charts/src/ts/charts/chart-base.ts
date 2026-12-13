@@ -33,10 +33,12 @@ import {
     DEFAULT_FACET_CONFIG,
     DEFAULT_PLUGIN_CONFIG,
     facetLayout,
+    independentFacetAxes,
     type ChartImplementation,
     type FacetConfig,
     type PluginConfig,
 } from "./chart.ts";
+import type { FacetDomain } from "../layout/facet-axes.ts";
 import {
     TooltipController,
     type HostSink,
@@ -95,6 +97,9 @@ function default_datetime_formatter(): (v: number) => string {
 
     return DEFAULT_DATETIME_FORMATTER;
 }
+
+const NO_INDEPENDENT_AXES: { readonly x: boolean; readonly y: boolean } =
+    Object.freeze({ x: false, y: false });
 
 /**
  * Base class for WebGL chart implementations. Owns the common lifecycle
@@ -187,6 +192,18 @@ export abstract class AbstractChart implements ChartImplementation {
      * single domain used for every facet.
      */
     _facetZoomControllers: ZoomController[] = [];
+
+    /**
+     * Base (unzoomed) domain of each facet cell, in canvas orientation,
+     * for the most recent faceted frame that resolved its cells one by
+     * one — `facet_axis_mode` other than `"shared"`, or independent
+     * facet zoom. Empty when every cell shares the main controller's
+     * base. Written by the family's faceted render pass; read back by
+     * {@link facetVisibleDomain} and by the worker's zoom routing
+     * (`ZoomTarget.base`), so a gesture runs against the same base the
+     * cell under the cursor was drawn with.
+     */
+    _facetBaseDomains: FacetDomain[] = [];
 
     _columnSlots: (string | null)[] = [];
     _groupBy: string[] = [];
@@ -383,13 +400,56 @@ export abstract class AbstractChart implements ChartImplementation {
         effectiveSharedY: boolean;
     } {
         const independentZoom = this._facetConfig.zoom_mode === "independent";
+
+        // An axis each cell fits on its own has no single domain an
+        // outer band could display either — same reasoning as
+        // independent zoom, per side.
+        const axes = this.facetAxisIndependence();
         const effectiveSharedX =
-            !independentZoom && this._facetConfig.shared_x_axis;
+            !independentZoom && !axes.x && this._facetConfig.shared_x_axis;
         const effectiveSharedY =
-            !independentZoom && this._facetConfig.shared_y_axis;
+            !independentZoom && !axes.y && this._facetConfig.shared_y_axis;
         this._lastEffectiveSharedX = effectiveSharedX;
         this._lastEffectiveSharedY = effectiveSharedY;
         return { independentZoom, effectiveSharedX, effectiveSharedY };
+    }
+
+    /**
+     * The canvas axes this chart fits PER FACET CELL in a grid layout
+     * (`plugin_config.facet_axis_mode`). The base answers "neither" so a
+     * chart family without per-cell extents stays on its shared axes
+     * whatever the config holds; families that implement them override
+     * with {@link configuredFacetAxes}, masking any side they cannot
+     * fit per cell (e.g. a categorical axis).
+     */
+    facetAxisIndependence(): { x: boolean; y: boolean } {
+        return NO_INDEPENDENT_AXES;
+    }
+
+    /**
+     * `plugin_config.facet_axis_mode` as per-axis flags, unmasked.
+     */
+    protected configuredFacetAxes(): { x: boolean; y: boolean } {
+        return independentFacetAxes(this._pluginConfig.facet_axis_mode);
+    }
+
+    /**
+     * The data window facet `idx` shows: its base domain
+     * (`_facetBaseDomains[idx]`, else `shared`) under the zoom state of
+     * the controller that owns it. One call covers both zoom modes —
+     * the shared controller applied to each cell's base zooms every
+     * cell by the same proportion; a per-facet controller zooms only
+     * its own. `plotRect` is the cell's plot rect (aspect-locked
+     * controllers need it).
+     */
+    facetVisibleDomain(
+        idx: number,
+        shared: FacetDomain,
+        plotRect?: { width: number; height: number },
+    ): FacetDomain {
+        const base = this._facetBaseDomains[idx] ?? shared;
+        const zc = this.getZoomControllerForFacet(idx);
+        return zc ? zc.visibleDomainFor(base, plotRect) : base;
     }
 
     /**

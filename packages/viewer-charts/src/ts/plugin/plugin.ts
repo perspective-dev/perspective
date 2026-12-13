@@ -20,6 +20,7 @@ import type {
 } from "@perspective-dev/viewer";
 import {
     ChartTypeConfig,
+    FACET_AXIS_MODES,
     FACET_MODES,
     LEGEND_FIELDS,
     TOOLTIP_FIELDS,
@@ -133,6 +134,15 @@ const FIELD_SCHEMAS: Record<PluginConfigField, FieldSpec | (() => FieldSpec)> =
                 { value: "independent", label: "Independent" },
             ],
         },
+        facet_axis_mode: {
+            kind: "Enum",
+            variants: [
+                { value: "shared", label: "Shared" },
+                { value: "independent_x", label: "Independent X" },
+                { value: "independent_y", label: "Independent Y" },
+                { value: "independent", label: "Independent" },
+            ],
+        },
         series_zoom_mode: {
             kind: "Enum",
             variants: [
@@ -231,6 +241,17 @@ function fieldSpec(
         };
     }
 
+    if (key === "facet_axis_mode" && spec.kind === "Enum") {
+        const offered: readonly string[] =
+            chartType.facet_axis_modes ?? FACET_AXIS_MODES;
+        return {
+            ...spec,
+            variants: spec.variants.filter((v) => offered.includes(v.value)),
+            key,
+            default: defaults[key],
+        };
+    }
+
     return { ...spec, key, default: defaults[key] };
 }
 
@@ -249,7 +270,12 @@ const PLUGIN_FIELD_GROUPS: ReadonlyArray<{
     },
     {
         key: "facets",
-        fields: ["facet_mode", "facet_zoom_mode", "series_zoom_mode"],
+        fields: [
+            "facet_mode",
+            "facet_axis_mode",
+            "facet_zoom_mode",
+            "series_zoom_mode",
+        ],
     },
     {
         key: "glyph",
@@ -856,7 +882,7 @@ export class HTMLPerspectiveViewerWebGLPluginElement
             (k) =>
                 (k !== "tooltip_commands" || this._hasTooltipCommandScope()) &&
                 (ridge
-                    ? k !== "auto_alt_y_axis"
+                    ? k !== "auto_alt_y_axis" && k !== "facet_axis_mode"
                     : k !== "ridge_overlap" && k !== "ridge_scale"),
         );
 

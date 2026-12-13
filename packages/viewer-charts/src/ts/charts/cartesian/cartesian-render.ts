@@ -21,6 +21,11 @@ import {
     leftColumnLayouts,
     type FacetGrid,
 } from "../../layout/facet-grid.ts";
+import {
+    resolveFacetBase,
+    type FacetDomain,
+    type FacetFrame,
+} from "../../layout/facet-axes.ts";
 import { type Theme } from "../../theme/theme.ts";
 import { resolvePalette } from "../../theme/palette.ts";
 import { paletteToStops } from "../../theme/gradient.ts";
@@ -665,6 +670,40 @@ function renderFacetedFrame(
     chart.syncFacetZoomLayouts(grid.cells);
     const independent = chart._facetConfig.zoom_mode === "independent";
 
+    // Cells are resolved one by one when either the zoom or an axis
+    // extent is per-facet. Each cell then gets a BASE domain — its own
+    // extent on an independent axis, the chart-wide one elsewhere — and
+    // `facetVisibleDomain` applies the owning controller's zoom to it:
+    // the shared controller zooms every base by the same proportion, a
+    // per-facet controller zooms only its own. Otherwise every cell
+    // draws the single `domain` resolved by `renderCartesianFrame`.
+    const axes = chart.facetAxisIndependence();
+    const perCell = independent || axes.x || axes.y;
+    const sharedBase: FacetDomain = {
+        xMin: chart._xMin,
+        xMax: chart._xMax,
+        yMin: chart._yMin,
+        yMax: chart._yMax,
+    };
+
+    chart._facetBaseDomains.length = 0;
+    if (perCell) {
+        const fx = chart._facetXRanges;
+        const fy = chart._facetYRanges;
+        for (let i = 0; i < grid.cells.length; i++) {
+            const own = i < fx.count && i < fy.count;
+            chart._facetBaseDomains[i] = resolveFacetBase(
+                axes.x && own,
+                axes.y && own,
+                fx.min[i],
+                fx.max[i],
+                fy.min[i],
+                fy.max[i],
+                sharedBase,
+            );
+        }
+    }
+
     const xDomain = buildXDomain(chart, domain.xMin, domain.xMax, xIsDate);
     const yDomain = buildYDomain(chart, domain.yMin, domain.yMax, yIsDate);
 
@@ -700,8 +739,9 @@ function renderFacetedFrame(
 
     for (let i = 0; i < grid.cells.length; i++) {
         const cell = grid.cells[i];
-        const zc = chart.getZoomControllerForFacet(i);
-        const facetDomain = independent && zc ? zc.getVisibleDomain() : domain;
+        const facetDomain = perCell
+            ? chart.facetVisibleDomain(i, sharedBase, cell.layout.plotRect)
+            : domain;
 
         // `buildProjectionMatrix` must run before `renderGridlines`:
         // it seeds the padded-domain fields on `cell.layout` that
@@ -722,57 +762,57 @@ function renderFacetedFrame(
             rebaseOrigin(chart._yOrigin),
         );
 
-        // Per-facet gridlines: reuse shared ticks in shared-zoom mode,
-        // compute fresh ticks in independent mode (each facet has its
-        // own domain). Map mode skips gridlines entirely; the
-        // basemap layer is rendered into the GL canvas inside the
-        // facet's scissor below.
+        // Per-facet ticks: reuse the shared arrays when every cell draws
+        // the same domain, compute fresh ones per cell otherwise. The
+        // result is stamped on `cell.frame` so the chrome overlay and
+        // the axis hover indicators — which repaint without re-running
+        // this pass — read back exactly what the cell was drawn with.
+        // Categorical sides carry no numeric ticks, as in the shared
+        // path.
+        let cellXTicks = xTicks;
+        let cellYTicks = yTicks;
+        if (perCell) {
+            const cellTicks = computeTicks(
+                buildXDomain(
+                    chart,
+                    facetDomain.xMin,
+                    facetDomain.xMax,
+                    xIsDate,
+                ),
+                buildYDomain(
+                    chart,
+                    facetDomain.yMin,
+                    facetDomain.yMax,
+                    yIsDate,
+                ),
+                cell.layout,
+            );
+            cellXTicks = chart._xIsString ? [] : cellTicks.xTicks;
+            cellYTicks = chart._yIsString ? [] : cellTicks.yTicks;
+            cell.frame = {
+                xMin: facetDomain.xMin,
+                xMax: facetDomain.xMax,
+                yMin: facetDomain.yMin,
+                yMax: facetDomain.yMax,
+                xTicks: cellXTicks,
+                yTicks: cellYTicks,
+            };
+        }
+
+        // Map mode skips gridlines entirely; the basemap layer is
+        // rendered into the GL canvas inside the facet's scissor below.
         if (gridlineCanvas && !isMap) {
             // Deferred to the post-fence 2D flush. The closure captures
             // this facet's `cell` (whose `cell.layout` already carries
             // the padded domain from `buildProjectionMatrix` above) plus
-            // the frame-local domain/ticks, so it stays correct without
+            // the frame-local ticks, so it stays correct without
             // recomputing at flush time.
             chart._defer2D(() => {
-                const localXTicks = independent
-                    ? computeTicks(
-                          buildXDomain(
-                              chart,
-                              facetDomain.xMin,
-                              facetDomain.xMax,
-                              xIsDate,
-                          ),
-                          buildYDomain(
-                              chart,
-                              facetDomain.yMin,
-                              facetDomain.yMax,
-                              yIsDate,
-                          ),
-                          cell.layout,
-                      ).xTicks
-                    : xTicks;
-                const localYTicks = independent
-                    ? computeTicks(
-                          buildXDomain(
-                              chart,
-                              facetDomain.xMin,
-                              facetDomain.xMax,
-                              xIsDate,
-                          ),
-                          buildYDomain(
-                              chart,
-                              facetDomain.yMin,
-                              facetDomain.yMax,
-                              yIsDate,
-                          ),
-                          cell.layout,
-                      ).yTicks
-                    : yTicks;
                 renderGridlines(
                     gridlineCanvas,
                     cell.layout,
-                    localXTicks,
-                    localYTicks,
+                    cellXTicks,
+                    cellYTicks,
                     theme,
                     dpr,
                     xIsDate,
@@ -990,9 +1030,10 @@ function renderFacetedChromeOverlay(chart: CartesianChart): void {
     const isMap = chart._renderMode === "map";
 
     // Read the frame-local effective flags set by `renderCartesianFrame`
-    // — these already fold in the independent-zoom override (outer
-    // axes are incompatible with per-cell viewports), so `sharedX` /
-    // `sharedY` true here implies shared-zoom too.
+    // — these already fold in the independent-zoom and independent-axis
+    // overrides (an outer axis has no single domain to show once cells
+    // differ), so `sharedX` / `sharedY` true here implies every cell
+    // draws the same domain on that side.
     //
     // Categorical axes additionally force per-cell rendering: the
     // outer-axis painter is numeric-only and the shared dictionary
@@ -1000,7 +1041,6 @@ function renderFacetedChromeOverlay(chart: CartesianChart): void {
     // categorical axis is equivalent to a shared one visually.
     const sharedX = chart._lastEffectiveSharedX && !chart._xIsString;
     const sharedY = chart._lastEffectiveSharedY && !chart._yIsString;
-    const independent = chart._facetConfig.zoom_mode === "independent";
 
     // Shared X axis: one outer band across the bottom of the grid,
     // with ticks painted per-column (one pass per bottom-row cell).
@@ -1054,18 +1094,23 @@ function renderFacetedChromeOverlay(chart: CartesianChart): void {
     // belong on a map) but still paints facet titles and labels.
     for (let i = 0; i < grid.cells.length; i++) {
         const cell = grid.cells[i];
-        const zc = independent ? chart.getZoomControllerForFacet(i) : null;
-        const d = zc ? zc.getVisibleDomain() : null;
-        const localX = d ? { ...xDomain, min: d.xMin, max: d.xMax } : xDomain;
-        const localY = d ? { ...yDomain, min: d.yMin, max: d.yMax } : yDomain;
+
+        // `cell.frame` is what the last full frame drew this cell with
+        // when it resolved cells one by one (independent zoom or an
+        // independent axis extent); without it every cell shares the
+        // chart's single domain and ticks.
+        const f = cell.frame;
+        const localX = f ? { ...xDomain, min: f.xMin, max: f.xMax } : xDomain;
+        const localY = f ? { ...yDomain, min: f.yMin, max: f.yMax } : yDomain;
         const cellMapTicks = mapAxes
             ? computeMapDegreeTicks(cell.layout)
             : null;
         const ticks = cellMapTicks
             ? cellMapTicks
-            : independent
-              ? computeTicks(localX, localY, cell.layout)
-              : { xTicks: sharedXTicks, yTicks: sharedYTicks };
+            : {
+                  xTicks: f?.xTicks ?? sharedXTicks,
+                  yTicks: f?.yTicks ?? sharedYTicks,
+              };
 
         if ((!isMap || cellMapTicks) && !sharedX) {
             if (chart._xIsString && chart._xCategoryDomain) {
@@ -1247,6 +1292,7 @@ function renderFacetedChromeOverlay(chart: CartesianChart): void {
                         pos,
                         dataX,
                         dataY,
+                        cell.frame,
                     ),
                     style.opacity,
                 );
@@ -1428,6 +1474,7 @@ function cartesianAxisIndicators(
     pos: { px: number; py: number },
     dataX: number,
     dataY: number,
+    frame?: FacetFrame,
 ): AxisIndicator[] {
     let xText: string;
     let yText: string;
@@ -1439,18 +1486,21 @@ function cartesianAxisIndicators(
         xText = xOverride ? xOverride(lon) : mt.formatX(dataX);
         yText = yOverride ? yOverride(lat) : mt.formatY(dataY);
     } else {
+        // The label's precision follows the tick step of the axis the
+        // hovered point sits on — the facet cell's own ticks when the
+        // frame resolved its axes per cell, the shared ones otherwise.
         const xFmt =
             xOverride ??
             stepTickFormatter(
                 chart._lastXDomain?.isDate,
-                chart._lastXTicks,
+                frame?.xTicks ?? chart._lastXTicks,
                 chart._lastXDomain?.dateModifiers,
             );
         const yFmt =
             yOverride ??
             stepTickFormatter(
                 chart._lastYDomain?.isDate,
-                chart._lastYTicks,
+                frame?.yTicks ?? chart._lastYTicks,
                 chart._lastYDomain?.dateModifiers,
             );
         xText = xFmt(dataX);

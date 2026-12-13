@@ -28,6 +28,7 @@ import {
     type ValueCategoryColumn,
 } from "../common/category-axis-resolver.ts";
 import { computeSlotGeometry } from "../common/band-layout.ts";
+import { FacetRanges } from "../../layout/facet-axes.ts";
 import {
     resolveChartType,
     resolveStack,
@@ -300,8 +301,11 @@ export interface SeriesPipelineInput {
      * grow from their own zero baseline. Slot geometry (`xCenter` /
      * `halfWidth`) is unchanged: facets separate splits by projection
      * + scissor, not by X offset, so every split's records share the
-     * same band-slot coordinates. Value extents still accumulate
-     * across ALL splits — the facet grid renders a shared value axis.
+     * same band-slot coordinates. `leftDomain` / `rightDomain` still
+     * accumulate across ALL splits (the shared value axis); the
+     * per-split extents a facet needs to fit its own axis come back
+     * alongside them as `facetLeftRanges` / `facetRightRanges` /
+     * `facetCatSpans`.
      */
     facetSplits?: boolean;
 
@@ -384,6 +388,24 @@ export interface SeriesPipelineResult {
     hasRightAxis: boolean;
 
     /**
+     * Per-split counterparts of `leftDomain` / `rightDomain`, indexed
+     * like `splitPrefixes` and accumulated from the same records under
+     * the same `includeZero` seeding, so their union is the shared
+     * domain. Set only for a `facetSplits` build with more than one
+     * split; a side whose value axis is categorical (or, for the right
+     * side, absent) is `null` — it has no per-facet numeric extent.
+     */
+    facetLeftRanges: FacetRanges | null;
+    facetRightRanges: FacetRanges | null;
+
+    /**
+     * `[first, last]` category index carrying data in each split, two
+     * entries per split (`-1, -1` for a split with none). Set under the
+     * same condition as `facetLeftRanges`.
+     */
+    facetCatSpans: Int32Array | null;
+
+    /**
      * Per-axis-side value mode discriminator. `"category"` fires when
      * every aggregate on that side is post-aggregation `string`-typed
      * (all-or-nothing rule). Bar y0/y1 then hold dictionary slot
@@ -460,6 +482,9 @@ export function buildSeriesPipeline(
         leftDomain: { min: 0, max: 0 },
         rightDomain: null,
         hasRightAxis: false,
+        facetLeftRanges: null,
+        facetRightRanges: null,
+        facetCatSpans: null,
         leftValueAxisMode: "numeric",
         rightValueAxisMode: null,
         leftValueCategoryDomain: null,
@@ -1098,6 +1123,23 @@ export function buildSeriesPipeline(
     const rightExtent = includeZero
         ? { min: 0, max: 0 }
         : { min: Infinity, max: -Infinity };
+
+    // Facet-grid builds also keep each split's own extent, so a facet
+    // can fit its value axis to its own data (`facet_axis_mode`). Same
+    // records, same seeding — the shared extent above stays the union
+    // of these.
+    const perFacet = !!facetSplits && P > 1;
+    let facetLeft: FacetRanges | null = null;
+    let facetRight: FacetRanges | null = null;
+    if (perFacet) {
+        const seedMin = includeZero ? 0 : Infinity;
+        const seedMax = includeZero ? 0 : -Infinity;
+        facetLeft = new FacetRanges();
+        facetLeft.reset(P, seedMin, seedMax);
+        facetRight = new FacetRanges();
+        facetRight.reset(P, seedMin, seedMax);
+    }
+
     for (let i = 0; i < bars.count; i++) {
         const ext = bars.axis[i] === 0 ? leftExtent : rightExtent;
         const y0 = bars.y0[i];
@@ -1117,6 +1159,14 @@ export function buildSeriesPipeline(
         if (y1 > ext.max) {
             ext.max = y1;
         }
+
+        if (facetLeft && facetRight) {
+            (bars.axis[i] === 0 ? facetLeft : facetRight).widen(
+                bars.seriesId[i] % P,
+                y0 < y1 ? y0 : y1,
+                y0 < y1 ? y1 : y0,
+            );
+        }
     }
 
     for (let seriesId = 0; seriesId < S; seriesId++) {
@@ -1133,6 +1183,7 @@ export function buildSeriesPipeline(
             (s.chartType === "line" || s.chartType === "area") &&
             s.interpolateMode !== "skip";
         const ext = s.axis === 0 ? leftExtent : rightExtent;
+        const facetExt = s.axis === 0 ? facetLeft : facetRight;
         for (let catI = s.start; catI <= s.end; catI++) {
             const sampleIdx = catI * S + seriesId;
             if (!treatRangeAsValid) {
@@ -1148,6 +1199,33 @@ export function buildSeriesPipeline(
 
             if (v > ext.max) {
                 ext.max = v;
+            }
+
+            if (facetExt) {
+                facetExt.widen(s.splitIdx, v, v);
+            }
+        }
+    }
+
+    // Each split's first / last category carrying data, across every
+    // series of the split (`start` / `end` already cover stacked bars
+    // and the zero-filled area range).
+    let facetCatSpans: Int32Array | null = null;
+    if (perFacet) {
+        facetCatSpans = new Int32Array(2 * P).fill(-1);
+        for (let seriesId = 0; seriesId < S; seriesId++) {
+            const s = series[seriesId];
+            if (s.start < 0) {
+                continue;
+            }
+
+            const at = 2 * s.splitIdx;
+            if (facetCatSpans[at] < 0 || s.start < facetCatSpans[at]) {
+                facetCatSpans[at] = s.start;
+            }
+
+            if (s.end > facetCatSpans[at + 1]) {
+                facetCatSpans[at + 1] = s.end;
             }
         }
     }
@@ -1222,6 +1300,12 @@ export function buildSeriesPipeline(
         leftDomain: finalLeftDomain,
         rightDomain: finalRightDomain,
         hasRightAxis,
+
+        // A categorical value axis is a dictionary shared by every
+        // split — no per-facet numeric extent to offer on that side.
+        facetLeftRanges: primaryCategorical ? null : facetLeft,
+        facetRightRanges: hasRightAxis && !altCategorical ? facetRight : null,
+        facetCatSpans,
         leftValueAxisMode,
         rightValueAxisMode,
         leftValueCategoryDomain: primaryCategorical?.domain ?? null,

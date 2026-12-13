@@ -220,6 +220,7 @@ perspective-viewer {
     --psp-label--auto-alt-y-axis--content: "Auto Y axis";
     --psp-label--facet-mode--content: "Split mode";
     --psp-label--facet-zoom-mode--content: "Zoom mode";
+    --psp-label--facet-axis-mode--content: "Axis mode";
     --psp-label--series-zoom-mode--content: "Series zoom mode";
     --psp-label--line-width-px--content: "Line width";
     --psp-label--line-shape--content: "Line shape";

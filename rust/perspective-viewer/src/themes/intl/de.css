@@ -207,6 +207,7 @@ perspective-viewer {
     --psp-label--auto-alt-y-axis--content: "Automatische duale Y-Achse";
     --psp-label--facet-mode--content: "Aufteilungsmodus";
     --psp-label--facet-zoom-mode--content: "Zoom-Modus";
+    --psp-label--facet-axis-mode--content: "Achsenmodus";
     --psp-label--series-zoom-mode--content: "Serien-Zoom-Modus";
     --psp-label--line-width-px--content: "Linienbreite";
     --psp-label--line-shape--content: "Linienform";

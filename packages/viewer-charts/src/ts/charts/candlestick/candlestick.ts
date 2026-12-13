@@ -39,7 +39,12 @@ import {
 import { BodyWickGlyph } from "./glyphs/draw-candlesticks.ts";
 import { OHLCGlyph } from "./glyphs/draw-ohlc.ts";
 import { BoxGlyph } from "./glyphs/draw-boxes.ts";
-import { expandDomainInPlace } from "../common/expand-domain.ts";
+import {
+    expandDomainInPlace,
+    expandFacetRangesInPlace,
+    type Domain,
+} from "../common/expand-domain.ts";
+import type { FacetRanges } from "../../layout/facet-axes.ts";
 
 /**
  * Per-frame memo of the auto-fit Y extent for a {@link CandlestickChart},
@@ -125,6 +130,24 @@ export class CandlestickChart extends CategoricalYChart {
     _expandedYDomain: { min: number; max: number } | null = null;
 
     /**
+     * Per-split extents of the current facet-grid build, indexed by
+     * `splitIdx`: each facet's own value range, and its first / last
+     * category carrying a record (`[2p]`, `[2p + 1]`; `-1` for a split
+     * with none). The faceted frame fits a cell to these when
+     * `facet_axis_mode` frees that side. `null` outside a facet-grid
+     * build.
+     */
+    _facetYRanges: FacetRanges | null = null;
+    _facetCatSpans: Int32Array | null = null;
+
+    /**
+     * `_expandedYDomain` per facet, keyed by split label so a facet
+     * keeps its history when splits are added or reordered. Same
+     * lifetime and reset triggers.
+     */
+    _expandedFacetY: Map<string, Domain> | null = null;
+
+    /**
      * Numeric category-axis state (single non-string group_by).
      */
     _categoryAxisMode: "category" | "numeric" = "category";
@@ -191,6 +214,12 @@ export class CandlestickChart extends CategoricalYChart {
      * Reset to null on data upload.
      */
     _autoFitCache: CandlestickAutoFitCache | null = null;
+
+    /**
+     * The same memo per facet (indexed by `splitIdx`), for frames that
+     * auto-fit each facet cell on its own. Emptied on data upload.
+     */
+    _facetAutoFitCaches: (CandlestickAutoFitCache | undefined)[] = [];
 
     protected override tooltipCallbacks() {
         return {
@@ -327,8 +356,19 @@ export class CandlestickChart extends CategoricalYChart {
                 this._expandedYDomain,
                 result.yDomain,
             );
+
+            // Per-facet ranges grow the same way, each under its own
+            // split label.
+            this._expandedFacetY = result.facetYRanges
+                ? expandFacetRangesInPlace(
+                      this._expandedFacetY,
+                      result.splitPrefixes,
+                      result.facetYRanges,
+                  )
+                : null;
         } else {
             this._expandedYDomain = null;
+            this._expandedFacetY = null;
         }
 
         this._rowPaths = result.rowPaths;
@@ -344,6 +384,8 @@ export class CandlestickChart extends CategoricalYChart {
         }
 
         this._yDomain = result.yDomain;
+        this._facetYRanges = result.facetYRanges;
+        this._facetCatSpans = result.facetCatSpans;
         this._categoryAxisMode = result.axisMode.mode;
         this._numericCategoryDomain = result.numericCategoryDomain;
         this._categoryPositions = result.categoryPositions;
@@ -354,6 +396,7 @@ export class CandlestickChart extends CategoricalYChart {
         // the persistent vertex buffers must be rebuilt to reflect the
         // new candle set.
         this._autoFitCache = null;
+        this._facetAutoFitCaches.length = 0;
 
         // Resolve up/down colors (cheap on cache hit) before rebuilding
         // glyph buffers so the persistent body buffer captures the
@@ -372,6 +415,24 @@ export class CandlestickChart extends CategoricalYChart {
 
     override resetExpandedDomain(): void {
         this._expandedYDomain = null;
+        this._expandedFacetY = null;
+    }
+
+    /**
+     * Facet cells can fit their own value (Y) axis and their own
+     * category (X) window. Only a facet-grid build has the per-split
+     * extents — any other frame answers "neither".
+     */
+    override facetAxisIndependence(): { x: boolean; y: boolean } {
+        if (!this._facetActive) {
+            return { x: false, y: false };
+        }
+
+        const axes = this.configuredFacetAxes();
+        return {
+            x: axes.x && this._facetCatSpans !== null,
+            y: axes.y && this._facetYRanges !== null,
+        };
     }
 
     protected destroyInternal(): void {

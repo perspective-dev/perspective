@@ -38,6 +38,8 @@ import {
 import { getHoveredBar, formatBarCategoryPath } from "./series-interact.ts";
 import { computeNiceTicks, stepTickFormatter } from "../../layout/ticks.ts";
 import {
+    renderCellXAxis,
+    renderCellYAxis,
     renderOuterXAxis,
     renderOuterYAxis,
     type AxisDomain,
@@ -63,6 +65,11 @@ import {
     leftColumnLayouts,
     type FacetGrid,
 } from "../../layout/facet-grid.ts";
+import {
+    facetCategoryWindow,
+    isUsableRange,
+    type FacetDomain,
+} from "../../layout/facet-axes.ts";
 import {
     buildRidgeStack,
     pinRidgeRows,
@@ -514,6 +521,11 @@ export function renderBarFrame(
         }
     }
 
+    // Per-facet base domains belong to one faceted frame; only
+    // `renderFacetedBarFrame` re-fills them, so a ridgeline or
+    // single-plot frame never leaves stale ones for the zoom router.
+    chart._facetBaseDomains.length = 0;
+
     if (
         chart._ridgeline &&
         chart._facetActive &&
@@ -524,6 +536,8 @@ export function renderBarFrame(
             numericCat,
             cssWidth,
             cssHeight,
+            catMin,
+            catMax,
             visCatMin,
             visCatMax,
             visValMin,
@@ -544,6 +558,8 @@ export function renderBarFrame(
             numericCat,
             cssWidth,
             cssHeight,
+            catMin,
+            catMax,
             visCatMin,
             visCatMax,
             visValMin,
@@ -1007,6 +1023,10 @@ interface FacetedFrameCtx {
     numericCat: boolean;
     cssWidth: number;
     cssHeight: number;
+
+    /** Unzoomed category range shared by every split. */
+    catMin: number;
+    catMax: number;
     visCatMin: number;
     visCatMax: number;
     visValMin: number;
@@ -1030,6 +1050,11 @@ interface FacetedFrameCtx {
  * is shared: `syncFacetZoomLayouts` keeps the single controller's
  * layout on cell 0, and every facet renders the same visible window.
  *
+ * `facet_axis_mode` frees either side per facet (see
+ * {@link resolveFacetWindows}): that side then gets its own window,
+ * ticks and axis in every cell, and the one zoom state is applied to
+ * each cell's own base, so cells zoom by the same proportion.
+ *
  * Known limitation: the grid reserves no outer band for a secondary
  * value axis, so dual-axis series project correctly inside each facet
  * but the right-axis chrome is suppressed (`_lastAltYDomain = null`).
@@ -1042,18 +1067,9 @@ function renderFacetedBarFrame(
     const gl = glManager.gl;
     const dpr = glManager.dpr;
     const theme = chart._resolveTheme();
-    const {
-        horizontal,
-        numericCat,
-        cssWidth,
-        cssHeight,
-        visCatMin,
-        visCatMax,
-        visValMin,
-        visValMax,
-        visRightMin,
-        visRightMax,
-    } = ctx;
+    const { horizontal, numericCat, cssWidth, cssHeight } = ctx;
+    const { visCatMin, visCatMax, visRightMin, visRightMax } = ctx;
+    let { visValMin, visValMax } = ctx;
 
     const hasCatLabel = chart._effectiveGroupBy.length > 0;
     const valueCatDomain = chart._leftValueCategoryDomain;
@@ -1066,11 +1082,17 @@ function renderFacetedBarFrame(
     // aggregate, so only multiple aggregates warrant a legend.
     const hasLegend = chart._aggregates.length > 1;
 
+    // Sides every facet resolves on its own (`facet_axis_mode`).
+    const { indepVal, indepCat } = facetAxisSides(chart);
+
     // `buildFacetGrid` axis modes are named in CANVAS orientation
     // (x = bottom band, y = left band); map the logical category /
-    // value sides onto them per chart orientation.
-    const catAxisMode = numericCat ? ("outer" as const) : ("cell" as const);
-    const valAxisMode = valueCatActive ? ("cell" as const) : ("outer" as const);
+    // value sides onto them per chart orientation. A side the facets
+    // resolve on their own has no single domain for an outer band.
+    const catAxisMode =
+        numericCat && !indepCat ? ("outer" as const) : ("cell" as const);
+    const valAxisMode =
+        valueCatActive || indepVal ? ("cell" as const) : ("outer" as const);
 
     const grid: FacetGrid = buildFacetGrid(chart._splitPrefixes, {
         cssWidth,
@@ -1093,6 +1115,23 @@ function renderFacetedBarFrame(
     }
 
     chart.syncFacetZoomLayouts(grid.cells);
+
+    // Per-facet windows, or `null` when every facet shares the frame's
+    // single window (the default).
+    const windows = resolveFacetWindows(
+        chart,
+        ctx,
+        grid.cells.length,
+        indepVal,
+        indepCat,
+    );
+
+    if (windows && !indepVal) {
+        // The value axis is still shared: `resolveFacetWindows` gave
+        // every facet the same value window, which the outer band shows.
+        visValMin = windows[0].valMin;
+        visValMax = windows[0].valMax;
+    }
 
     const leftValueTicks = computeNiceTicks(visValMin, visValMax, 6);
     const catTicks = numericCat
@@ -1124,15 +1163,29 @@ function renderFacetedBarFrame(
         const cell = grid.cells[p];
         const layout = cell.layout;
 
+        // This facet's window: its own when the frame resolves facets
+        // one by one, else the frame's single shared window.
+        const w = windows ? windows[p] : null;
+        const cMin = w ? w.catMin : visCatMin;
+        const cMax = w ? w.catMax : visCatMax;
+        const vMin = w ? w.valMin : visValMin;
+        const vMax = w ? w.valMax : visValMax;
+        const cellValueTicks =
+            w && indepVal ? computeNiceTicks(vMin, vMax, 6) : leftValueTicks;
+        const cellCatTicks =
+            w && indepCat && numericCat
+                ? computeNiceTicks(cMin, cMax, 6)
+                : catTicks;
+
         // Same projection args as the single-plot path, on the cell's
         // layout. Seeds the cell's padded domain, which the deferred
         // gridline closure, chrome overlay, and hover hit-test read.
         const projLeft = horizontal
             ? layout.buildProjectionMatrix(
-                  visValMin,
-                  visValMax,
-                  visCatMax,
-                  visCatMin,
+                  vMin,
+                  vMax,
+                  cMax,
+                  cMin,
                   "x",
                   requireZero,
                   undefined,
@@ -1140,10 +1193,10 @@ function renderFacetedBarFrame(
                   chart._categoryOrigin,
               )
             : layout.buildProjectionMatrix(
-                  visCatMin,
-                  visCatMax,
-                  visValMin,
-                  visValMax,
+                  cMin,
+                  cMax,
+                  vMin,
+                  vMax,
                   "y",
                   requireZero,
                   undefined,
@@ -1152,26 +1205,56 @@ function renderFacetedBarFrame(
               );
 
         let projRight = projLeft;
+        let paddedRightMin: number | undefined;
+        let paddedRightMax: number | undefined;
         if (hasRight) {
             const savedPadXMin = layout.paddedXMin;
             const savedPadXMax = layout.paddedXMax;
             const savedPadYMin = layout.paddedYMin;
             const savedPadYMax = layout.paddedYMax;
             projRight = layout.buildProjectionMatrix(
-                visCatMin,
-                visCatMax,
-                visRightMin,
-                visRightMax,
+                cMin,
+                cMax,
+                w ? w.rightMin : visRightMin,
+                w ? w.rightMax : visRightMax,
                 "y",
                 requireZero,
                 undefined,
                 chart._categoryOrigin,
                 0,
             );
+            paddedRightMin = layout.paddedYMin;
+            paddedRightMax = layout.paddedYMax;
             layout.paddedXMin = savedPadXMin;
             layout.paddedXMax = savedPadXMax;
             layout.paddedYMin = savedPadYMin;
             layout.paddedYMax = savedPadYMax;
+        }
+
+        if (w) {
+            // What this cell was drawn with, for the chrome overlay and
+            // the hover paths (canvas orientation).
+            cell.frame = horizontal
+                ? {
+                      xMin: vMin,
+                      xMax: vMax,
+                      yMin: cMin,
+                      yMax: cMax,
+                      xTicks: cellValueTicks,
+                      yTicks: cellCatTicks,
+                  }
+                : {
+                      xMin: cMin,
+                      xMax: cMax,
+                      yMin: vMin,
+                      yMax: vMax,
+                      xTicks: cellCatTicks,
+                      yTicks: cellValueTicks,
+                  };
+            if (paddedRightMin !== undefined && paddedRightMax !== undefined) {
+                cell.frame.rightMin = paddedRightMin;
+                cell.frame.rightMax = paddedRightMax;
+            }
         }
 
         if (gridlineCanvas) {
@@ -1179,8 +1262,8 @@ function renderFacetedBarFrame(
                 renderBarGridlinesCell(
                     gridlineCanvas,
                     layout,
-                    leftValueTicks,
-                    catTicks ?? catDomain,
+                    cellValueTicks,
+                    cellCatTicks ?? catDomain,
                     theme,
                     dpr,
                     horizontal,
@@ -1214,6 +1297,215 @@ function renderFacetedBarFrame(
     chart._lastAltYTicks = null;
     chart._lastCatTicks = catTicks;
     chart._defer2D(() => renderBarChromeOverlay(chart));
+}
+
+/**
+ * One facet's visible window in LOGICAL coordinates (category, value,
+ * secondary value) — after zoom, auto-fit and `include_zero`.
+ */
+interface FacetWindow {
+    catMin: number;
+    catMax: number;
+    valMin: number;
+    valMax: number;
+    rightMin: number;
+    rightMax: number;
+}
+
+/**
+ * The logical sides (value / category) the facets of the current build
+ * resolve on their own, from `facet_axis_mode`. Both `false` outside a
+ * facet-grid build.
+ */
+function facetAxisSides(chart: SeriesChart): {
+    indepVal: boolean;
+    indepCat: boolean;
+} {
+    const axes = chart.facetAxisIndependence();
+    return chart._isHorizontal
+        ? { indepVal: axes.x, indepCat: axes.y }
+        : { indepVal: axes.y, indepCat: axes.x };
+}
+
+/**
+ * Resolve every facet's own window for a frame with an independent
+ * side, mirroring the shared prologue of `renderBarFrame` per facet:
+ *
+ *  1. base window — the facet's own value range (`indepVal`) and its
+ *     own first-to-last category span (`indepCat`), each falling back
+ *     to the shared extent when the facet has none usable;
+ *  2. the chart's single zoom state applied to that base, so every
+ *     facet zooms by the same proportion of its own range;
+ *  3. `series_zoom_mode: "dynamic"` refit over the facet's visible
+ *     categories, from that facet's records only;
+ *  4. `include_zero`.
+ *
+ * With `indepCat` alone the value axis stays shared, so every facet
+ * gets ONE value window: the union of the per-facet refits (each facet
+ * shows a different category window, so the shared prologue's single
+ * refit would not cover them).
+ *
+ * Also publishes each base on `chart._facetBaseDomains` for the zoom
+ * router. Returns `null` (and publishes nothing) when no side is
+ * independent — the caller then uses the shared window untouched.
+ */
+function resolveFacetWindows(
+    chart: SeriesChart,
+    ctx: FacetedFrameCtx,
+    count: number,
+    indepVal: boolean,
+    indepCat: boolean,
+): FacetWindow[] | null {
+    chart._facetBaseDomains.length = 0;
+    if (!indepVal && !indepCat) {
+        return null;
+    }
+
+    const { horizontal, numericCat } = ctx;
+    const zc = chart._zoomController;
+    const leftRanges = indepVal ? chart._facetLeftRanges : null;
+    const rightRanges = indepVal ? chart._facetRightRanges : null;
+    const sharedLeft = chart._leftDomain;
+    const sharedRight = chart._rightDomain;
+    const halfBand = numericCat
+        ? (chart._numericCategoryDomain?.bandWidth ?? 0) / 2
+        : 0.5;
+
+    // Same gate as the shared prologue: refit only once the category
+    // axis is itself zoomed.
+    const catZoomed =
+        !!zc && (horizontal ? !zc.isYDefault() : !zc.isXDefault());
+    const refit = chart._autoFitValue && catZoomed;
+
+    let unionLeftMin = Infinity;
+    let unionLeftMax = -Infinity;
+    let unionRightMin = Infinity;
+    let unionRightMax = -Infinity;
+
+    const windows: FacetWindow[] = [];
+    for (let p = 0; p < count; p++) {
+        const span = indepCat
+            ? facetCategoryWindow(
+                  chart._facetCatSpans,
+                  p,
+                  chart._categoryPositions,
+                  halfBand,
+              )
+            : null;
+        const catMin = span ? span.min : ctx.catMin;
+        const catMax = span ? span.max : ctx.catMax;
+
+        let valMin = sharedLeft.min;
+        let valMax = sharedLeft.max;
+        if (
+            leftRanges &&
+            p < leftRanges.count &&
+            isUsableRange(leftRanges.min[p], leftRanges.max[p])
+        ) {
+            valMin = leftRanges.min[p];
+            valMax = leftRanges.max[p];
+        }
+
+        let rightMin = sharedRight ? sharedRight.min : 0;
+        let rightMax = sharedRight ? sharedRight.max : 1;
+        if (
+            rightRanges &&
+            p < rightRanges.count &&
+            isUsableRange(rightRanges.min[p], rightRanges.max[p])
+        ) {
+            rightMin = rightRanges.min[p];
+            rightMax = rightRanges.max[p];
+        }
+
+        const base: FacetDomain = horizontal
+            ? { xMin: valMin, xMax: valMax, yMin: catMin, yMax: catMax }
+            : { xMin: catMin, xMax: catMax, yMin: valMin, yMax: valMax };
+        chart._facetBaseDomains[p] = base;
+
+        const vis = zc ? zc.visibleDomainFor(base) : base;
+        const w: FacetWindow = horizontal
+            ? {
+                  catMin: vis.yMin,
+                  catMax: vis.yMax,
+                  valMin: vis.xMin,
+                  valMax: vis.xMax,
+                  rightMin,
+                  rightMax,
+              }
+            : {
+                  catMin: vis.xMin,
+                  catMax: vis.xMax,
+                  valMin: vis.yMin,
+                  valMax: vis.yMax,
+                  rightMin,
+                  rightMax,
+              };
+
+        if (refit) {
+            const fit = computeVisibleValueExtent(chart, w.catMin, w.catMax, p);
+            if (indepVal) {
+                if (fit.hasLeft) {
+                    w.valMin = fit.leftMin;
+                    w.valMax = fit.leftMax;
+                }
+
+                if (sharedRight && fit.hasRight) {
+                    w.rightMin = fit.rightMin;
+                    w.rightMax = fit.rightMax;
+                }
+            } else {
+                if (fit.hasLeft) {
+                    unionLeftMin = Math.min(unionLeftMin, fit.leftMin);
+                    unionLeftMax = Math.max(unionLeftMax, fit.leftMax);
+                }
+
+                if (fit.hasRight) {
+                    unionRightMin = Math.min(unionRightMin, fit.rightMin);
+                    unionRightMax = Math.max(unionRightMax, fit.rightMax);
+                }
+            }
+        }
+
+        windows.push(w);
+    }
+
+    const includeZero = chart._pluginConfig.include_zero;
+    for (const w of windows) {
+        if (!indepVal) {
+            if (unionLeftMin <= unionLeftMax) {
+                w.valMin = unionLeftMin;
+                w.valMax = unionLeftMax;
+            }
+
+            if (sharedRight && unionRightMin <= unionRightMax) {
+                w.rightMin = unionRightMin;
+                w.rightMax = unionRightMax;
+            }
+        }
+
+        // `include_zero` is absolute — see the shared prologue.
+        if (includeZero) {
+            if (w.valMin > 0) {
+                w.valMin = 0;
+            }
+
+            if (w.valMax < 0) {
+                w.valMax = 0;
+            }
+
+            if (sharedRight) {
+                if (w.rightMin > 0) {
+                    w.rightMin = 0;
+                }
+
+                if (w.rightMax < 0) {
+                    w.rightMax = 0;
+                }
+            }
+        }
+    }
+
+    return windows;
 }
 
 /**
@@ -1579,6 +1871,25 @@ function renderFacetedBarChromeOverlay(chart: SeriesChart): void {
     );
     const catFmt = chart.getColumnFormatter(chart._groupBy[0], "tick");
 
+    const numericCatAxisDomain: AxisDomain | null = numericCat
+        ? {
+              min: chart._numericCategoryDomain!.min,
+              max: chart._numericCategoryDomain!.max,
+              isDate: chart._numericCategoryDomain!.isDate,
+              label: chart._numericCategoryDomain!.label,
+              dateModifiers: chart._numericCategoryDomain!.dateModifiers,
+          }
+        : null;
+
+    // A numeric side with no outer band is one the facets resolve on
+    // their own (`facet_axis_mode`): it paints per cell, from the
+    // window and ticks the frame stamped on `cell.frame`.
+    const xOuter = grid.outerXAxisRect !== undefined;
+    const yOuter = grid.outerYAxisRect !== undefined;
+    const cellCatAxis =
+        numericCatAxisDomain !== null && !(horizontal ? yOuter : xOuter);
+    const cellValueAxis = !valueCatActive && !(horizontal ? xOuter : yOuter);
+
     for (const cell of grid.cells) {
         const layout = cell.layout;
         const plot = layout.plotRect;
@@ -1616,20 +1927,42 @@ function renderFacetedBarChromeOverlay(chart: SeriesChart): void {
             }
         }
 
+        // Canvas-X numeric axis of this cell: the value axis on X Bar,
+        // the numeric category axis otherwise.
+        const f = cell.frame;
+        if (horizontal ? cellValueAxis : cellCatAxis) {
+            const base = horizontal ? valueDomain : numericCatAxisDomain!;
+            renderCellXAxis(
+                canvas,
+                f ? { ...base, min: f.xMin, max: f.xMax } : base,
+                layout,
+                f?.xTicks ?? (horizontal ? valueTicks : chart._lastCatTicks!),
+                theme,
+                horizontal ? true : hasCatLabel,
+                dpr,
+                horizontal ? valueFmt : catFmt,
+            );
+        }
+
+        // Canvas-Y numeric axis of this cell, mirrored.
+        if (horizontal ? cellCatAxis : cellValueAxis) {
+            const base = horizontal ? numericCatAxisDomain! : valueDomain;
+            renderCellYAxis(
+                canvas,
+                f ? { ...base, min: f.yMin, max: f.yMax } : base,
+                layout,
+                f?.yTicks ?? (horizontal ? chart._lastCatTicks! : valueTicks),
+                theme,
+                horizontal ? hasCatLabel : true,
+                dpr,
+                horizontal ? catFmt : valueFmt,
+            );
+        }
+
         if (cell.titleRect) {
             drawFacetTitle(canvas, cell.label, cell.titleRect, theme, dpr);
         }
     }
-
-    const numericCatAxisDomain: AxisDomain | null = numericCat
-        ? {
-              min: chart._numericCategoryDomain!.min,
-              max: chart._numericCategoryDomain!.max,
-              isDate: chart._numericCategoryDomain!.isDate,
-              label: chart._numericCategoryDomain!.label,
-              dateModifiers: chart._numericCategoryDomain!.dateModifiers,
-          }
-        : null;
 
     if (!horizontal) {
         if (numericCatAxisDomain && grid.outerXAxisRect) {
@@ -2005,7 +2338,13 @@ function renderBarTooltipCanvas(chart: SeriesChart): void {
             ? chart._isHorizontal
                 ? layout.dataToPixel(anchorV, b.xCenter)
                 : layout.dataToPixel(b.xCenter, anchorV)
-            : rightAxisDataToPixel(chart, b.xCenter, anchorV, layout);
+            : rightAxisDataToPixel(
+                  chart,
+                  b.xCenter,
+                  anchorV,
+                  layout,
+                  b.splitIdx,
+              );
 
     const lines = buildBarTooltipLines(chart, b);
     const theme = chart._resolveTheme();
@@ -2016,8 +2355,23 @@ function renderBarTooltipCanvas(chart: SeriesChart): void {
             ? chart._isHorizontal
                 ? layout.dataToPixel(b.y1, b.xCenter)
                 : layout.dataToPixel(b.xCenter, b.y1)
-            : rightAxisDataToPixel(chart, b.xCenter, b.y1, layout);
+            : rightAxisDataToPixel(chart, b.xCenter, b.y1, layout, b.splitIdx);
     const indicators: AxisIndicator[] = [];
+
+    // Ticks of the record's own facet cell when the frame resolved
+    // facets one by one — they set the label precision — else the
+    // chart's shared ticks.
+    const frame = chart._facetGrid?.cells[b.splitIdx]?.frame;
+    const catTicks = frame
+        ? chart._isHorizontal
+            ? frame.yTicks
+            : frame.xTicks
+        : chart._lastCatTicks;
+    const primaryTicks = frame
+        ? chart._isHorizontal
+            ? frame.xTicks
+            : frame.yTicks
+        : chart._lastYTicks;
 
     let categoryText: string;
     if (
@@ -2029,7 +2383,7 @@ function renderBarTooltipCanvas(chart: SeriesChart): void {
             chart.getColumnFormatter(chart._groupBy[0], "tick") ??
             stepTickFormatter(
                 chart._numericCategoryDomain?.isDate,
-                chart._lastCatTicks,
+                catTicks,
                 chart._numericCategoryDomain?.dateModifiers,
             );
         categoryText = catFmt(chart._categoryPositions[b.catIdx]);
@@ -2048,7 +2402,7 @@ function renderBarTooltipCanvas(chart: SeriesChart): void {
 
     const valueDomain =
         b.axis === 1 ? chart._lastAltYDomain : chart._lastYDomain;
-    const valueTicks = b.axis === 1 ? chart._lastAltYTicks : chart._lastYTicks;
+    const valueTicks = b.axis === 1 ? chart._lastAltYTicks : primaryTicks;
     const valueFmt =
         chart.getColumnFormatter(chart._series[b.seriesId]?.aggName, "tick") ??
         stepTickFormatter(valueDomain?.isDate, valueTicks);
@@ -2080,17 +2434,39 @@ function renderBarTooltipCanvas(chart: SeriesChart): void {
     );
 }
 
+/**
+ * The secondary (right) value-axis window pixels map through. A facet
+ * cell the last frame resolved on its own (`splitIdx` given and the
+ * cell carries a right window) answers with that cell's window;
+ * everything else with the chart's single `_rightDomain`.
+ */
+export function rightAxisWindow(
+    chart: SeriesChart,
+    splitIdx?: number,
+): { min: number; max: number } | null {
+    const frame =
+        splitIdx === undefined
+            ? undefined
+            : chart._facetGrid?.cells[splitIdx]?.frame;
+    if (frame && frame.rightMin !== undefined && frame.rightMax !== undefined) {
+        return { min: frame.rightMin, max: frame.rightMax };
+    }
+
+    return chart._rightDomain;
+}
+
 export function rightAxisDataToPixel(
     chart: SeriesChart,
     x: number,
     y: number,
     layoutOverride?: PlotLayout,
+    splitIdx?: number,
 ): { px: number; py: number } {
     const layout = layoutOverride ?? chart._lastLayout!;
     const { x: px, y: py, width, height } = layout.plotRect;
     const tx =
         (x - layout.paddedXMin) / (layout.paddedXMax - layout.paddedXMin);
-    const r = chart._rightDomain!;
+    const r = rightAxisWindow(chart, splitIdx)!;
     const ty = (y - r.min) / (r.max - r.min);
     return { px: px + tx * width, py: py + (1 - ty) * height };
 }
@@ -2113,11 +2489,17 @@ export function rightAxisDataToPixel(
  * Cache lifetime: reset on data upload ([bar.ts] `uploadAndRender`)
  * and legend toggle ([bar-interact.ts] `handleBarLegendClick`). Any
  * other mutation that affects the bar set must also null the cache.
+ *
+ * `split` (a `splitIdx`) restricts the extent to one facet's records,
+ * memoized per facet on `chart._facetAutoFitCaches`. It needs the
+ * per-split buckets, which `ensureCatExtents` builds whenever a facet
+ * side is independent; omitted, the extent spans every split.
  */
 function computeVisibleValueExtent(
     chart: SeriesChart,
     visCatMin: number,
     visCatMax: number,
+    split = -1,
 ): {
     leftMin: number;
     leftMax: number;
@@ -2126,7 +2508,10 @@ function computeVisibleValueExtent(
     rightMax: number;
     hasRight: boolean;
 } {
-    const cache = chart._autoFitCache;
+    const cache =
+        split < 0
+            ? chart._autoFitCache
+            : (chart._facetAutoFitCaches[split] ?? null);
     if (
         cache &&
         cache.catMin === visCatMin &&
@@ -2184,29 +2569,39 @@ function computeVisibleValueExtent(
         const rMax = buckets.rightMax;
         const hL = buckets.hasLeft;
         const hR = buckets.hasRight;
+
+        // A category owns `stride` consecutive slots (one per split
+        // when bucketed per facet, else one). Read the requested
+        // split's slot, or all of them for the every-split extent.
+        const stride = buckets.stride;
+        const oneSplit = split >= 0 && split < stride;
         for (let i = lo; i <= hi; i++) {
-            if (hL[i]) {
-                if (lMin[i] < leftMin) {
-                    leftMin = lMin[i];
+            const from = oneSplit ? i * stride + split : i * stride;
+            const to = oneSplit ? from + 1 : from + stride;
+            for (let j = from; j < to; j++) {
+                if (hL[j]) {
+                    if (lMin[j] < leftMin) {
+                        leftMin = lMin[j];
+                    }
+
+                    if (lMax[j] > leftMax) {
+                        leftMax = lMax[j];
+                    }
+
+                    hasLeft = true;
                 }
 
-                if (lMax[i] > leftMax) {
-                    leftMax = lMax[i];
+                if (hR[j]) {
+                    if (rMin[j] < rightMin) {
+                        rightMin = rMin[j];
+                    }
+
+                    if (rMax[j] > rightMax) {
+                        rightMax = rMax[j];
+                    }
+
+                    hasRight = true;
                 }
-
-                hasLeft = true;
-            }
-
-            if (hR[i]) {
-                if (rMin[i] < rightMin) {
-                    rightMin = rMin[i];
-                }
-
-                if (rMax[i] > rightMax) {
-                    rightMax = rMax[i];
-                }
-
-                hasRight = true;
             }
         }
     }
@@ -2226,7 +2621,12 @@ function computeVisibleValueExtent(
     next.rightMin = rightMin;
     next.rightMax = rightMax;
     next.hasRight = hasRight;
-    chart._autoFitCache = next;
+    if (split < 0) {
+        chart._autoFitCache = next;
+    } else {
+        chart._facetAutoFitCaches[split] = next;
+    }
+
     return next;
 }
 
@@ -2303,10 +2703,19 @@ function ensureCatExtents(
     const N = chart._numCategories;
     let buckets = chart._catExtents;
 
-    const sameCapacity = buckets && buckets.leftMin.length >= N;
+    // One slot per category, or one per (category, split) when a facet
+    // side is independent and each facet refits on its own. A series
+    // lands in slot `catIdx * stride + splitIdx` (`seriesId % P`).
+    const { indepVal, indepCat } = facetAxisSides(chart);
+    const stride =
+        indepVal || indepCat ? Math.max(1, chart._splitPrefixes.length) : 1;
+    const slots = N * stride;
+
+    const sameCapacity = buckets && buckets.leftMin.length >= slots;
     if (
         buckets &&
         sameCapacity &&
+        buckets.stride === stride &&
         chart._catExtentsHidden === chart._hiddenSeries
     ) {
         return buckets;
@@ -2314,23 +2723,25 @@ function ensureCatExtents(
 
     if (!buckets || !sameCapacity) {
         buckets = {
-            leftMin: new Float64Array(N),
-            leftMax: new Float64Array(N),
-            rightMin: new Float64Array(N),
-            rightMax: new Float64Array(N),
-            hasLeft: new Uint8Array(N),
-            hasRight: new Uint8Array(N),
+            leftMin: new Float64Array(slots),
+            leftMax: new Float64Array(slots),
+            rightMin: new Float64Array(slots),
+            rightMax: new Float64Array(slots),
+            hasLeft: new Uint8Array(slots),
+            hasRight: new Uint8Array(slots),
             n: N,
+            stride,
         };
         chart._catExtents = buckets;
     } else {
         buckets.n = N;
+        buckets.stride = stride;
     }
 
-    // Initialize every per-cat slot to the empty extent. `Infinity` /
+    // Initialize every slot to the empty extent. `Infinity` /
     // `-Infinity` so that the first contributing bar wins on
     // min/max comparisons.
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < slots; i++) {
         buckets.leftMin[i] = Infinity;
         buckets.leftMax[i] = -Infinity;
         buckets.rightMin[i] = Infinity;
@@ -2351,11 +2762,12 @@ function ensureCatExtents(
             continue;
         }
 
-        const ci = catIdxArr[i];
-        if (ci < 0 || ci >= N) {
+        const cat = catIdxArr[i];
+        if (cat < 0 || cat >= N) {
             continue;
         }
 
+        const ci = stride > 1 ? cat * stride + (seriesIdArr[i] % stride) : cat;
         const y0 = y0Arr[i];
         const y1 = y1Arr[i];
         const lo = y0 < y1 ? y0 : y1;
@@ -2400,11 +2812,14 @@ function ensureCatExtents(
 
             const onRight = s.axis === 1;
             const sid = s.seriesId;
-            for (let ci = 0; ci < N; ci++) {
-                const sampleIdx = ci * S + sid;
+            const slotInCat = stride > 1 ? s.splitIdx : 0;
+            for (let cat = 0; cat < N; cat++) {
+                const sampleIdx = cat * S + sid;
                 if (!((sampleValid[sampleIdx >> 3] >> (sampleIdx & 7)) & 1)) {
                     continue;
                 }
+
+                const ci = cat * stride + slotInCat;
 
                 const v = samples[sampleIdx];
                 if (onRight) {

@@ -209,6 +209,7 @@ perspective-viewer {
     --psp-label--auto-alt-y-axis--content: "محور Y تلقائي";
     --psp-label--facet-mode--content: "وضع التقسيم";
     --psp-label--facet-zoom-mode--content: "وضع التكبير";
+    --psp-label--facet-axis-mode--content: "وضع المحاور";
     --psp-label--series-zoom-mode--content: "وضع تكبير السلسلة";
     --psp-label--line-width-px--content: "عرض الخط";
     --psp-label--line-shape--content: "شكل الخط";

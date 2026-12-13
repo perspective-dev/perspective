@@ -28,6 +28,7 @@ import {
 import { MessageHostSink } from "../interaction/host-sink-message.ts";
 import { CHART_IMPLS } from "../charts/registry.ts";
 import type { PlotLayout } from "../layout/plot-layout.ts";
+import type { FacetDomain } from "../layout/facet-axes.ts";
 import type {
     InitMsg,
     InteractionEvent,
@@ -524,7 +525,13 @@ export class WorkerRenderer {
                     const zc =
                         chart.getZoomControllerForFacet?.(i) ??
                         this.zoomController;
-                    return zc ? { controller: zc, layout: cell.layout } : null;
+
+                    const base = chart._facetBaseDomains?.[i] as
+                        FacetDomain | undefined;
+
+                    return zc
+                        ? { controller: zc, layout: cell.layout, base }
+                        : null;
                 }
             }
 
