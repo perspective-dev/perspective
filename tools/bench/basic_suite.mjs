@@ -56,7 +56,7 @@ perspective_bench.suite(
                 await import("@perspective-dev/client");
             client = await perspective.websocket(path);
             metadata = {
-                version: "5.12.0",
+                version: "5.13.0",
                 version_idx,
             };
         } else {

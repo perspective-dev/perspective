@@ -1,6 +1,23 @@
+# [v5.13.0](https://github.com/perspective-dev/perspective/releases/tag/v5.13.0)
+
+_14 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.12.0...v5.13.0))
+
+**Breaking**
+
+- Add Scoped Registry support [#3317](https://github.com/perspective-dev/perspective/pull/3317)
+
+Features
+
+- Independent Panel and Workspace themes [#3320](https://github.com/perspective-dev/perspective/pull/3320)
+- Add robyn handler, move handler response to dedicated thread [#3319](https://github.com/perspective-dev/perspective/pull/3319)
+
+Misc
+
+- Faster builds [#3318](https://github.com/perspective-dev/perspective/pull/3318)
+
 # [v5.12.0](https://github.com/perspective-dev/perspective/releases/tag/v5.12.0)
 
-_7 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.11.0...v5.12.0))
+_6 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.11.0...v5.12.0))
 
 Features
 

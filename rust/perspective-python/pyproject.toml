@@ -80,7 +80,7 @@ robyn = ["robyn>=0.88,<1"]
 
 [tool.maturin]
 module-name = "perspective"
-data = "perspective_python-5.12.0.data"
+data = "perspective_python-5.13.0.data"
 features = ["pyo3/extension-module"]
 include = [
     { path = "perspective/*libpsp.so", format = "wheel" },
