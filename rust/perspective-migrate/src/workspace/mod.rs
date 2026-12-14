@@ -57,6 +57,7 @@ pub(crate) const STEPS: &[Step] = &[
 const WORKSPACE_KEYS: &[&str] = &[
     "version",
     "active",
+    "theme",
     "layout",
     "panels",
     "derived_tables",

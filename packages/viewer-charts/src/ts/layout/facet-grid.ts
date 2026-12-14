@@ -10,6 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+import type { FacetFrame } from "./facet-axes.ts";
 import { PlotLayout, type PlotRect } from "./plot-layout.ts";
 
 /**
@@ -95,6 +96,13 @@ export interface FacetCell {
     titleRect?: PlotRect;
     isLeftEdge: boolean;
     isBottomEdge: boolean;
+
+    /**
+     * The domain and ticks this cell was last drawn with, stamped by a
+     * faceted render pass that resolves its axes per cell. Unset when
+     * every cell shares the chart's single domain.
+     */
+    frame?: FacetFrame;
 }
 
 export interface FacetGrid {

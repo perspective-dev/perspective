@@ -237,6 +237,9 @@ pub enum PerspectiveViewerMsg {
     UpdateRenderer(Box<RendererProps>),
     UpdatePresentation(Box<PresentationProps>),
 
+    /// A panel's theme or the workspace theme changed.
+    UpdateTheme(Box<PresentationProps>),
+
     /// Update only `is_settings_open` in the presentation snapshot without
     /// touching `available_themes` (which requires async data).
     UpdateSettingsOpen(bool),

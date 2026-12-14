@@ -14,7 +14,7 @@ mod column_locator;
 mod props;
 mod sheets;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Deref;
 use std::rc::Rc;
@@ -63,6 +63,19 @@ impl DragState {
     }
 }
 
+/// The theme of the element's own interface, as opposed to a panel's.
+enum WorkspaceTheme {
+    /// The first registered theme.
+    Default,
+
+    /// The host's authored `theme` attribute, not yet checked against the
+    /// registry.
+    Authored(String),
+
+    /// A theme set through `restoreWorkspace()` or the theme menu.
+    Chosen(String),
+}
+
 /// Actual presentations tate struct with some fields hidden.
 pub struct PresentationHandle {
     viewer_elem: HtmlElement,
@@ -83,9 +96,10 @@ pub struct PresentationHandle {
     /// racing their own.
     theme_init: Mutex<()>,
 
-    /// Whether the host's theme was ever EXPLICITLY chosen — authored as a
-    /// `theme` attribute, or set by name through [`Self::set_theme_name`].
-    theme_selected: Cell<bool>,
+    workspace_theme: RefCell<WorkspaceTheme>,
+
+    /// A workspace theme shown but not yet chosen.
+    workspace_theme_preview: RefCell<Option<String>>,
 
     palette: RefCell<BTreeMap<String, String>>,
     is_settings_open: RefCell<bool>,
@@ -185,7 +199,11 @@ impl Presentation {
             agent: Default::default(),
             themes: Default::default(),
             theme_init: Default::default(),
-            theme_selected: Cell::new(elem.get_attribute("theme").is_some()),
+            workspace_theme: RefCell::new(match elem.get_attribute("theme") {
+                Some(theme) => WorkspaceTheme::Authored(theme),
+                None => WorkspaceTheme::Default,
+            }),
+            workspace_theme_preview: Default::default(),
             palette: Default::default(),
             is_workspace: Default::default(),
             settings_open_changed: Default::default(),
@@ -438,7 +456,17 @@ impl Presentation {
     }
 
     async fn init(self) -> ApiResult<()> {
-        self.set_theme_attribute(self.get_selected_theme_name().await.as_deref())
+        let available = self.get_available_themes().await?;
+        let unknown = matches!(
+            &*self.0.workspace_theme.borrow(),
+            WorkspaceTheme::Authored(name) if !available.contains(name)
+        );
+
+        if unknown {
+            *self.0.workspace_theme.borrow_mut() = WorkspaceTheme::Default;
+        }
+
+        self.stamp_workspace_theme()
     }
 
     /// Get the available theme names from the browser environment by parsing
@@ -478,134 +506,109 @@ impl Presentation {
         changed
     }
 
-    pub async fn get_selected_theme_config(
-        &self,
-    ) -> ApiResult<(PtrEqRc<Vec<String>>, Option<usize>)> {
-        let themes = self.get_available_themes().await?;
-        let name = self.0.viewer_elem.get_attribute("theme");
-        let index = name
-            .and_then(|x| themes.iter().position(|y| y == &x))
-            .or(if !themes.is_empty() { Some(0) } else { None });
-
-        Ok((themes, index))
+    /// The workspace theme as explicitly set, which `saveWorkspace()` records.
+    pub fn workspace_theme(&self) -> Option<String> {
+        match &*self.0.workspace_theme.borrow() {
+            WorkspaceTheme::Default => None,
+            WorkspaceTheme::Authored(theme) | WorkspaceTheme::Chosen(theme) => Some(theme.clone()),
+        }
     }
 
-    /// Returns the currently applied theme, or the default theme if no theme
-    /// has been set and themes are detected in the `document`, or `None` if
-    /// no themes are available.
-    pub async fn get_selected_theme_name(&self) -> Option<String> {
-        let (themes, index) = self.get_selected_theme_config().await.ok()?;
-        index.and_then(|x| themes.get(x).cloned())
-    }
-
-    /// The theme a NEW panel is born with: the host's if it has one, else
-    /// the registry default. Synchronous, because panel creation is — the
-    /// registry fallback is `None` until the registry first parses, which
-    /// [`crate::tasks::seed_panel_theme`] fills in.
-    pub fn active_theme_name_sync(&self) -> Option<String> {
-        self.0
-            .viewer_elem
-            .get_attribute("theme")
+    /// The workspace theme in effect, which is `None` only until the registry
+    /// first parses with no theme set.
+    pub fn workspace_theme_name_sync(&self) -> Option<String> {
+        self.workspace_theme()
             .or_else(|| self.0.themes.borrow().as_ref()?.first().cloned())
     }
 
-    /// The registry default — the FIRST registered theme, which a panel or
-    /// host resolves to only when it has no theme of its own. `None` if no
-    /// themes exist.
+    /// The theme the host shows, which a panel with no theme of its own also
+    /// shows: the preview, else the workspace theme in effect.
+    pub fn shown_workspace_theme(&self) -> Option<String> {
+        self.0
+            .workspace_theme_preview
+            .borrow()
+            .clone()
+            .or_else(|| self.workspace_theme_name_sync())
+    }
+
+    /// The first registered theme, or `None` if no themes exist.
     pub async fn get_default_theme_name(&self) -> Option<String> {
         self.get_available_themes().await.ok()?.first().cloned()
     }
 
-    fn set_theme_attribute(&self, theme: Option<&str>) -> ApiResult<()> {
+    /// Write the host's `theme` attribute from [`Self::shown_workspace_theme`].
+    fn stamp_workspace_theme(&self) -> ApiResult<()> {
         stamp_page_color_scheme(&self.0.viewer_elem);
-        if let Some(theme) = theme {
-            Ok(self.0.viewer_elem.set_attribute("theme", theme)?)
-        } else {
-            Ok(self.0.viewer_elem.remove_attribute("theme")?)
+        match self.shown_workspace_theme() {
+            Some(theme) if self.0.viewer_elem.get_attribute("theme").as_ref() != Some(&theme) => {
+                Ok(self.0.viewer_elem.set_attribute("theme", &theme)?)
+            },
+            Some(_) => Ok(()),
+            None => Ok(self.0.viewer_elem.remove_attribute("theme")?),
         }
     }
 
-    pub async fn reset_theme(&self) -> ApiResult<()> {
-        *self.0.is_workspace.borrow_mut() = None;
-        self.set_theme_name(None).await?;
-        Ok(())
+    /// Set the workspace theme, or `None` for the first registered theme,
+    /// stamping the host synchronously.
+    ///
+    /// # Returns
+    /// Whether the workspace theme changed.
+    pub fn set_workspace_theme(&self, theme: Option<String>) -> ApiResult<bool> {
+        let changed = self.workspace_theme() != theme;
+        *self.0.workspace_theme.borrow_mut() = match theme {
+            Some(theme) => WorkspaceTheme::Chosen(theme),
+            None => WorkspaceTheme::Default,
+        };
+
+        self.0.workspace_theme_preview.borrow_mut().take();
+        self.stamp_workspace_theme()?;
+        Ok(changed)
     }
 
-    /// Adopt `themes` as the available set, KEEPING the host's theme unless
-    /// it was never explicitly chosen or has left the set — the only two
-    /// cases in which re-ordering the registry may move the viewer.
-    ///
-    /// Always re-stamps; the caller publishes ([`Self::publish_theme_config`])
-    /// once its restyles have resolved, because the available list has
-    /// changed even when the selection has not.
+    /// Show `theme` on the host without choosing it, or `None` to show the
+    /// workspace theme again.
+    pub fn preview_workspace_theme(&self, theme: Option<String>) -> ApiResult<()> {
+        *self.0.workspace_theme_preview.borrow_mut() = theme;
+        self.stamp_workspace_theme()
+    }
+
+    /// Forget the cached answer to whether a `<perspective-workspace>` hosts
+    /// this element.
+    pub fn forget_is_workspace(&self) {
+        *self.0.is_workspace.borrow_mut() = None;
+    }
+
+    /// Adopt `themes` as the available set, keeping the workspace theme unless
+    /// it has left the set.
     ///
     /// @param themes the new set, or `None` to re-parse the document.
     ///
     /// # Returns
-    /// The active theme after the change.
+    /// The workspace theme in effect after the change.
     pub async fn reset_themes(&self, themes: Option<Vec<String>>) -> ApiResult<Option<String>> {
-        let selected = self
-            .0
-            .theme_selected
-            .get()
-            .then(|| self.0.viewer_elem.get_attribute("theme"))
-            .flatten();
-
         self.reset_available_themes(themes).await;
         let available = self.get_available_themes().await?;
-        let kept = selected.filter(|name| available.contains(name));
-        self.0.theme_selected.set(kept.is_some());
-        let active = kept.or_else(|| available.first().cloned());
-        self.set_theme_attribute(active.as_deref())?;
-        Ok(active)
-    }
+        let unknown = matches!(
+            &*self.0.workspace_theme.borrow(),
+            WorkspaceTheme::Authored(name) | WorkspaceTheme::Chosen(name)
+                if !available.contains(name)
+        );
 
-    /// Set the theme by name, or `None` for the default theme.
-    ///
-    /// A NAMED theme's host attribute write is SYNCHRONOUS ("stamp with
-    /// commit") — no await separates the caller's config commit from the
-    /// attribute the document cascade styles, so a slow theme-registry
-    /// init can no longer hold the host on the former theme while e.g. an
-    /// initial `restore()`'s first draw resolves. The registry-dependent
-    /// tail (theme-list resolution + `theme_config_updated`) follows
-    /// asynchronously. `None` (reset to the registry default) still
-    /// resolves through the registry first, as the default name is not
-    /// knowable synchronously on a cold cache.
-    ///
-    /// The attribute is stamped even when the requested name is not (yet)
-    /// a registered theme — matching the prior behavior for unknown
-    /// names, and additionally making an explicitly-requested name that
-    /// HAPPENS to be the registry default explicit on the element (the
-    /// old resolved-selection no-op left it absent).
-    ///
-    /// # Returns
-    /// A `bool` indicating whether the internal state changed.
-    pub async fn set_theme_name(&self, theme: Option<&str>) -> ApiResult<bool> {
-        self.0.theme_selected.set(theme.is_some());
-        if let Some(theme) = theme {
-            if self.0.viewer_elem.get_attribute("theme").as_deref() == Some(theme) {
-                return Ok(false);
-            }
-
-            self.set_theme_attribute(Some(theme))?;
+        if unknown {
+            *self.0.workspace_theme.borrow_mut() = WorkspaceTheme::Default;
         }
 
-        let themes = self.get_available_themes().await?;
-        if theme.is_none() {
-            self.set_theme_attribute(themes.first().map(|x| x.as_str()))?;
-        }
-
-        Ok(true)
+        self.stamp_workspace_theme()?;
+        Ok(self.workspace_theme_name_sync())
     }
 
     /// Publish the `theme_config_updated` snapshot — the available themes
-    /// and the host's current selection — to the component tree.
+    /// and the workspace theme's position in them.
     pub async fn publish_theme_config(&self) -> ApiResult<()> {
         let themes = self.get_available_themes().await?;
+        self.stamp_workspace_theme()?;
         let index = self
-            .0
-            .viewer_elem
-            .get_attribute("theme")
+            .workspace_theme_name_sync()
             .and_then(|active| themes.iter().position(|x| *x == active));
 
         self.theme_config_updated.emit((themes, index));
@@ -948,18 +951,17 @@ impl Presentation {
     /// `available_themes` must be provided by the caller because theme
     /// detection is async and therefore not available synchronously here.
     pub fn to_props(&self, available_themes: PtrEqRc<Vec<String>>) -> PresentationProps {
-        let theme_attr = self.0.viewer_elem.get_attribute("theme");
-        let selected_theme = theme_attr.as_deref().and_then(|name| {
-            available_themes
-                .iter()
-                .find(|x| x.as_str() == name)
-                .cloned()
-        });
+        let own_theme = self
+            .workspace_theme()
+            .filter(|name| available_themes.contains(name));
 
+        let is_workspace_theme_set = own_theme.is_some();
+        let workspace_theme = own_theme.or_else(|| available_themes.first().cloned());
         PresentationProps {
             is_settings_open: self.is_settings_open(),
             available_themes,
-            selected_theme,
+            workspace_theme,
+            is_workspace_theme_set,
             open_column_settings: self.get_open_column_settings(),
             is_workspace: self.get_is_workspace(),
         }

@@ -20,7 +20,6 @@ import "@perspective-dev/viewer/dist/css/monokai.css";
 import "@perspective-dev/viewer/dist/css/vaporwave.css";
 
 // ...
-
 ```
 
 Alternatively, you may use `themes.css`, which bundles all default themes
@@ -72,19 +71,40 @@ const viewer = document.querySelector("perspective-viewer");
 await viewer.restore({ theme: "Pro Dark" });
 ```
 
+### Panel themes and the workspace theme
+
+A `<perspective-viewer>` has a _workspace theme_, which styles its own interface
+(the status bar, the settings and column settings panels, the workspace panel
+and every menu) and every panel that has no theme of its own. It is the
+top-level `theme` of `restoreWorkspace()`, or the `theme` attribute, and
+defaults to the first loaded theme:
+
+```javascript
+await viewer.restoreWorkspace({ theme: "Pro Dark" });
+```
+
+A panel may also be given its own `theme` with `restore()`, which styles that
+panel's visualization and its tab and no longer follows the workspace theme;
+`null` returns the panel to following it:
+
+```javascript
+await viewer.restore({ theme: "Pro Light" }); // this panel only
+await viewer.restore({ theme: null }); // follow the workspace theme again
+```
+
+`save()` writes `theme` only for a panel that has its own.
+
 ## Custom Themes
 
 The best way to write a new theme is to
 [fork and modify an existing theme](https://github.com/perspective-dev/perspective/tree/master/rust/perspective-viewer/src/themes),
-which are _just_ collections of regular CSS variables — Perspective's own
-themes are plain `.css` files, with no preprocessor involved (the one
-exception is the `Pro` family, whose three themes share one `light-dark()`
-palette).
+which are _just_ collections of regular CSS variables — Perspective's own themes
+are plain `.css` files, with no preprocessor involved (the one exception is the
+`Pro` family, whose three themes share one `light-dark()` palette).
 
-`<perspective-viewer>` is
-not "themed" by default and will lack icons and label text in addition to colors
-and fonts, so starting from an empty theme forces you to define _every_
-theme-able variable to get a functional UI.
+`<perspective-viewer>` is not "themed" by default and will lack icons and label
+text in addition to colors and fonts, so starting from an empty theme forces you
+to define _every_ theme-able variable to get a functional UI.
 
 ### Icons and Translation
 
@@ -104,3 +124,77 @@ define Icons and Translation globally as a side-effect. You can still customize
 icons in this mode with rules (of the appropriate specificity), _but_ if you do
 not still remember to define these variables yourself, your theme will not work
 without the base `themes.css` package available.
+
+### Shape, Type and Motion
+
+Beyond colors, a theme can set the following. Each falls back to the built-in
+value when unset.
+
+| Variable                                                     | Applies to                                                                                                                              |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--psp--border-radius`, `--psp-control--border-radius`       | Corner radius of panels and menus, and of controls                                                                                      |
+| `--psp--border-width`, `--psp-panel--border-width`           | Border width of controls, and of floating menus                                                                                         |
+| `--psp-label--font-family`, `--font-size`, `--font-weight`   | UI labels, tabs and buttons                                                                                                             |
+| `--psp-label--letter-spacing`, `--psp-label--text-transform` | UI labels, tabs and buttons                                                                                                             |
+| `--psp-label--<name>--subtitle`                              | Text appended to the label as written (start it with a space), where `<name>` is `group-by`, `split-by`, `sort`, `filter` or `no-table` |
+| `--psp-sidebar--background`                                  | Background of the settings sidebar                                                                                                      |
+| `--psp-icon--color`                                          | Icons, in place of the text color `--psp--color`                                                                                        |
+| `--psp-inverted--background-color`, `--psp-inverted--color`  | Fill and text of a hovered, focused, pressed or open control, in place of `--psp--color` and `--psp--background-color`                  |
+| `--psp-layout--line-color`                                   | Separator lines between panels                                                                                                          |
+| `--psp-layout--padding`, `--psp-layout--line-width`          | Space between a panel's border line and its contents, and the line's width; read from the viewer's own theme, not a panel's             |
+| `--psp-layout--gap`, `--psp-layout--border-radius`           | Space between panels; above `0` each panel draws its own border with this corner radius, in the viewer theme's line color               |
+| `--psp-panel-tab--background`, `--psp-panel-tab--color`      | Panel tab fill and title; `--psp-panel-tab--selected--background` and `--selected--color` for the front tab of a stack                  |
+| `--psp--transition-duration`, `--psp--easing`                | UI transitions                                                                                                                          |
+| `--psp-status-icon--animation-duration`, `--timing-function` | The status indicator's update animation                                                                                                 |
+| `--psp-datagrid--header--color`, `--background`              | Datagrid column headers                                                                                                                 |
+| `--psp-datagrid--header--border-color`, `--border-width`     | The rule beneath the Datagrid column headers                                                                                            |
+| `--psp-datagrid--header--font-family`, `--font-weight`       | Datagrid column headers                                                                                                                 |
+| `--psp-datagrid--miter--gap`, `--psp-datagrid--miter--color` | The gapped borders between Datagrid header groups                                                                                       |
+| `--psp-summary--value--font-family`, `--font-weight`         | Summary tile values                                                                                                                     |
+| `--psp-summary--label--font-family`, `--font-weight`         | Summary tile labels                                                                                                                     |
+| `--psp-summary--label--text-transform`, `--opacity`          | Summary tile labels                                                                                                                     |
+
+### Chart Chrome
+
+Chart axes, gridlines and labels are drawn on a canvas, so they are styled
+through variables rather than CSS rules. Lengths are in `px`.
+
+| Variable                                           | Default      | Effect                                                                            |
+| -------------------------------------------------- | ------------ | --------------------------------------------------------------------------------- |
+| `--psp-charts--gridline--width`                    | `1px`        | Gridline stroke; `0` hides gridlines                                              |
+| `--psp-charts--gridline--dash`                     | `none`       | Dash pattern, e.g. `3 4`                                                          |
+| `--psp-charts--gridline--cap`                      | `butt`       | `round` with a dash of `0 10` draws dots                                          |
+| `--psp-charts--gridline--marks`                    | `none`       | `cross` draws a mark at each tick intersection instead                            |
+| `--psp-charts--gridline--mark-size`                | `8px`        | Span of a mark                                                                    |
+| `--psp-charts--axis-lines--width`                  | `1px`        | Axis line stroke                                                                  |
+| `--psp-charts--axis-ticks--width`, `--length`      | `1px`, `5px` | Tick mark stroke and length                                                       |
+| `--psp-charts--axis-labels--gap`                   | `3px`        | Gap between a tick mark and its label                                             |
+| `--psp-charts--zero-line--color`, `--width`        | none, `1px`  | A line at zero on numeric axes                                                    |
+| `--psp-charts--plot-frame--color`, `--width`       | none, `1px`  | A rectangle around the plot                                                       |
+| `--psp-charts--crosshair--dash`                    | `4 4`        | Dash pattern of the hover crosshair                                               |
+| `--psp-charts--label--font-family`                 | inherits     | Family for axis titles, legend headers and badges                                 |
+| `--psp-charts--<role>--font-size`, `--font-weight` | varies       | `<role>` is `tick`, `axis-label`, `legend`, `legend-header`, `tooltip` or `badge` |
+
+On a chart with one numeric axis, such as a bar chart, registration marks sit
+between categories along the category axis, and are thinned as categories get
+closer together.
+
+Each chart also exposes its three canvas layers as
+[parts](https://developer.mozilla.org/en-US/docs/Web/CSS/::part), bottom to top:
+`gridlines`, `glyphs` and `chrome`. A theme can apply ordinary CSS to them, for
+example a glow on the data or an entry animation:
+
+```css
+perspective-viewer [theme="My Theme"]::part(glyphs) {
+    filter: drop-shadow(0 0 4px rgba(240, 135, 36, 0.55));
+}
+```
+
+### Fonts
+
+A theme that ships its own typeface should declare it with top-level
+`@font-face` rules in the theme stylesheet. Charts render text in a Web Worker,
+which only sees `@font-face` rules that are readable from the page: rules behind
+an `@import`, or in a cross-origin stylesheet without CORS, are styled in the UI
+but fall back to a default face in charts. Font files must be same-origin,
+embedded as `data:` URIs, or served with CORS headers.

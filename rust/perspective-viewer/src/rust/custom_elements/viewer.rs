@@ -247,6 +247,24 @@ impl PerspectiveViewerElement {
         })
     }
 
+    /// Restyle and redraw every panel's plugin.
+    fn restyle_panels(&self) -> impl Future<Output = ApiResult<()>> + 'static {
+        clone!(self.workspace);
+        let effect = workspace.effects().guard();
+        async move {
+            let _effect = effect;
+            for panel in workspace
+                .panel_ids()
+                .into_iter()
+                .filter_map(|id| workspace.panel(&id))
+            {
+                panel.renderer.restyle_all().await?;
+            }
+
+            Ok(())
+        }
+    }
+
     fn resolve_panel(&self, name: Option<String>) -> ApiResult<Panel> {
         let id = name.map(PanelId::from);
         self.workspace.panel_or_active(id.as_ref()).ok_or_else(|| {
@@ -377,6 +395,10 @@ impl PerspectiveViewerElement {
     #[wasm_bindgen(js_name = "connectedCallback")]
     pub fn connected_callback(&self) -> ApiResult<()> {
         tracing::debug!("Connected <perspective-viewer>");
+        if stamp_page_color_scheme(&self.elem) {
+            ApiFuture::spawn(self.restyle_panels());
+        }
+
         Ok(())
     }
 
@@ -499,7 +521,7 @@ impl PerspectiveViewerElement {
 
         let session = panel.session;
         let renderer = panel.renderer;
-        clone!(self.workspace, self.presentation);
+        clone!(self.workspace);
         enum Discard {
             Unclaimed(Panel),
             Evicted(Panel),
@@ -569,8 +591,6 @@ impl PerspectiveViewerElement {
                             let prepared = crate::tasks::prepare(
                                 &session,
                                 &renderer,
-                                &presentation,
-                                false,
                                 plan,
                                 renderer
                                     .slot_name()
@@ -1106,7 +1126,7 @@ impl PerspectiveViewerElement {
 
             let settings = std::mem::replace(&mut update.settings, OptionalUpdate::Missing);
             enum Target {
-                Existing { panel: Panel, active: bool },
+                Existing(Panel),
                 Claimed(Panel),
                 Create(Box<ViewerConfigInitial>),
             }
@@ -1115,10 +1135,7 @@ impl PerspectiveViewerElement {
             let notify = this.layout_changed_notify();
             let target = match this.workspace.panel_or_active(id.as_ref()) {
                 // An existing (or the active) panel — update it in place.
-                Some(panel) => {
-                    let active = this.workspace.active_id().as_ref() == Some(&panel.id);
-                    Target::Existing { panel, active }
-                },
+                Some(panel) => Target::Existing(panel),
                 None => {
                     let has_table = matches!(&update.table, OptionalUpdate::Update(_));
                     match id
@@ -1155,27 +1172,13 @@ impl PerspectiveViewerElement {
                 });
 
             match target {
-                Target::Existing { panel, active } => {
+                Target::Existing(panel) | Target::Claimed(panel) => {
                     restore_panel(
                         &panel.session,
                         &panel.renderer,
                         &this.presentation,
                         &this.workspace,
-                        RestoreMode::Existing { active },
-                        update,
-                        errors,
-                        missing,
-                        settings_toggle,
-                    )
-                    .await
-                },
-                Target::Claimed(panel) => {
-                    restore_panel(
-                        &panel.session,
-                        &panel.renderer,
-                        &this.presentation,
-                        &this.workspace,
-                        RestoreMode::Existing { active: true },
+                        RestoreMode::Existing,
                         update,
                         errors,
                         missing,
@@ -1787,20 +1790,8 @@ impl PerspectiveViewerElement {
     /// ```
     #[wasm_bindgen]
     pub fn restyleElement(&self) -> ApiFuture<()> {
-        clone!(self.workspace);
-        let effect = workspace.effects().guard();
-        ApiFuture::new(async move {
-            let _effect = effect;
-            for panel in workspace
-                .panel_ids()
-                .into_iter()
-                .filter_map(|id| workspace.panel(&id))
-            {
-                panel.renderer.restyle_all().await?;
-            }
-
-            Ok(())
-        })
+        stamp_page_color_scheme(&self.elem);
+        ApiFuture::new(self.restyle_panels())
     }
 
     #[wasm_bindgen]
@@ -1837,29 +1828,25 @@ impl PerspectiveViewerElement {
                 Some(themes) => themes.iter().map(|x| x.as_string()).collect(),
             };
 
-            let previous = presentation.active_theme_name_sync();
-            let active = presentation.reset_themes(themes).await?;
+            presentation.reset_themes(themes).await?;
             let available = presentation.get_available_themes().await?;
             for panel in workspace
                 .panel_ids()
                 .into_iter()
                 .filter_map(|id| workspace.panel(&id))
             {
-                let theme = panel.renderer.theme();
+                let stale = panel
+                    .renderer
+                    .theme()
+                    .is_some_and(|x| !available.contains(&x));
 
-                // A panel follows the host only when it was TRACKING it (it
-                // holds the host's previous theme, which is how every panel
-                // born without an explicit one starts — and what keeps the
-                // active panel and the host in agreement), or when its own
-                // theme has left the registry. A panel explicitly set to a
-                // different, still-available theme is untouched: re-ordering
-                // alone must repaint nothing.
-                let stale = theme.as_ref().is_none_or(|x| !available.contains(x));
-                if (stale || theme == previous) && theme != active {
-                    submit_theme(&panel.session, &panel.renderer, active.clone());
-                    if panel.renderer.needs_restyle() {
-                        panel.renderer.restyle_all().await?;
-                    }
+                if stale {
+                    submit_theme(&panel.session, &panel.renderer, None);
+                }
+
+                panel.renderer.stamp_theme(None);
+                if panel.renderer.needs_restyle() {
+                    panel.renderer.restyle_all().await?;
                 }
             }
 
@@ -2290,21 +2277,7 @@ impl PerspectiveViewerElement {
             let commands: Vec<CommandSpec> = JsValue::from(commands).into_serde_ext()?;
             let point: MenuPoint = JsValue::from(point).into_serde_ext()?;
             let context = JsValue::from(context);
-            let theme = js_sys::Reflect::get(&context, &"panel".into())
-                .ok()
-                .and_then(|panel| panel.as_string())
-                .and_then(|panel| this.workspace.panel(&PanelId::from(panel.as_str())))
-                .and_then(|panel| panel.renderer.theme());
-
-            show_command_menu(
-                &this.presentation,
-                context,
-                commands,
-                point.x,
-                point.y,
-                theme,
-            )
-            .await
+            show_command_menu(&this.presentation, context, commands, point.x, point.y).await
         })
     }
 

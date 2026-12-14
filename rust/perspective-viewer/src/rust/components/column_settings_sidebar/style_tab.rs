@@ -66,8 +66,8 @@ pub struct StyleTabProps {
     /// The page-wide config defaults the schema applies.
     pub config_defaults: PtrEqRc<crate::renderer::ConfigDefaultsSlots>,
 
-    /// Selected theme name, threaded for PortalModal consumers.
-    pub selected_theme: Option<String>,
+    /// The theme capture the plugin's schema defaults were read under.
+    pub theme_capture: Option<PtrEqRc<Option<String>>>,
 
     // State
     pub presentation: Presentation,

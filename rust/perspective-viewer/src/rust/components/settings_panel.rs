@@ -91,6 +91,9 @@ pub struct SettingsPanelProps {
     /// The page-wide config defaults, forwarded into `PluginTab`.
     pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
 
+    /// The theme capture the plugin's schema defaults were read under.
+    pub theme_capture: Option<PtrEqRc<Option<String>>>,
+
     /// Column currently being dragged (if any) — threaded to show drag
     /// highlights without per-component `DragDrop` PubSub subscriptions.
     pub drag_column: Option<String>,
@@ -102,9 +105,6 @@ pub struct SettingsPanelProps {
     /// Snapshot of the column-settings sidebar state — threaded from
     /// `PresentationProps` so that open/close triggers re-renders.
     pub open_column_settings: OpenColumnSettings,
-
-    /// Selected theme name, threaded for PortalModal consumers.
-    pub selected_theme: Option<String>,
 
     /// Controlled: the currently selected tab. Lifted to `PerspectiveViewer`
     /// so that messages like `OpenColumnSettings` can revert the tab without
@@ -150,10 +150,10 @@ impl PartialEq for SettingsPanelProps {
             && self.plugin_config == rhs.plugin_config
             && self.columns_config == rhs.columns_config
             && self.config_defaults == rhs.config_defaults
+            && self.theme_capture == rhs.theme_capture
             && self.drag_column == rhs.drag_column
             && self.metadata == rhs.metadata
             && self.open_column_settings == rhs.open_column_settings
-            && self.selected_theme == rhs.selected_theme
             && self.selected_tab == rhs.selected_tab
             && self.auto_width == rhs.auto_width
     }
@@ -408,7 +408,6 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
                     columns_config={props.columns_config.clone()}
                     drag_column={props.drag_column.clone()}
                     metadata={props.metadata.clone()}
-                    selected_theme={props.selected_theme.clone()}
                     presentation={presentation.clone()}
                     renderer={renderer.clone()}
                     session={session.clone()}
@@ -422,6 +421,7 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
                     view_config={props.view_config.clone()}
                     plugin_config={props.plugin_config.clone()}
                     config_defaults={props.config_defaults.clone()}
+                    theme_capture={props.theme_capture.clone()}
                     presentation={presentation.clone()}
                     renderer={renderer.clone()}
                     session={session.clone()}

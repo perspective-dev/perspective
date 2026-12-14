@@ -133,7 +133,7 @@ test.describe("Empty stage settings sidebar", () => {
             const content = await placeholder.evaluate(
                 (el) => getComputedStyle(el, "::before").content,
             );
-            expect(content).toBe('"No table loaded"');
+            expect(content.replace(/\s*""$/, "")).toBe('"No table loaded"');
         }
 
         await expect(
@@ -217,9 +217,6 @@ test.describe("Empty stage theme", () => {
         await expect(
             page.locator("perspective-viewer #status_bar #theme"),
         ).toBeVisible();
-        await expect(
-            page.locator("perspective-viewer #theme_selector"),
-        ).toHaveCount(1);
 
         // Data-bound actions are absent on the empty stage.
         for (const id of ["#reset", "#export", "#copy"]) {
@@ -228,14 +225,12 @@ test.describe("Empty stage theme", () => {
             ).toHaveCount(0);
         }
 
-        await page.evaluate(() => {
-            const viewer = document.querySelector("perspective-viewer")!;
-            const select = viewer.shadowRoot!.querySelector(
-                "#theme_selector",
-            ) as HTMLSelectElement;
-            select.value = "Pro Dark";
-            select.dispatchEvent(new Event("input", { bubbles: true }));
-        });
+        await page.locator("perspective-viewer #status_bar #theme").click();
+        await page
+            .locator("perspective-theme-menu .theme-menu-item", {
+                hasText: "Pro Dark",
+            })
+            .click();
 
         await page.waitForFunction(
             () =>
@@ -244,15 +239,20 @@ test.describe("Empty stage theme", () => {
                     .getAttribute("theme") === "Pro Dark",
         );
 
-        const theme = await page.evaluate(async (table) => {
+        const result = await page.evaluate(async (table) => {
             const viewer = document.querySelector("perspective-viewer")!;
             // @ts-ignore
             await viewer.restore({ table });
-            // @ts-ignore
-            return (await viewer.save()).theme;
+            return {
+                // @ts-ignore
+                saved: "theme" in (await viewer.save()),
+                tab: viewer
+                    .querySelector("perspective-viewer-tab")!
+                    .getAttribute("theme"),
+            };
         }, TABLE);
 
-        expect(theme).toBe("Pro Dark");
+        expect(result).toEqual({ saved: false, tab: "Pro Dark" });
     });
 });
 

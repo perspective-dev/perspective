@@ -39,8 +39,123 @@ function clampGap(v: number): number {
     return v;
 }
 
+export interface FontRole {
+    css: string;
+    px: number;
+    weight: string;
+    family: string;
+}
+
+/**
+ * The canvas font shorthand of `role` at a different pixel size.
+ */
+export function fontAt(role: FontRole, px: number): string {
+    return `${role.weight ? `${role.weight} ` : ""}${px}px ${role.family}`;
+}
+
+export interface ThemeFonts {
+    tick: FontRole;
+    axisLabel: FontRole;
+    legend: FontRole;
+    legendHeader: FontRole;
+    tooltip: FontRole;
+    badge: FontRole;
+}
+
+export type GridlineMarks = "none" | "cross";
+
 export interface Theme {
     fontFamily: string;
+
+    /**
+     * Family for axis titles, legend headers and badges.
+     * `--psp-charts--label--font-family`, falling back to `fontFamily`.
+     */
+    labelFontFamily: string;
+
+    /**
+     * Canvas font shorthand and pixel size per text role.
+     * `--psp-charts--<role>--font-size` and `--font-weight`.
+     */
+    fonts: ThemeFonts;
+
+    /**
+     * Stroke width of gridlines, `0` to draw none.
+     * `--psp-charts--gridline--width`.
+     */
+    gridlineWidth: number;
+
+    /**
+     * Dash pattern of gridlines, empty for solid.
+     * `--psp-charts--gridline--dash`.
+     */
+    gridlineDash: number[];
+
+    /**
+     * Line cap of gridlines and registration marks.
+     * `--psp-charts--gridline--cap`.
+     */
+    gridlineCap: CanvasLineCap;
+
+    /**
+     * `"cross"` draws a mark at each tick intersection in place of gridlines.
+     * `--psp-charts--gridline--marks`.
+     */
+    gridlineMarks: GridlineMarks;
+
+    /**
+     * Arm-to-arm span of a registration mark.
+     * `--psp-charts--gridline--mark-size`.
+     */
+    gridlineMarkSize: number;
+
+    /**
+     * Stroke width of axis lines. `--psp-charts--axis-lines--width`.
+     */
+    axisLineWidth: number;
+
+    /**
+     * Stroke width of axis tick marks. `--psp-charts--axis-ticks--width`.
+     */
+    tickWidth: number;
+
+    /**
+     * Length of axis tick marks. `--psp-charts--axis-ticks--length`.
+     */
+    tickLength: number;
+
+    /**
+     * Gap between a tick mark and its label. `--psp-charts--axis-labels--gap`.
+     */
+    labelGap: number;
+
+    /**
+     * Dash pattern of the hover crosshair. `--psp-charts--crosshair--dash`.
+     */
+    crosshairDash: number[];
+
+    /**
+     * Color of the line at zero on a numeric axis, empty to draw none.
+     * `--psp-charts--zero-line--color`.
+     */
+    zeroLineColor: string;
+
+    /**
+     * Stroke width of the zero line. `--psp-charts--zero-line--width`.
+     */
+    zeroLineWidth: number;
+
+    /**
+     * Color of the rectangle around the plot, empty to draw none.
+     * `--psp-charts--plot-frame--color`.
+     */
+    plotFrameColor: string;
+
+    /**
+     * Stroke width of the plot frame. `--psp-charts--plot-frame--width`.
+     */
+    plotFrameWidth: number;
+
     tickColor: string;
     labelColor: string;
     axisLineColor: string;
@@ -90,6 +205,50 @@ export interface Theme {
  */
 export type ThemeSnapshot = Record<string, string>;
 
+function parsePx(raw: string | undefined, fallback: number): number {
+    const v = parseFloat(raw ?? "");
+    return isFinite(v) && v >= 0 ? v : fallback;
+}
+
+function parseDash(raw: string | undefined, fallback: number[]): number[] {
+    if (!raw) {
+        return fallback;
+    }
+
+    if (raw === "none") {
+        return [];
+    }
+
+    const out = raw
+        .split(/[\s,]+/)
+        .map(parseFloat)
+        .filter((v) => isFinite(v) && v >= 0);
+
+    return out.length > 0 ? out : fallback;
+}
+
+function parseCap(raw: string | undefined): CanvasLineCap {
+    return raw === "round" || raw === "square" ? raw : "butt";
+}
+
+function fontRole(
+    vars: ThemeSnapshot,
+    role: string,
+    family: string,
+    px: number,
+    weight: string,
+): FontRole {
+    const out: FontRole = {
+        css: "",
+        px: parsePx(vars[`--psp-charts--${role}--font-size`], px),
+        weight: vars[`--psp-charts--${role}--font-weight`] || weight,
+        family,
+    };
+
+    out.css = fontAt(out, out.px);
+    return out;
+}
+
 /**
  * Decode a `ThemeSnapshot` into the parsed `Theme` the renderer
  * consumes. Workers reach this from a serialized snapshot; host code
@@ -116,11 +275,46 @@ export function resolveThemeFromVars(vars: ThemeSnapshot): Theme {
         seriesPalette.push(parseCSSColorToVec3(raw));
     }
 
+    const fontFamily = get(
+        "--psp-charts--font-family",
+        get("font-family", "monospace"),
+    );
+
+    const labelFontFamily = get("--psp-charts--label--font-family", fontFamily);
     return {
-        fontFamily: get(
-            "--psp-charts--font-family",
-            get("font-family", "monospace"),
-        ),
+        fontFamily,
+        labelFontFamily,
+        fonts: {
+            tick: fontRole(vars, "tick", fontFamily, 11, ""),
+            axisLabel: fontRole(vars, "axis-label", labelFontFamily, 13, ""),
+            legend: fontRole(vars, "legend", fontFamily, 11, ""),
+            legendHeader: fontRole(
+                vars,
+                "legend-header",
+                labelFontFamily,
+                10,
+                "bold",
+            ),
+            tooltip: fontRole(vars, "tooltip", fontFamily, 11, ""),
+            badge: fontRole(vars, "badge", labelFontFamily, 11, ""),
+        },
+        gridlineWidth: parsePx(vars["--psp-charts--gridline--width"], 1),
+        gridlineDash: parseDash(vars["--psp-charts--gridline--dash"], []),
+        gridlineCap: parseCap(vars["--psp-charts--gridline--cap"]),
+        gridlineMarks:
+            vars["--psp-charts--gridline--marks"] === "cross"
+                ? "cross"
+                : "none",
+        gridlineMarkSize: parsePx(vars["--psp-charts--gridline--mark-size"], 8),
+        axisLineWidth: parsePx(vars["--psp-charts--axis-lines--width"], 1),
+        tickWidth: parsePx(vars["--psp-charts--axis-ticks--width"], 1),
+        tickLength: parsePx(vars["--psp-charts--axis-ticks--length"], 5),
+        labelGap: parsePx(vars["--psp-charts--axis-labels--gap"], 3),
+        crosshairDash: parseDash(vars["--psp-charts--crosshair--dash"], [4, 4]),
+        zeroLineColor: get("--psp-charts--zero-line--color", ""),
+        zeroLineWidth: parsePx(vars["--psp-charts--zero-line--width"], 1),
+        plotFrameColor: get("--psp-charts--plot-frame--color", ""),
+        plotFrameWidth: parsePx(vars["--psp-charts--plot-frame--width"], 1),
         backgroundColor: get(
             "--psp--background-color",
             "rgba(255, 255, 255, 1)",

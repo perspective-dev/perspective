@@ -10,6 +10,8 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+import type { FacetRanges } from "../../layout/facet-axes.ts";
+
 /**
  * Numeric extent — used by series + candlestick build pipelines for
  * value / category axis domains.
@@ -37,4 +39,38 @@ export function expandDomainInPlace(prev: Domain | null, next: Domain): Domain {
     }
 
     return { min: next.min, max: next.max };
+}
+
+/**
+ * Per-facet counterpart of {@link expandDomainInPlace}: union every
+ * facet's fresh range with the accumulator entry stored under its
+ * LABEL, in place on `ranges`, and return the next accumulator.
+ *
+ * Keyed by label rather than facet index — a split arriving or leaving
+ * between updates shifts every later index. Labels absent from this
+ * build are dropped from the returned map, so a departed facet neither
+ * pins its history nor leaks. Idempotent across the chunks of one
+ * upload: re-running it over ranges that already hold the union leaves
+ * both sides unchanged.
+ */
+export function expandFacetRangesInPlace(
+    prev: Map<string, Domain> | null,
+    labels: readonly string[],
+    ranges: FacetRanges,
+): Map<string, Domain> {
+    const next = new Map<string, Domain>();
+    const n = Math.min(labels.length, ranges.count);
+    for (let i = 0; i < n; i++) {
+        const before = prev?.get(labels[i]);
+        if (before) {
+            ranges.widen(i, before.min, before.max);
+        }
+
+        // An untouched slot is inverted (`min > max`): nothing to keep.
+        if (ranges.min[i] <= ranges.max[i]) {
+            next.set(labels[i], { min: ranges.min[i], max: ranges.max[i] });
+        }
+    }
+
+    return next;
 }

@@ -237,7 +237,7 @@ async fn bind_pending(
                     &renderer,
                     &presentation,
                     &workspace,
-                    RestoreMode::Existing { active: false },
+                    RestoreMode::Existing,
                     Rebind::Complete,
                     RunOrigin::Internal,
                     update,

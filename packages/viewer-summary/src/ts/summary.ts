@@ -83,6 +83,11 @@ interface ThemeFont {
     family: string;
     weight: string;
     style: string;
+    value_family: string;
+    value_weight: string;
+    label_family: string;
+    label_weight: string;
+    label_uppercase: boolean;
 }
 
 function horizontal(align: Align): keyof typeof FLEX_ALIGN {
@@ -355,11 +360,33 @@ export class HTMLPerspectiveViewerSummaryPluginElement
 
     private _read_theme(): void {
         const style = window.getComputedStyle(this);
+        const read = (name: string, fallback: string) =>
+            style.getPropertyValue(name).trim() || fallback;
+
         this._theme = plugin_utils().theme_style.readThemeStyle(this);
         this._font = {
             family: style.fontFamily,
             weight: style.fontWeight,
             style: style.fontStyle,
+            value_family: read(
+                "--psp-summary--value--font-family",
+                style.fontFamily,
+            ),
+            value_weight: read(
+                "--psp-summary--value--font-weight",
+                style.fontWeight,
+            ),
+            label_family: read(
+                "--psp-summary--label--font-family",
+                style.fontFamily,
+            ),
+            label_weight: read(
+                "--psp-summary--label--font-weight",
+                style.fontWeight,
+            ),
+            label_uppercase:
+                read("--psp-summary--label--text-transform", "") ===
+                "uppercase",
         };
 
         this._metric_cache.clear();
@@ -675,22 +702,31 @@ export class HTMLPerspectiveViewerSummaryPluginElement
             family: "monospace",
             weight: "normal",
             style: "normal",
+            value_family: "monospace",
+            value_weight: "normal",
+            label_family: "monospace",
+            label_weight: "normal",
+            label_uppercase: false,
         };
 
         const plugin = this._styles[tile.name];
         const family = plugin?.font_family ?? this._config.font_family;
         const value_family =
             family && family !== "inherit"
-                ? `${plugin_utils().schema.css_font_family(family)}, ${base.family}`
-                : base.family;
+                ? `${plugin_utils().schema.css_font_family(family)}, ${base.value_family}`
+                : base.value_family;
 
         const weight =
-            (plugin?.bold ?? this._config.bold) ? "bold" : base.weight;
+            (plugin?.bold ?? this._config.bold) ? "bold" : base.value_weight;
         const style =
             (plugin?.italic ?? this._config.italic) ? "italic" : base.style;
 
-        const label_font = `${base.style} ${base.weight} ${MEASURE_PX}px ${base.family}`;
-        const lines = tile.label.split("\n");
+        const label_font = `${base.style} ${base.label_weight} ${MEASURE_PX}px ${base.label_family}`;
+        const label = base.label_uppercase
+            ? tile.label.toUpperCase()
+            : tile.label;
+
+        const lines = label.split("\n");
         return {
             value: this._em_width(
                 tile.text,

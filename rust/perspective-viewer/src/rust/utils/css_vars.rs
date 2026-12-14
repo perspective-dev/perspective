@@ -13,6 +13,11 @@
 use web_sys::{Element, HtmlElement};
 
 const PAGE_SCHEME_VAR: &str = "--psp-page-color-scheme";
+
+/// The scheme a theme resolves against when the host carries no
+/// `--psp-page-color-scheme`.
+const DEFAULT_PAGE_SCHEME: &str = "light dark";
+
 const UNSET_COLOR: &str = "rgba(0, 0, 0, 0)";
 
 /// Format `s` as a double-quoted CSS string literal.
@@ -83,11 +88,22 @@ pub fn read_intl_string(elem: &Element, slug: &str) -> Option<String> {
 /// `--psp-page-color-scheme`, reading `normal` as `light dark`, so a theme
 /// rule on a descendant can resolve against the page's scheme rather than
 /// the one the host's own theme pins.
-pub fn stamp_page_color_scheme(host: &HtmlElement) {
+///
+/// # Returns
+/// Whether the scheme a theme resolves against changed.
+pub fn stamp_page_color_scheme(host: &HtmlElement) -> bool {
     let style = host.style();
+    let before = style
+        .get_property_value(PAGE_SCHEME_VAR)
+        .unwrap_or_default();
+    let before = match before.trim() {
+        "" => DEFAULT_PAGE_SCHEME,
+        scheme => scheme,
+    };
+
     let Some(parent) = host.parent_element() else {
         let _ = style.remove_property(PAGE_SCHEME_VAR);
-        return;
+        return before != DEFAULT_PAGE_SCHEME;
     };
 
     let scheme = web_sys::window()
@@ -96,9 +112,10 @@ pub fn stamp_page_color_scheme(host: &HtmlElement) {
         .unwrap_or_default();
 
     let scheme = match scheme.trim() {
-        "" | "normal" => "light dark",
+        "" | "normal" => DEFAULT_PAGE_SCHEME,
         scheme => scheme,
     };
 
     let _ = style.set_property(PAGE_SCHEME_VAR, scheme);
+    before != scheme
 }

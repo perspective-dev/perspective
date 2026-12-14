@@ -388,7 +388,6 @@ async_table = await async_client.open_table(sync_table.get_name())`,
                     sort: [],
                     split_by: [],
                     table: expect.any(String),
-                    theme: "Pro",
                     title: null,
                 });
 
@@ -483,7 +482,6 @@ w.theme = "Pro Dark"`,
                     sort: [],
                     split_by: [],
                     table: expect.any(String),
-                    theme: "Pro",
                     title: null,
                 });
 

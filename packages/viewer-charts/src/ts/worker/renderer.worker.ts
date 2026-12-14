@@ -28,6 +28,7 @@ import {
 import { MessageHostSink } from "../interaction/host-sink-message.ts";
 import { CHART_IMPLS } from "../charts/registry.ts";
 import type { PlotLayout } from "../layout/plot-layout.ts";
+import type { FacetDomain } from "../layout/facet-axes.ts";
 import type {
     InitMsg,
     InteractionEvent,
@@ -78,6 +79,21 @@ async function resolveChartImpl(
  * contexts.
  */
 let CONTEXT_POOL: ContextPool | null = null;
+
+/**
+ * Convert premultiplied RGBA pixels to straight alpha in place.
+ */
+function unpremultiply(pixels: Uint8ClampedArray): void {
+    for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = pixels[i + 3];
+        if (alpha > 0 && alpha < 255) {
+            const scale = 255 / alpha;
+            pixels[i] *= scale;
+            pixels[i + 1] *= scale;
+            pixels[i + 2] *= scale;
+        }
+    }
+}
 
 function getContextPool(precompile: boolean): ContextPool {
     if (!CONTEXT_POOL) {
@@ -509,7 +525,13 @@ export class WorkerRenderer {
                     const zc =
                         chart.getZoomControllerForFacet?.(i) ??
                         this.zoomController;
-                    return zc ? { controller: zc, layout: cell.layout } : null;
+
+                    const base = chart._facetBaseDomains?.[i] as
+                        FacetDomain | undefined;
+
+                    return zc
+                        ? { controller: zc, layout: cell.layout, base }
+                        : null;
                 }
             }
 
@@ -784,6 +806,7 @@ export class WorkerRenderer {
         const h = glCanvas.height;
         const pixels = new Uint8ClampedArray(w * h * 4);
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        unpremultiply(pixels);
         const composite = new OffscreenCanvas(w, h);
         const ctx = composite.getContext("2d");
         if (!ctx) {

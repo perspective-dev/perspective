@@ -67,25 +67,6 @@
         }
     },
     {
-        "columns_config": {},
-        "plugin": "Y Area",
-        "plugin_config": { "facet_mode": "ridge" },
-        "table": "webcam",
-        "title": "Downsampled Ridgeline Cam",
-        "group_by": ["x"],
-        "split_by": ["y"],
-        "sort": [["y", "col desc"]],
-        "filter": [],
-        "group_rollup_mode": "flat",
-        "split_rollup_mode": "flat",
-        "expressions": {
-            "y": "bucket(-floor(\"index\" / 80), 3)",
-            "x": "bucket(-\"index\" % 80, 3)"
-        },
-        "columns": ["color"],
-        "aggregates": {}
-    },
-    {
         "plugin": "Y Bar",
         "plugin_config": {},
         "title": "Luminosity Histogram",
@@ -130,22 +111,54 @@
         "aggregates": {}
     },
     {
+        "columns_config": {
+            "color": {
+                "color_mode": "series"
+            }
+        },
         "plugin": "Y Line",
-        "plugin_config": {},
+        "plugin_config": {
+            "facet_mode": "ridge",
+            "ridge_overlap": 4,
+            "line_width_px": 7
+        },
+        "table": "webcam",
         "title": "Max Headroom",
         "group_by": ["x"],
         "split_by": ["y"],
-        "columns": ["New Column 2"],
-        "filter": [["x", "<", 0.0]],
         "sort": [],
+        "filter": [["x", "<", 0]],
         "expressions": {
             "x": "-\"index\" % 80",
-            "y": "floor(\"index\" / 80)",
-            "New Column 2": "-floor(\"index\" / 80) * 20 - \"color\""
+            "y": "floor(\"index\" / 80)"
         },
-        "aggregates": {
-            "New Column 2": "avg"
-        }
+        "columns": ["color"],
+        "aggregates": {}
+    },
+    {
+        "columns_config": {
+            "color": {
+                "color_mode": "series"
+            }
+        },
+        "plugin": "Y Line",
+        "plugin_config": {
+            "facet_mode": "grid"
+        },
+        "table": "webcam",
+        "title": "Channels",
+        "group_by": ["x"],
+        "split_by": ["y"],
+        "sort": [],
+        "filter": [["x", "<", 0]],
+        "group_rollup_mode": "flat",
+        "split_rollup_mode": "flat",
+        "expressions": {
+            "x": "-\"index\" % 80",
+            "y": "floor(\"index\" / 80)"
+        },
+        "columns": ["color"],
+        "aggregates": {}
     },
     {
         "plugin": "X/Y Scatter",

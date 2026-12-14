@@ -68,9 +68,6 @@ pub struct ColumnSelectorProps {
     /// so that metadata changes trigger re-renders via prop diffing.
     pub metadata: SessionMetadataRc,
 
-    /// Selected theme name, threaded for PortalModal consumers.
-    pub selected_theme: Option<String>,
-
     // State
     pub session: Session,
     pub renderer: Renderer,
@@ -109,7 +106,6 @@ impl PartialEq for ColumnSelectorProps {
             && self.columns_config == rhs.columns_config
             && self.drag_column == rhs.drag_column
             && self.metadata == rhs.metadata
-            && self.selected_theme == rhs.selected_theme
             && self.initial_width == rhs.initial_width
     }
 }
@@ -521,7 +517,6 @@ impl Component for ColumnSelector {
                     view_config={ctx.props().view_config.clone()}
                     drag_column={ctx.props().drag_column.clone()}
                     metadata={metadata.clone()}
-                    selected_theme={ctx.props().selected_theme.clone()}
                     plugin_static_config={ctx.props().plugin_static_config.clone()}
                     {presentation}
                     {renderer}
@@ -736,10 +731,7 @@ impl Component for ColumnSelector {
                 >
                     { for selected_columns }
                 </SplitPanel>
-                <ColumnDropDownPortal
-                    element={self.column_dropdown.clone()}
-                    theme={ctx.props().selected_theme.clone().unwrap_or_default()}
-                />
+                <ColumnDropDownPortal element={self.column_dropdown.clone()} />
             </>
         }
     }

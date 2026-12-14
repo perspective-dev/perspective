@@ -68,7 +68,7 @@ class PerspectiveViewerWidget extends Widget {
     }
 
     set theme(t) {
-        this._viewer.restore({ theme: t });
+        this._viewer.restoreWorkspace({ theme: t });
     }
 
     onAfterShow() {

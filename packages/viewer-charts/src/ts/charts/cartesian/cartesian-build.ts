@@ -143,7 +143,15 @@ export function initCartesianPipeline(
         chart._expandedColorMax = -Infinity;
         chart._expandedSizeMin = Infinity;
         chart._expandedSizeMax = -Infinity;
+        chart._expandedFacetX = null;
+        chart._expandedFacetY = null;
     }
+
+    // Per-facet extents restart with every build; sized below once the
+    // split groups are known. Expand mode unions the per-label
+    // accumulators back in after each chunk (see `uploadAndRender`).
+    chart._facetXRanges.reset(0);
+    chart._facetYRanges.reset(0);
 
     chart._xOrigin = NaN;
     chart._yOrigin = NaN;
@@ -279,6 +287,8 @@ export function initCartesianPipeline(
     const numSeries = Math.max(1, chart._splitGroups.length);
     chart._seriesCapacity = rowsPerSeries;
     chart._seriesUploadedCounts = new Array(numSeries).fill(0);
+    chart._facetXRanges.reset(numSeries);
+    chart._facetYRanges.reset(numSeries);
 
     const cpuCap = numSeries * rowsPerSeries;
     chart._xData = new Float32Array(cpuCap);
@@ -480,6 +490,16 @@ export function processCartesianChunk(
         }
 
         const colorValid = ser.colorCol?.valid;
+
+        // Extent of THIS series' rows in the chunk. Folded after the
+        // row loop into the per-facet store (series `s` is facet `s`)
+        // and the chart-wide extent, which is by construction the union
+        // of the facets — same per-row cost as widening the chart-wide
+        // extent directly.
+        let sxMin = Infinity;
+        let sxMax = -Infinity;
+        let syMin = Infinity;
+        let syMax = -Infinity;
         let writeIdx = 0;
         for (let j = 0; j < sourceLength && writeIdx < maxWrite; j++) {
             const i = j;
@@ -551,20 +571,20 @@ export function processCartesianChunk(
                 continue;
             }
 
-            if (x < chart._xMin) {
-                chart._xMin = x;
+            if (x < sxMin) {
+                sxMin = x;
             }
 
-            if (x > chart._xMax) {
-                chart._xMax = x;
+            if (x > sxMax) {
+                sxMax = x;
             }
 
-            if (y < chart._yMin) {
-                chart._yMin = y;
+            if (y < syMin) {
+                syMin = y;
             }
 
-            if (y > chart._yMax) {
-                chart._yMax = y;
+            if (y > syMax) {
+                syMax = y;
             }
 
             // Capture rebase origins from the first valid sample. The
@@ -693,6 +713,27 @@ export function processCartesianChunk(
             }
 
             writeIdx++;
+        }
+
+        // Fold this series' extent into its facet and into the
+        // chart-wide extent. A series that wrote nothing leaves the
+        // locals inverted, which widens neither.
+        chart._facetXRanges.widen(s, sxMin, sxMax);
+        chart._facetYRanges.widen(s, syMin, syMax);
+        if (sxMin < chart._xMin) {
+            chart._xMin = sxMin;
+        }
+
+        if (sxMax > chart._xMax) {
+            chart._xMax = sxMax;
+        }
+
+        if (syMin < chart._yMin) {
+            chart._yMin = syMin;
+        }
+
+        if (syMax > chart._yMax) {
+            chart._yMax = syMax;
         }
 
         if (writeIdx === 0) {

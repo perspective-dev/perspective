@@ -207,9 +207,14 @@ perspective-viewer {
     --psp-label--auto-alt-y-axis--content: "自动双Y轴";
     --psp-label--facet-mode--content: "分割模式";
     --psp-label--facet-zoom-mode--content: "缩放模式";
+    --psp-label--facet-axis-mode--content: "坐标轴模式";
     --psp-label--series-zoom-mode--content: "系列缩放模式";
     --psp-label--line-width-px--content: "线宽";
     --psp-label--line-shape--content: "线条形状";
+    --psp-label--area-opacity--content: "面积不透明度";
+    --psp-label--theme-panel--content: "面板";
+    --psp-label--theme-interface--content: "界面";
+    --psp-label--theme-button--content: "主题";
     --psp-label--point-size-px--content: "点大小";
     --psp-label--band-inner-frac--content: "带宽";
     --psp-label--bar-inner-pad--content: "条形间距";

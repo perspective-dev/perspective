@@ -54,6 +54,9 @@ pub struct PluginTabProps {
     /// The page-wide config defaults the schema applies.
     pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
 
+    /// The theme capture the plugin's schema defaults were read under.
+    pub theme_capture: Option<PtrEqRc<Option<String>>>,
+
     // State
     pub presentation: Presentation,
     pub renderer: Renderer,
@@ -84,6 +87,7 @@ pub fn PluginTab(props: &PluginTabProps) -> Html {
                 props.plugin_config.clone(),
                 props.view_config.clone(),
                 props.config_defaults.clone(),
+                props.theme_capture.clone(),
             ),
             move |_| match get_plugin_config_schema(&renderer, &view_config, Some(&plugin_config)) {
                 Ok(schema) => schema.fields,

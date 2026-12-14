@@ -107,4 +107,29 @@ test.describe("Status bar export and copy menus", () => {
         await page.evaluate(() => window.scrollTo(0, 100));
         await expect(menu).toHaveCount(0);
     });
+
+    test("clicking an open menu's button closes it, and clicking again reopens it", async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer") as any;
+            await viewer.resetThemes(["Pro Light", "Pro Dark"]);
+        });
+
+        for (const name of ["export", "copy", "theme"]) {
+            const button = page.locator(
+                `perspective-viewer #status_bar #${name}`,
+            );
+
+            const menu = page.locator(`perspective-${name}-menu`);
+            await button.click();
+            await expect(menu).toBeVisible();
+            await button.click();
+            await expect(menu).toHaveCount(0);
+            await button.click();
+            await expect(menu).toBeVisible();
+            await button.click();
+            await expect(menu).toHaveCount(0);
+        }
+    });
 });

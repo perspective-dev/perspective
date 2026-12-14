@@ -14,12 +14,7 @@ import type { Canvas2D, Context2D } from "../charts/canvas-types.ts";
 import { PlotLayout, type PlotRect } from "../layout/plot-layout.ts";
 import { computeNiceTicks, stepTickFormatter } from "../layout/ticks.ts";
 import { getScaledContext } from "./canvas.ts";
-import {
-    drawGridlinesX,
-    drawGridlinesY,
-    drawXTickRow,
-    drawYTickColumn,
-} from "./axis-primitives.ts";
+import { drawGrid, drawXTickRow, drawYTickColumn } from "./axis-primitives.ts";
 import type { Theme } from "../theme/theme.ts";
 import type { DateFormatModifiers } from "@perspective-dev/viewer";
 
@@ -59,17 +54,29 @@ export function renderGridlines(
     yTicks: number[],
     theme: Theme,
     dpr: number,
+    xIsDate = false,
+    yIsDate = false,
 ): void {
     const ctx = getScaledContext(canvas, dpr);
     if (!ctx) {
         return;
     }
 
-    const { plotRect: plot } = layout;
-    ctx.strokeStyle = theme.gridlineColor;
-    ctx.lineWidth = 1;
-    drawGridlinesX(ctx, plot, xTicks, (v) => layout.dataToPixel(v, 0).px);
-    drawGridlinesY(ctx, plot, yTicks, (v) => layout.dataToPixel(0, v).py);
+    drawGrid(
+        ctx,
+        layout.plotRect,
+        {
+            ticks: xTicks,
+            toPixel: (v) => layout.dataToPixel(v, 0).px,
+            zero: !xIsDate,
+        },
+        {
+            ticks: yTicks,
+            toPixel: (v) => layout.dataToPixel(0, v).py,
+            zero: !yIsDate,
+        },
+        theme,
+    );
 }
 
 function tickFmt(
@@ -101,11 +108,11 @@ function renderXAxisCore(
     label: { cx: number; baselineY: number } | null,
     formatter?: (v: number) => string,
 ): void {
-    const { tickColor, labelColor, axisLineColor, fontFamily } = theme;
+    const { tickColor, labelColor, axisLineColor, fonts } = theme;
     const fmt = tickFmt(xDomain, xTicks, formatter);
 
     ctx.strokeStyle = axisLineColor;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = theme.axisLineWidth;
     ctx.beginPath();
     ctx.moveTo(band.x, axisY);
     ctx.lineTo(band.x + band.width, axisY);
@@ -113,7 +120,7 @@ function renderXAxisCore(
 
     ctx.fillStyle = tickColor;
     ctx.strokeStyle = tickColor;
-    ctx.font = `11px ${fontFamily}`;
+    ctx.font = fonts.tick.css;
     for (const layout of layouts) {
         drawXTickRow(
             ctx,
@@ -123,12 +130,13 @@ function renderXAxisCore(
             "bottom",
             (v) => layout.dataToPixel(v, 0).px,
             fmt,
+            theme,
         );
     }
 
     if (label && xDomain.label) {
         ctx.fillStyle = labelColor;
-        ctx.font = `13px ${fontFamily}`;
+        ctx.font = fonts.axisLabel.css;
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
         ctx.fillText(xDomain.label, label.cx, label.baselineY);
@@ -151,11 +159,11 @@ function renderYAxisCore(
     label: { pivotY: number } | null,
     formatter?: (v: number) => string,
 ): void {
-    const { tickColor, labelColor, axisLineColor, fontFamily } = theme;
+    const { tickColor, labelColor, axisLineColor, fonts } = theme;
     const fmt = tickFmt(yDomain, yTicks, formatter);
 
     ctx.strokeStyle = axisLineColor;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = theme.axisLineWidth;
     ctx.beginPath();
     ctx.moveTo(axisX, band.y);
     ctx.lineTo(axisX, band.y + band.height);
@@ -163,7 +171,7 @@ function renderYAxisCore(
 
     ctx.fillStyle = tickColor;
     ctx.strokeStyle = tickColor;
-    ctx.font = `11px ${fontFamily}`;
+    ctx.font = fonts.tick.css;
     for (const layout of layouts) {
         drawYTickColumn(
             ctx,
@@ -173,12 +181,13 @@ function renderYAxisCore(
             "left",
             (v) => layout.dataToPixel(0, v).py,
             fmt,
+            theme,
         );
     }
 
     if (label && yDomain.label) {
         ctx.fillStyle = labelColor;
-        ctx.font = `13px ${fontFamily}`;
+        ctx.font = fonts.axisLabel.css;
         ctx.save();
         ctx.translate(14, label.pivotY);
         ctx.rotate(-Math.PI / 2);

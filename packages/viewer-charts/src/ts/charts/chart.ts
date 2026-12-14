@@ -242,6 +242,19 @@ export function isLastGroupByMode(mode: PluginConfig["facet_mode"]): boolean {
     );
 }
 
+/**
+ * The canvas axes a `PluginConfig.facet_axis_mode` value fits per facet cell.
+ */
+export function independentFacetAxes(mode: PluginConfig["facet_axis_mode"]): {
+    x: boolean;
+    y: boolean;
+} {
+    return {
+        x: mode === "independent_x" || mode === "independent",
+        y: mode === "independent_y" || mode === "independent",
+    };
+}
+
 export interface FacetConfig {
     /**
      * "grid" = small multiples (default); "overlay" = legacy single-plot.
@@ -353,6 +366,33 @@ export interface PluginConfig {
     facet_zoom_mode: "shared" | "independent";
 
     /**
+     * Whether the cells of a `"grid"` facet layout share one axis
+     * extent or each fit their own. `X` / `Y` name the CANVAS axes, so
+     * on X Bar the value axis is `X`.
+     *
+     * - `"shared"` — every cell is drawn against the extent of all
+     *   splits (the default).
+     * - `"independent_x"` / `"independent_y"` — each cell fits that
+     *   axis to its own data and paints its own axis for it; the other
+     *   axis stays shared.
+     * - `"independent"` — both axes fit per cell.
+     *
+     * A side a chart cannot fit per cell stays shared: a categorical
+     * (string) axis on the cartesian charts, a categorical value axis
+     * on the series charts. Map charts keep both axes on one scale, so
+     * they offer `"shared"` / `"independent"` only. A cell with no data,
+     * or a single value, on an axis uses the shared extent for it.
+     *
+     * Zoom composes with this through `facet_zoom_mode`: `"shared"`
+     * zooms every cell by the same FRACTION of its own extent.
+     *
+     * Read through `AbstractChart.facetAxisIndependence`; no effect
+     * outside a grid layout (overlay, ridge, no `split_by`).
+     */
+    facet_axis_mode:
+        "shared" | "independent_x" | "independent_y" | "independent";
+
+    /**
      * Series-chart value-axis behavior on zoom.
      *
      * - `"dynamic"` — value axis refits to the visible categorical
@@ -405,6 +445,9 @@ export interface PluginConfig {
 
     /** How series line glyphs join consecutive points: straight, or a horizontal-vertical step turning before, after or midway between them. */
     line_shape: "linear" | "step-before" | "step-after" | "step-middle";
+
+    /** Fill opacity of area glyphs (0..1), or the theme's `--psp-charts--area--opacity` when unset. */
+    area_opacity?: number;
 
     /**
      * Diameter of scatter point glyphs in CSS pixels. Replaces
@@ -612,6 +655,7 @@ export const DEFAULT_PLUGIN_CONFIG: PluginConfig = {
     auto_alt_y_axis: false,
     facet_mode: "grid",
     facet_zoom_mode: "shared",
+    facet_axis_mode: "shared",
     series_zoom_mode: "dynamic",
     include_zero: false,
     domain_mode: "expand",

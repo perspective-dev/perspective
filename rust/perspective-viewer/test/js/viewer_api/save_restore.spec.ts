@@ -112,7 +112,6 @@ test.describe("Save/Restore", async () => {
             ],
             plugin: "Debug",
             settings: true,
-            theme: "Pro Light",
         });
 
         const config3 = await page.evaluate(async (config) => {
@@ -127,7 +126,6 @@ test.describe("Save/Restore", async () => {
             plugin: "Debug",
             group_by: ["State"],
             settings: true,
-            theme: "Pro Light",
         });
 
         const contents = await get_contents(page);

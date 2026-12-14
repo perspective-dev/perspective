@@ -207,9 +207,14 @@ perspective-viewer {
     --psp-label--auto-alt-y-axis--content: "Eixo Y duplo automático";
     --psp-label--facet-mode--content: "Modo de divisão";
     --psp-label--facet-zoom-mode--content: "Zoom de faceta";
+    --psp-label--facet-axis-mode--content: "Modo de eixos";
     --psp-label--series-zoom-mode--content: "Zoom de séries";
     --psp-label--line-width-px--content: "Largura da linha";
     --psp-label--line-shape--content: "Forma da linha";
+    --psp-label--area-opacity--content: "Opacidade da área";
+    --psp-label--theme-panel--content: "Painel";
+    --psp-label--theme-interface--content: "Interface";
+    --psp-label--theme-button--content: "Tema";
     --psp-label--point-size-px--content: "Tamanho do ponto";
     --psp-label--band-inner-frac--content: "Largura da banda";
     --psp-label--bar-inner-pad--content: "Espaçamento das barras";

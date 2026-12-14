@@ -58,20 +58,26 @@ pub struct ViewerConfig<V: TS = String, T: TS = TableRef> {
     /// Whether the settings sidebar is open.
     pub settings: bool,
 
-    /// The panel state.
-    #[serde(flatten)]
-    pub panel: PanelViewerConfig<V, T>,
-}
-
-/// The per-panel state of a [`ViewerConfig`] — everything except the
-/// element-level `settings` flag. This is the `panels` entry type of the
-/// workspace config format.
-#[derive(Debug, Default, Deserialize, Serialize, PartialEq, TS)]
-pub struct PanelViewerConfig<V: TS = String, T: TS = TableRef> {
     /// The `@perspective-dev/viewer` version that wrote this config,
     /// stamped on save and named in the error when such a config is rejected.
     /// Callers do not set it.
     pub version: V,
+
+    /// The panel state.
+    #[serde(flatten)]
+    pub panel: PanelViewerConfig<T>,
+}
+
+/// The per-panel state of a [`ViewerConfig`] — everything except the
+/// element-level `settings` flag and `version` stamp. This is the `panels`
+/// entry type of the workspace config format.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, TS)]
+pub struct PanelViewerConfig<T: TS = TableRef> {
+    /// The `@perspective-dev/viewer` version that wrote this entry, which a
+    /// saved workspace omits in favor of its own `version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(skip)]
+    pub version: Option<String>,
 
     /// Per-column styling, keyed by column name. The viewer treats the
     /// values as opaque — their shape is defined by the ACTIVE plugin,
@@ -104,9 +110,12 @@ pub struct PanelViewerConfig<V: TS = String, T: TS = TableRef> {
     #[ts(optional)]
     pub client: Option<String>,
 
-    /// Selected theme NAME (e.g. `"Pro Dark"`) — not a CSS value. Valid
-    /// names are the Perspective themes loaded on the page, which
-    /// `resetThemes()` re-scans. `None` selects the first available.
+    /// This panel's own theme NAME (e.g. `"Pro Dark"`) — not a CSS value.
+    /// Valid names are the Perspective themes loaded on the page, which
+    /// `resetThemes()` re-scans. Omitted when the panel follows the workspace
+    /// theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub theme: Option<String>,
 
     /// Panel title, shown in its tab. `None` renders the default title.
@@ -123,17 +132,17 @@ pub struct PanelViewerConfig<V: TS = String, T: TS = TableRef> {
 }
 
 impl<V: TS, T: TS> Deref for ViewerConfig<V, T> {
-    type Target = PanelViewerConfig<V, T>;
+    type Target = PanelViewerConfig<T>;
 
     fn deref(&self) -> &Self::Target {
         &self.panel
     }
 }
 
-impl<V: TS, T: TS> PanelViewerConfig<V, T> {
+impl<T: TS> PanelViewerConfig<T> {
     /// The same config with the `table` slot mapped, which is how the
     /// single-panel emitters convert a bound name to its inline form.
-    pub fn map_table<U: TS>(self, f: impl FnOnce(T) -> U) -> PanelViewerConfig<V, U> {
+    pub fn map_table<U: TS>(self, f: impl FnOnce(T) -> U) -> PanelViewerConfig<U> {
         PanelViewerConfig {
             version: self.version,
             columns_config: self.columns_config,
@@ -154,6 +163,7 @@ impl<V: TS, T: TS> ViewerConfig<V, T> {
     pub fn map_table<U: TS>(self, f: impl FnOnce(T) -> U) -> ViewerConfig<V, U> {
         ViewerConfig {
             settings: self.settings,
+            version: self.version,
             panel: self.panel.map_table(f),
         }
     }
@@ -220,9 +230,9 @@ pub struct ViewerConfigUpdate {
     #[ts(optional)]
     pub client: Option<String>,
 
-    /// Theme NAME (e.g. `"Pro Dark"`) — not a CSS value. Valid names are
-    /// the Perspective themes loaded on the page, re-scanned by
-    /// `resetThemes()`. `null` selects the default.
+    /// This panel's own theme NAME (e.g. `"Pro Dark"`) — not a CSS value.
+    /// Valid names are the Perspective themes loaded on the page, re-scanned
+    /// by `resetThemes()`. `null` makes the panel follow the workspace theme.
     #[serde(default)]
     #[ts(as = "Option<_>")]
     #[ts(optional)]
@@ -306,9 +316,9 @@ pub struct ViewerConfigInitial {
     #[ts(optional = nullable)]
     pub title: Option<String>,
 
-    /// Theme NAME (e.g. `"Pro Dark"`) — not a CSS value. Valid names are
-    /// the Perspective themes loaded on the page. Absent uses the
-    /// default.
+    /// This panel's own theme NAME (e.g. `"Pro Dark"`) — not a CSS value.
+    /// Valid names are the Perspective themes loaded on the page. Absent, the
+    /// panel follows the workspace theme.
     #[ts(optional = nullable)]
     pub theme: Option<String>,
 

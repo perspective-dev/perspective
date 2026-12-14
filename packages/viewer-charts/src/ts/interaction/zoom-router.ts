@@ -10,6 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+import type { FacetDomain } from "../layout/facet-axes.ts";
 import type { PlotLayout } from "../layout/plot-layout.ts";
 import { MAX_ZOOM, MIN_ZOOM, type ZoomController } from "./zoom-controller.ts";
 
@@ -23,6 +24,29 @@ import { MAX_ZOOM, MIN_ZOOM, type ZoomController } from "./zoom-controller.ts";
 export interface ZoomTarget {
     controller: ZoomController;
     layout: PlotLayout;
+
+    /**
+     * The base (unzoomed) domain of the facet cell under the cursor,
+     * when the chart resolved that cell against its own base rather
+     * than the controller's (`facet_axis_mode` other than `"shared"`,
+     * or independent facet zoom). The gesture math then runs against
+     * this base, so the data point under the cursor stays put in the
+     * cell being zoomed. Unset → the controller's own base.
+     */
+    base?: FacetDomain;
+}
+
+/**
+ * The window `target` currently shows: its cell's base under the
+ * controller's zoom state, or the controller's own visible domain.
+ */
+function targetDomain(target: ZoomTarget): FacetDomain {
+    return target.base
+        ? target.controller.visibleDomainFor(
+              target.base,
+              target.layout.plotRect,
+          )
+        : target.controller.getVisibleDomain();
 }
 
 /**
@@ -36,10 +60,10 @@ export function applyWheel(
     mouseY: number,
     deltaY: number,
 ): void {
-    const { controller, layout } = target;
+    const { controller, layout, base } = target;
     const plot = layout.plotRect;
 
-    const domain = controller.getVisibleDomain();
+    const domain = targetDomain(target);
     const dataX =
         domain.xMin +
         ((mouseX - plot.x) / plot.width) * (domain.xMax - domain.xMin);
@@ -63,7 +87,7 @@ export function applyWheel(
         );
     }
 
-    const newDomain = controller.getVisibleDomain();
+    const newDomain = targetDomain(target);
     const newDataX =
         newDomain.xMin +
         ((mouseX - plot.x) / plot.width) * (newDomain.xMax - newDomain.xMin);
@@ -71,8 +95,8 @@ export function applyWheel(
         newDomain.yMax -
         ((mouseY - plot.y) / plot.height) * (newDomain.yMax - newDomain.yMin);
 
-    const bxRange = controller.baseXRange;
-    const byRange = controller.baseYRange;
+    const bxRange = base ? base.xMax - base.xMin : controller.baseXRange;
+    const byRange = base ? base.yMax - base.yMin : controller.baseYRange;
     if (locked !== "x" && bxRange > 0) {
         controller.normTranslateX += (dataX - newDataX) / bxRange;
     }
@@ -88,15 +112,15 @@ export function applyWheel(
  * dispatch reuses the math without owning DOM listeners.
  */
 export function applyPan(target: ZoomTarget, dx: number, dy: number): void {
-    const { controller, layout } = target;
-    const domain = controller.getVisibleDomain();
+    const { controller, layout, base } = target;
+    const domain = targetDomain(target);
     const plot = layout.plotRect;
     const dataPerPixelX = (domain.xMax - domain.xMin) / plot.width;
     const dataPerPixelY = (domain.yMax - domain.yMin) / plot.height;
 
     const locked = controller.lockedAxis;
-    const bxRange = controller.baseXRange;
-    const byRange = controller.baseYRange;
+    const bxRange = base ? base.xMax - base.xMin : controller.baseXRange;
+    const byRange = base ? base.yMax - base.yMin : controller.baseYRange;
     if (locked !== "x" && bxRange > 0) {
         controller.normTranslateX -= (dx * dataPerPixelX) / bxRange;
     }

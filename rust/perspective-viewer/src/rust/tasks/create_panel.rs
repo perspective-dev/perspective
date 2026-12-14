@@ -230,9 +230,14 @@ pub(crate) fn create_panel_model(
     }
 
     update.settings = OptionalUpdate::Missing;
+    renderer.set_workspace_theme_source({
+        let presentation = presentation.clone();
+        move || presentation.shown_workspace_theme()
+    });
+
     renderer.commit_theme(match &update.theme {
         OptionalUpdate::Update(theme) => Some(theme.clone()),
-        _ => presentation.active_theme_name_sync(),
+        _ => None,
     });
 
     update.theme = OptionalUpdate::Missing;

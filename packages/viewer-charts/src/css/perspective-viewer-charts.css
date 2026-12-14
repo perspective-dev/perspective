@@ -79,13 +79,17 @@
 .zoom-reset {
     background: var(--psp-charts--tooltip--background);
     color: var(--psp-charts--tooltip--color);
-    border: 1px solid var(--psp-charts--tooltip--border-color);
-    border-radius: 4px;
+    border: var(--psp--border-width, 1px) solid
+        var(--psp-charts--tooltip--border-color);
+    border-radius: var(--psp--border-radius, 4px);
     padding: 4px 12px;
-    font: 11px var(--psp-charts--font-family);
+    font: var(--psp-charts--tooltip--font-weight, 400)
+        var(--psp-charts--tooltip--font-size, 11px)
+        var(--psp-charts--font-family);
     cursor: pointer;
     opacity: 0.7;
-    transition: opacity 0.15s;
+    transition: opacity var(--psp--transition-duration, 0.15s)
+        var(--psp--easing, ease);
 }
 
 .zoom-reset:hover {
@@ -95,11 +99,14 @@
 .webgl-tooltip {
     position: absolute;
     pointer-events: auto;
-    font: 11px var(--psp-charts--font-family);
+    font: var(--psp-charts--tooltip--font-weight, 400)
+        var(--psp-charts--tooltip--font-size, 11px)
+        var(--psp-charts--font-family);
     background: var(--psp-charts--tooltip--background);
     color: var(--psp-charts--tooltip--color);
-    border: 1px solid var(--psp-charts--tooltip--border-color);
-    border-radius: 3px;
+    border: var(--psp--border-width, 1px) solid
+        var(--psp-charts--tooltip--border-color);
+    border-radius: var(--psp--border-radius, 3px);
     padding: 3px;
     overflow-y: auto;
     z-index: 10;
@@ -123,8 +130,9 @@
     max-width: 100%;
     margin: 0;
     padding: 0 6px;
-    border: 1px solid var(--psp-charts--tooltip--border-color);
-    border-radius: 3px;
+    border: var(--psp--border-width, 1px) solid
+        var(--psp-charts--tooltip--border-color);
+    border-radius: var(--psp--border-radius, 3px);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -137,9 +145,9 @@
 }
 
 .webgl-tooltip .psp-command-button:hover:not(:disabled) {
-    border-color: var(--psp--color);
-    color: var(--psp--background-color);
-    background-color: var(--psp--color);
+    border-color: var(--psp-inverted--background-color, var(--psp--color));
+    color: var(--psp-inverted--color, var(--psp--background-color));
+    background-color: var(--psp-inverted--background-color, var(--psp--color));
 }
 
 .webgl-tooltip .psp-command-button:disabled {

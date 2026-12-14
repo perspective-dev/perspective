@@ -25,7 +25,11 @@
         label {
             display: block;
             margin-bottom: 2px;
-            font-size: var(--label--font-size, 0.75em);
+            font-size: var(--psp-label--font-size, 0.75em);
+            font-family: var(--psp-label--font-family, inherit);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
+            text-transform: var(--psp-label--text-transform, inherit);
         }
 
         #debug-panel-controls,
@@ -94,8 +98,9 @@
 
         #editor {
             background-color: var(--psp--background-color);
-            border: 1px solid var(--psp-inactive--color);
-            border-radius: 2px;
+            border: var(--psp--border-width, 1px) solid
+                var(--psp-inactive--color);
+            border-radius: var(--psp-control--border-radius, 2px);
             font-size: 0.8em;
             /* height: 100%; */
             align-items: flex-start;

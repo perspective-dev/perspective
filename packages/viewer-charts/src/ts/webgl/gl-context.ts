@@ -65,7 +65,7 @@ export class GLContext {
         const gl2 = canvas.getContext("webgl2", {
             antialias: true,
             alpha: true,
-            premultipliedAlpha: false,
+            premultipliedAlpha: true,
         });
 
         if (gl2) {
@@ -75,7 +75,7 @@ export class GLContext {
             const gl1 = canvas.getContext("webgl", {
                 antialias: true,
                 alpha: true,
-                premultipliedAlpha: false,
+                premultipliedAlpha: true,
             });
 
             if (!gl1) {

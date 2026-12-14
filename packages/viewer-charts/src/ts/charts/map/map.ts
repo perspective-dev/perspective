@@ -71,6 +71,18 @@ export class MapChart extends CartesianChart {
         return { lockAspect: true };
     }
 
+    /**
+     * The aspect lock ties both axes to one scale, so a facet cell can
+     * fit its own REGION or share the grid's, but never one axis of
+     * each: any mode other than `"shared"` frees both. The schema only
+     * offers `"shared"` / `"independent"` for maps (see
+     * `MAP_FACET_AXIS_MODES`).
+     */
+    override facetAxisIndependence(): { x: boolean; y: boolean } {
+        const own = this._pluginConfig.facet_axis_mode !== "shared";
+        return { x: own, y: own };
+    }
+
     override setPluginConfig(cfg: PluginConfig): void {
         super.setPluginConfig(cfg);
         if (this._glManager) {

@@ -79,12 +79,10 @@ async fn reset_all_step(
             .await?;
 
         presentation.reset_available_themes(None).await;
+        presentation.get_available_themes().await?;
         if all {
-            // Put this panel back on the registry default CONCRETELY —
-            // `reset_theme` only resets the host, which an explicitly-themed
-            // panel would otherwise keep overriding.
-            presentation.reset_theme().await?;
-            renderer.commit_theme(presentation.get_default_theme_name().await);
+            presentation.forget_is_workspace();
+            renderer.commit_theme(None);
         }
 
         // For `all = true`, route the bucket clears through the restore's

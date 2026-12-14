@@ -18,7 +18,7 @@
 
 :host .icon {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     display: inline-block;
     -webkit-mask-size: cover;
     mask-size: cover;
@@ -37,7 +37,7 @@
 
 :host .type-icon {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     display: inline-block;
     -webkit-mask-size: cover;
     mask-size: cover;

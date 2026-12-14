@@ -22,6 +22,7 @@ import {
     type NumericCategoryDomain,
 } from "../common/category-axis-resolver.ts";
 import { computeSlotGeometry } from "../common/band-layout.ts";
+import { FacetRanges } from "../../layout/facet-axes.ts";
 
 /**
  * Which `columns` slot feeds each field of a candle record, `-1` for a field the chart type has no slot for.
@@ -295,6 +296,16 @@ export interface CandlestickPipelineResult {
      */
     splitOffsets: Uint32Array;
     yDomain: { min: number; max: number };
+
+    /**
+     * Each split's own value range, indexed by `splitIdx` — `yDomain`
+     * is their union — and its first / last category carrying a record
+     * (`[2p]`, `[2p + 1]`; `-1` for a split with none). Set only for a
+     * `facetSplits` build with more than one split, where a facet cell
+     * can fit its axes to its own data (`facet_axis_mode`).
+     */
+    facetYRanges: FacetRanges | null;
+    facetCatSpans: Int32Array | null;
 }
 
 interface SeriesColumns {
@@ -523,6 +534,8 @@ const EMPTY_RESULT: Omit<CandlestickPipelineResult, "candles"> = {
     series: [],
     splitOffsets: new Uint32Array(1),
     yDomain: { min: 0, max: 1 },
+    facetYRanges: null,
+    facetCatSpans: null,
 };
 
 /**
@@ -708,6 +721,41 @@ export function buildCandlestickPipeline(
     candles.count = out.count;
     const splitOffsets = splitRunOffsets(candles, P, () => true);
 
+    // Facet-grid builds also keep each split's own value range and
+    // category span, from the same fields the writers fold into the
+    // shared extent (`low` / `high`, plus the body and median on a box).
+    let facetYRanges: FacetRanges | null = null;
+    let facetCatSpans: Int32Array | null = null;
+    if (facetSplits && P > 1) {
+        facetYRanges = new FacetRanges();
+        facetYRanges.reset(P);
+        facetCatSpans = new Int32Array(2 * P).fill(-1);
+        for (let i = 0; i < candles.count; i++) {
+            const p = candles.splitIdx[i];
+            let lo = candles.low[i];
+            let hi = candles.high[i];
+            if (isBox) {
+                const q1 = candles.open[i];
+                const q3 = candles.close[i];
+                const mid = candles.mid[i];
+                lo = Math.min(lo, q1, q3, mid);
+                hi = Math.max(hi, q1, q3, mid);
+            }
+
+            facetYRanges.widen(p, lo, hi);
+
+            const cat = candles.catIdx[i];
+            const at = 2 * p;
+            if (facetCatSpans[at] < 0 || cat < facetCatSpans[at]) {
+                facetCatSpans[at] = cat;
+            }
+
+            if (cat > facetCatSpans[at + 1]) {
+                facetCatSpans[at + 1] = cat;
+            }
+        }
+    }
+
     let yMin = out.min;
     let yMax = out.max;
 
@@ -733,5 +781,7 @@ export function buildCandlestickPipeline(
         candles,
         splitOffsets,
         yDomain: { min: yMin, max: yMax },
+        facetYRanges,
+        facetCatSpans,
     };
 }

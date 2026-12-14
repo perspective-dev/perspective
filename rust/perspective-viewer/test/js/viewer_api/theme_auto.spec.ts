@@ -114,6 +114,7 @@ test.describe("Pro theme", () => {
         const result = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer") as any;
             const themes = await viewer.getThemes();
+            await viewer.restoreWorkspace({ theme: "Pro" });
             await viewer.restore({ theme: "Pro" });
             return {
                 themes,
@@ -133,6 +134,7 @@ test.describe("Pro theme", () => {
         await goto_ready(page);
         await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer") as any;
+            await viewer.restoreWorkspace({ theme: "Pro" });
             await viewer.restore({ theme: "Pro" });
         });
 
@@ -149,6 +151,7 @@ test.describe("Pro theme", () => {
         await goto_ready(page);
         await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer") as any;
+            await viewer.restoreWorkspace({ theme: "Pro" });
             await viewer.restore({ theme: "Pro" });
         });
 
@@ -287,6 +290,7 @@ test.describe("Pro theme", () => {
         await goto_ready(page, [PRO, PRO_DARK]);
         const ids = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer") as any;
+            await viewer.restoreWorkspace({ theme: "Pro Dark" });
             await viewer.restore({ theme: "Pro Dark", plugin: "Datagrid" });
             const added = await viewer.addPanel({
                 table: "load-viewer-csv",

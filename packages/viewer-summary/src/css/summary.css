@@ -123,7 +123,8 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--psp-inactive--border-color);
+    border: var(--psp--border-width, 1px) solid
+        var(--psp-inactive--border-color);
     padding: 0 3px 3px;
 }
 
@@ -172,14 +173,17 @@
 
 .label {
     flex: 0 0 auto;
+    font-family: var(--psp-summary--label--font-family, inherit);
     font-size: var(--psp-summary--label-size, 10px);
+    font-weight: var(--psp-summary--label--font-weight, inherit);
+    text-transform: var(--psp-summary--label--text-transform, inherit);
     line-height: 1.3;
     white-space: pre;
     overflow: hidden;
     text-overflow: ellipsis;
     text-align: var(--psp-summary--t, center);
     color: var(--psp-summary--label--color, var(--psp--color));
-    opacity: 0.7;
+    opacity: var(--psp-summary--label--opacity, 0.7);
 }
 
 .tile.label-bottom .label,
@@ -216,7 +220,9 @@
 
 .value {
     max-width: 100%;
+    font-family: var(--psp-summary--value--font-family, inherit);
     font-size: var(--psp-summary--value-size, 14px);
+    font-weight: var(--psp-summary--value--font-weight, inherit);
     line-height: 1.1;
     white-space: nowrap;
     overflow: hidden;

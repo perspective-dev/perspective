@@ -53,7 +53,6 @@ export const DEFAULT_CONFIG: ViewerConfigUpdate = {
     version: API_VERSION,
     table: "load-viewer-csv",
     title: null,
-    theme: "Pro Light",
 };
 
 /** Open the workspace panel, if closed, and select one of its tabs. */

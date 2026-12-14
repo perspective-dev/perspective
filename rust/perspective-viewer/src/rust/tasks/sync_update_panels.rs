@@ -47,6 +47,7 @@ pub fn sync_update_panels(
     let WorkspaceConfigUpdate {
         version,
         active,
+        theme,
         layout,
         mut panels,
         derived_tables,
@@ -87,6 +88,20 @@ pub fn sync_update_panels(
         if let Some(panels) = &mut panels {
             panels.retain(|id, _| !unplaced.contains(id));
         }
+    }
+
+    let theme_changed = match theme {
+        OptionalUpdate::Missing => false,
+        OptionalUpdate::SetDefault => this.presentation.set_workspace_theme(None)?,
+        OptionalUpdate::Update(theme) => this.presentation.set_workspace_theme(Some(theme))?,
+    };
+
+    if theme_changed {
+        restyle_followers(&this.workspace);
+        let presentation = this.presentation.clone();
+        perspective_js::utils::ApiFuture::spawn(async move {
+            presentation.publish_theme_config().await
+        });
     }
 
     // Phase 1 — models only, NO renders and NO draws

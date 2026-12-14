@@ -75,7 +75,7 @@
             height: 14px;
             display: inline-block;
             background-repeat: no-repeat;
-            background-color: var(--psp--color);
+            background-color: var(--psp-icon--color, var(--psp--color));
             -webkit-mask-size: cover;
             mask-size: cover;
             -webkit-mask-image: var(--psp-icon--checkbox-on--mask-image);
@@ -103,8 +103,9 @@
                 flex: 1 1 auto;
                 overflow: hidden;
                 background-color: var(--psp--background-color);
-                border: 1px solid var(--psp-inactive--color, #ababab);
-                border-radius: 2px;
+                border: var(--psp--border-width, 1px) solid
+                    var(--psp-inactive--color, #ababab);
+                border-radius: var(--psp-control--border-radius, 2px);
                 display: flex;
                 align-items: center;
                 position: relative;
@@ -137,7 +138,7 @@
                 flex: 0 0 auto;
                 margin: 0px 0 0 6px;
                 background-repeat: no-repeat;
-                background-color: var(--psp--color);
+                background-color: var(--psp-icon--color, var(--psp--color));
                 display: inline-block;
                 -webkit-mask-size: cover;
                 mask-size: cover;
@@ -171,8 +172,8 @@
                 background-color: var(--psp-placeholder--background);
                 margin-right: 7px;
                 margin-bottom: 4px;
-                border: 1px solid var(--psp--color);
-                border-radius: 2px;
+                border: var(--psp--border-width, 1px) solid var(--psp--color);
+                border-radius: var(--psp-control--border-radius, 2px);
                 overflow: visible;
                 flex: 1 1 auto;
                 align-self: stretch;
@@ -186,7 +187,7 @@
                     left: 5px;
                     right: 5px;
                     bottom: 5px;
-                    border-radius: 2px;
+                    border-radius: var(--psp-control--border-radius, 2px);
                     background-color: var(--psp--color);
                     opacity: 0.3;
                 }
@@ -215,9 +216,10 @@
          * since CSS cannot test whether a custom property is set. */
         #group_by label.pivot-selector-label:before {
             content: var(
-                --psp-label--pivot--content,
-                var(--psp-label--group-by--content, var(--psp-missing))
-            );
+                    --psp-label--pivot--content,
+                    var(--psp-label--group-by--content, var(--psp-missing))
+                )
+                var(--psp-label--group-by--subtitle, "");
         }
 
         #group_by label.pivot-selector-label:after {
@@ -227,9 +229,10 @@
 
         #split_by label.pivot-selector-label:before {
             content: var(
-                --psp-label--pivot--content,
-                var(--psp-label--split-by--content, var(--psp-missing))
-            );
+                    --psp-label--pivot--content,
+                    var(--psp-label--split-by--content, var(--psp-missing))
+                )
+                var(--psp-label--split-by--subtitle, "");
         }
 
         #split_by label.pivot-selector-label:after {
@@ -246,11 +249,13 @@
         }
 
         #sort label.pivot-selector-label:before {
-            content: var(--psp-label--sort--content, var(--psp-missing));
+            content: var(--psp-label--sort--content, var(--psp-missing))
+                var(--psp-label--sort--subtitle, "");
         }
 
         #filter label.pivot-selector-label:before {
-            content: var(--psp-label--filter--content, var(--psp-missing));
+            content: var(--psp-label--filter--content, var(--psp-missing))
+                var(--psp-label--filter--subtitle, "");
         }
 
         #window-source label.pivot-selector-label:before {
@@ -334,7 +339,11 @@
             box-sizing: border-box;
             white-space: nowrap;
             padding: 0px;
-            font-size: var(--label--font-size, 0.75em);
+            font-size: var(--psp-label--font-size, 0.75em);
+            font-family: var(--psp-label--font-family, inherit);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
+            text-transform: var(--psp-label--text-transform, inherit);
             display: inline-block;
         }
 
@@ -346,7 +355,11 @@
             position: absolute;
             top: 0px;
             margin: var(--column-drop-label--margin, -16px 0px 0px 0px);
-            font-size: var(--label--font-size, 0.75em);
+            font-size: var(--psp-label--font-size, 0.75em);
+            font-family: var(--psp-label--font-family, inherit);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
+            text-transform: var(--psp-label--text-transform, inherit);
             display: inline-block;
         }
 
@@ -368,17 +381,20 @@
             flex: 0 1 auto;
             color: var(--psp-inactive--color);
             padding-top: 15px;
-            font-size: var(--label--font-size, 0.75em);
+            font-size: var(--psp-label--font-size, 0.75em);
             select {
-                font-size: var(--label--font-size);
+                font-size: var(--psp-label--font-size);
             }
         }
 
         #transpose_button {
             cursor: pointer;
             flex-grow: 0;
-            font-family: inherit;
-            font-size: var(--label--font-size, 0.75em);
+            font-family: var(--psp-label--font-family, inherit);
+            font-size: var(--psp-label--font-size, 0.75em);
+            font-weight: var(--psp-label--font-weight, inherit);
+            letter-spacing: var(--psp-label--letter-spacing, inherit);
+            text-transform: var(--psp-label--text-transform, inherit);
             user-select: none;
             padding: 0;
             align-self: center;
@@ -412,7 +428,7 @@
         cursor: pointer;
         font-family: var(--psp-button--font-family, inherit);
         background-repeat: no-repeat;
-        background-color: var(--psp--color);
+        background-color: var(--psp-icon--color, var(--psp--color));
         -webkit-mask-size: cover;
         mask-size: cover;
 

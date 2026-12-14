@@ -202,7 +202,6 @@ impl PanelMenu {
                 target={Some(self.anchor.clone())}
                 own_focus=true
                 on_close={&on_close}
-                theme={ctx.props().theme.clone().unwrap_or_default()}
             >
                 // Selection-end and blur-dismissal both route to `MenuClosed`;
                 // duplicates are harmless (the first ends the session or is
@@ -277,7 +276,6 @@ impl PanelMenu {
         };
 
         let on_close = ctx.link().callback(|_| PanelMenuMsg::ClosePicker);
-        let theme = ctx.props().theme.clone().unwrap_or_default();
         let target = Some(self.anchor.clone());
         let presentation = ctx.props().presentation.clone();
 
@@ -367,7 +365,6 @@ impl PanelMenu {
                 {target}
                 own_focus=true
                 {on_close}
-                {theme}
             >
                 { inner }
             </PortalModal>

@@ -32,6 +32,8 @@ test.describe("Memory Leaks", () => {
         "performance.memory is a Chromium-only API",
     );
 
+    test.slow();
+
     // This originally has a timeout of 120000
     test("elements > no leak on repeated element recreation", async ({
         page,

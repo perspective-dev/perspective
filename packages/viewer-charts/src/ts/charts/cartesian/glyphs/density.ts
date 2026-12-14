@@ -16,6 +16,7 @@ import type { Glyph } from "../glyph.ts";
 import { bindGradientTexture } from "../../../webgl/gradient-texture.ts";
 import { getInstancing } from "../../../webgl/instanced-attrs.ts";
 import { compileProgram } from "../../../webgl/program-cache.ts";
+import { setAlphaBlend } from "../../../webgl/plot-frame.ts";
 import { buildPointRowTooltipLines } from "../tooltip-lines.ts";
 import splatVert from "../../../shaders/density-splat.vert.glsl";
 import splatFrag from "../../../shaders/density-splat.frag.glsl";
@@ -44,6 +45,13 @@ type ColorMode = "mean" | "density" | "extreme" | "signed";
 interface IndexedBlendExt {
     blendEquationiOES(buf: number, mode: number): void;
     blendFunciOES(buf: number, src: number, dst: number): void;
+    blendFuncSeparateiOES(
+        buf: number,
+        srcRGB: number,
+        dstRGB: number,
+        srcAlpha: number,
+        dstAlpha: number,
+    ): void;
     enableiOES(target: number, index: number): void;
     disableiOES(target: number, index: number): void;
 }
@@ -880,8 +888,16 @@ export class DensityGlyph implements Glyph {
         // indexed extension leaks state across attachments otherwise.
         ext.blendEquationiOES(0, gl.FUNC_ADD);
         ext.blendEquationiOES(1, gl.FUNC_ADD);
-        ext.blendFunciOES(0, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        ext.blendFunciOES(1, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        for (const buf of [0, 1]) {
+            ext.blendFuncSeparateiOES(
+                buf,
+                gl.SRC_ALPHA,
+                gl.ONE_MINUS_SRC_ALPHA,
+                gl.ONE,
+                gl.ONE_MINUS_SRC_ALPHA,
+            );
+        }
+
         gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     }
 
@@ -1020,7 +1036,7 @@ export class DensityGlyph implements Glyph {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
         gl.blendEquation(gl.FUNC_ADD);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        setAlphaBlend(gl);
 
         const resolve = cache.resolve;
         gl.useProgram(resolve.program);

@@ -284,16 +284,54 @@ export class ZoomController {
         yMin: number;
         yMax: number;
     } {
-        const bxRange = this._baseXMax - this._baseXMin;
-        const byRange = this._baseYMax - this._baseYMin;
+        return this._visible(
+            this._baseXMin,
+            this._baseXMax,
+            this._baseYMin,
+            this._baseYMax,
+            this._layout?.plotRect,
+        );
+    }
+
+    /**
+     * The window this controller's zoom state selects out of an
+     * arbitrary `base` domain, instead of its own.
+     *
+     * Scale and translate are stored as fractions of the base range, so
+     * one state applied to several bases zooms each by the same
+     * PROPORTION — which is how facet cells with independent extents
+     * stay linked under a single shared controller. `plotRect` is the
+     * rect the window is drawn into; it only matters to an
+     * aspect-locked controller (maps).
+     */
+    visibleDomainFor(
+        base: { xMin: number; xMax: number; yMin: number; yMax: number },
+        plotRect?: { width: number; height: number } | null,
+    ): { xMin: number; xMax: number; yMin: number; yMax: number } {
+        return this._visible(
+            base.xMin,
+            base.xMax,
+            base.yMin,
+            base.yMax,
+            plotRect,
+        );
+    }
+
+    private _visible(
+        baseXMin: number,
+        baseXMax: number,
+        baseYMin: number,
+        baseYMax: number,
+        plotRect: { width: number; height: number } | null | undefined,
+    ): { xMin: number; xMax: number; yMin: number; yMax: number } {
+        const bxRange = baseXMax - baseXMin;
+        const byRange = baseYMax - baseYMin;
         const vxRange = bxRange / this._scaleX;
         const vyRange = byRange / this._scaleY;
 
         // Center = base midpoint + normalized translate * base range
-        const cx =
-            (this._baseXMin + this._baseXMax) / 2 + this._normTX * bxRange;
-        const cy =
-            (this._baseYMin + this._baseYMax) / 2 + this._normTY * byRange;
+        const cx = (baseXMin + baseXMax) / 2 + this._normTX * bxRange;
+        const cy = (baseYMin + baseYMax) / 2 + this._normTY * byRange;
 
         const domain = {
             xMin: cx - vxRange / 2,
@@ -302,8 +340,8 @@ export class ZoomController {
             yMax: cy + vyRange / 2,
         };
 
-        if (this._lockAspect && this._layout) {
-            return applyAspectLock(domain, this._layout.plotRect);
+        if (this._lockAspect && plotRect) {
+            return applyAspectLock(domain, plotRect);
         }
 
         return domain;

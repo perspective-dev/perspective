@@ -205,6 +205,54 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for WasmLogger {
     }
 }
 
+/// Captures the `component.id` field Yew records on its lifecycle spans.
+#[derive(Default)]
+struct ComponentId(Option<u64>);
+
+impl Visit for ComponentId {
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        if field.name() == "component.id" {
+            self.0 = Some(value);
+        }
+    }
+
+    fn record_debug(&mut self, _field: &Field, _value: &dyn Debug) {}
+}
+
+/// Whether `metadata` is the span Yew opens around each component render.
+fn is_yew_render(metadata: &tracing::Metadata<'_>) -> bool {
+    metadata.is_span() && metadata.name() == "render" && metadata.target().starts_with("yew::")
+}
+
+/// Whether the page asked for render tracing by setting
+/// `__PSP_RENDER_TRACE__` before this module loaded.
+fn is_render_trace_requested() -> bool {
+    js_sys::Reflect::get(
+        &js_sys::global(),
+        &JsValue::from_str("__PSP_RENDER_TRACE__"),
+    )
+    .is_ok_and(|flag| flag.is_truthy())
+}
+
+/// Marks each Yew component render as a `psp-render:{component id}`
+/// performance entry.
+struct RenderTrace;
+
+impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for RenderTrace {
+    fn on_new_span(
+        &self,
+        attrs: &tracing::span::Attributes<'_>,
+        _id: &tracing::Id,
+        _ctx: Context<'_, S>,
+    ) {
+        let mut component = ComponentId::default();
+        attrs.record(&mut component);
+        if let Some(id) = component.0 {
+            let _ = global::performance().mark(&format!("psp-render:{id}"));
+        }
+    }
+}
+
 /// Configure `WasmLogger` as a global default for tracing.
 ///
 /// This operation will conflict with any other library which sets a global
@@ -232,6 +280,13 @@ pub fn set_global_logging() {
 
         let layer = WasmLogger::default().with_filter(filter);
         let subscriber = tracing_subscriber::Registry::default().with(layer);
-        tracing::subscriber::set_global_default(subscriber).unwrap();
+        if is_render_trace_requested() {
+            let renders =
+                RenderTrace.with_filter(tracing_subscriber::filter::filter_fn(is_yew_render));
+
+            tracing::subscriber::set_global_default(subscriber.with(renders)).unwrap();
+        } else {
+            tracing::subscriber::set_global_default(subscriber).unwrap();
+        }
     });
 }

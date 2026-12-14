@@ -48,7 +48,7 @@ impl Renderer {
     }
 
     pub fn stamp_theme(&self, plugin: Option<&JsPerspectiveViewerPlugin>) {
-        let theme = self.theme();
+        let theme = self.effective_theme();
         let active_plugin = self.active_plugin();
         if let Some(plugin) = plugin.or(active_plugin.as_ref()) {
             stamp_theme_attr(plugin.unchecked_ref::<Element>(), theme.as_deref());
@@ -71,8 +71,9 @@ impl Renderer {
     /// Record `theme` as the plugin's captured theme and mirror its
     /// background onto the panel's layout frame.
     fn capture_theme(&self, plugin: &JsPerspectiveViewerPlugin, theme: Option<String>) {
-        *self.0.captured_theme.borrow_mut() = Some(theme);
+        *self.0.captured_theme.borrow_mut() = Some(PtrEqRc::new(theme));
         self.mirror_frame_background(plugin);
+        self.style_changed.emit(());
     }
 
     /// Mirror the active plugin's background onto a `<regular-layout-frame>`
@@ -119,22 +120,39 @@ impl Renderer {
     /// Restyle the active plugin and re-draw.
     pub async fn restyle_all(&self) -> ApiResult<JsValue> {
         self.render_task(|guard| async move {
-            let Some(ctx) = self.cached_context() else {
-                return Ok(JsValue::UNDEFINED);
-            };
-
-            let _pin = self.pin_context(&guard, ctx.clone());
-            let plugin = self.ensure_plugin_selected()?;
-            let stamped_theme = self.theme();
-            stamp_page_color_scheme(&self.plugin_data.borrow().viewer_elem);
-            self.stamp_theme(Some(&plugin));
-            self.stamp_active(&plugin);
-            plugin.restyle();
-            self.capture_theme(&plugin, stamped_theme);
-            self.update_plugin(&plugin, &ctx).await?;
+            self.restyle_locked(&guard).await?;
             Ok(JsValue::UNDEFINED)
         })
         .await
+    }
+
+    /// Restyle the active plugin and re-draw, unless its captured theme is
+    /// already the panel's theme by the time the draw lock is held.
+    pub async fn restyle_stale(&self) -> ApiResult<()> {
+        self.render_task(|guard| async move {
+            if self.needs_restyle() {
+                self.restyle_locked(&guard).await?;
+            }
+
+            Ok(())
+        })
+        .await
+    }
+
+    async fn restyle_locked(&self, guard: &RenderGuard) -> ApiResult<()> {
+        let Some(ctx) = self.cached_context() else {
+            return Ok(());
+        };
+
+        let _pin = self.pin_context(guard, ctx.clone());
+        let plugin = self.ensure_plugin_selected()?;
+        let stamped_theme = self.effective_theme();
+        stamp_page_color_scheme(&self.plugin_data.borrow().viewer_elem);
+        self.stamp_theme(Some(&plugin));
+        self.stamp_active(&plugin);
+        plugin.restyle();
+        self.capture_theme(&plugin, stamped_theme);
+        self.update_plugin(&plugin, &ctx).await
     }
 
     /// Redraw the active plugin from its cached view without re-creating the
@@ -163,7 +181,7 @@ impl Renderer {
         ctx: &RenderContext,
     ) -> ApiResult<()> {
         let dimensions = ctx.view.dimensions().await?;
-        let mut limits = get_row_and_col_limits(
+        let limits = get_row_and_col_limits(
             &dimensions,
             &ctx.view,
             &self.metadata(),
@@ -171,7 +189,7 @@ impl Renderer {
         )
         .await?;
 
-        limits.is_update = true;
+        self.set_render_limits(Some(limits));
         plugin
             .update(
                 ctx.view.clone().into(),
@@ -544,19 +562,19 @@ impl Renderer {
             None => view.dimensions().await?,
         };
 
-        let mut limits =
+        let limits =
             get_row_and_col_limits(&dimensions, view, &meta, self.is_render_warning_enabled())
                 .await?;
 
-        limits.is_update = is_update;
-        if let Some(cb) = self.0.on_render_limits_changed.borrow().as_ref() {
-            cb.emit(limits);
+        self.set_render_limits(Some(limits));
+        if !is_update && let Some(cb) = self.0.on_draw.borrow().as_ref() {
+            cb.emit(());
         }
 
         let viewer_elem = self.0.borrow().viewer_elem.clone();
         let slot = self.slot_name();
         let first_paint = !self.0.has_drawn.get();
-        let stamped_theme = self.theme();
+        let stamped_theme = self.effective_theme();
         self.stamp_active(&plugin);
         self.stamp_theme(Some(&plugin));
         if self.needs_restyle() {

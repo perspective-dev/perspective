@@ -177,7 +177,6 @@ impl ColumnDropDownElement {
 #[derive(Properties, PartialEq)]
 pub struct ColumnDropDownPortalProps {
     pub element: ColumnDropDownElement,
-    pub theme: String,
 }
 
 pub struct ColumnDropDownPortal {
@@ -226,7 +225,6 @@ impl Component for ColumnDropDownPortal {
                     {target}
                     own_focus=false
                     {on_close}
-                    theme={ctx.props().theme.clone()}
                 >
                     <ColumnDropDownView {values} {selected} {width} {on_select} />
                 </PortalModal>

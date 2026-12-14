@@ -76,7 +76,7 @@ pub fn validate(kind: Kind, form: Form, value: &Value) -> Result<(), ValidateErr
             shape::<ViewerConfigInitial>(value)?;
         },
         (Kind::Panel, Form::Complete) => {
-            shape::<PanelViewerConfig<String, String>>(value)?;
+            shape::<PanelViewerConfig<String>>(value)?;
         },
         (Kind::Workspace, Form::Update) => {
             let workspace = shape::<WorkspaceConfigUpdate>(value)?;

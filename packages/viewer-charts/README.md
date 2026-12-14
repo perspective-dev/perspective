@@ -84,6 +84,37 @@ column colors every ridge alike by default; `columns_config[col].color_mode`
 ridges instead of `split_by`. `ridge_overlap`, `ridge_scale` and `color_mode`
 appear in the settings only while a ridge mode is selected.
 
+`plugin_config.facet_mode: "grid"` draws one small chart per `split_by` value.
+By default every cell shares one X and one Y extent, so the cells compare
+directly. `facet_axis_mode` lets each cell fit its own data instead, which
+keeps a split of small values readable next to a split of large ones:
+
+```javascript
+await viewer.restore({
+    plugin: "Y Bar",
+    plugin_config: { facet_mode: "grid", facet_axis_mode: "independent_y" },
+    group_by: ["Region"],
+    split_by: ["Category"],
+    columns: ["Sales"],
+});
+```
+
+`"independent_x"` and `"independent_y"` free one axis, `"independent"` frees
+both, and `"shared"` is the default. An independent axis is drawn in every
+cell; a shared one keeps its single band at the edge of the grid. Zoom stays
+linked: every cell moves by the same share of its own range, unless
+`facet_zoom_mode: "independent"` gives each cell its own zoom. `include_zero`,
+`domain_mode: "expand"` and the value-axis refit of `series_zoom_mode` apply
+per cell.
+
+On the bar, line, area, candlestick and box charts, the independent category
+axis crops each cell to the span from its first to its last category with
+data. A string axis on `X/Y Scatter` and `X/Y Line`, and a categorical value
+axis, always stay shared. A cell that is empty or holds a single value uses the
+shared extent. The map charts offer `"shared"` and `"independent"` only, since
+a map keeps both axes at one scale. `Heatmap`, `Treemap` and `Sunburst` have no
+such setting, and it does nothing when the splits overlay in one plot.
+
 `Box` draws its median, quartiles and whiskers from five column slots
 (`Median`, `Q1`, `Q3`, `Low`, `High`), each an aggregate the engine computes.
 To summarize one column, alias it with rename expressions and give each alias

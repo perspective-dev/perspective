@@ -44,14 +44,7 @@ pub async fn get_viewer_config(
     let settings = presentation.is_settings_open();
     let plugin = renderer.metadata().name.clone();
     let plugin_config = renderer.get_plugin_config();
-    // Per-panel theme: a panel's own theme takes precedence; a panel with none
-    // records the registry DEFAULT (first registered theme) it actually renders
-    // — every panel has a concrete theme and none inherits the active panel's.
-    // `None` only when no themes are registered.
-    let theme = match renderer.theme() {
-        theme @ Some(_) => theme,
-        None => presentation.get_selected_theme_name().await,
-    };
+    let theme = renderer.theme();
     let title = session.get_title();
     let table = session
         .get_table()
@@ -66,8 +59,9 @@ pub async fn get_viewer_config(
     let columns_config = renderer.all_columns_configs();
     Ok(ViewerConfig {
         settings,
+        version,
         panel: PanelViewerConfig {
-            version,
+            version: None,
             plugin,
             title,
             plugin_config,

@@ -33,12 +33,10 @@ pub type RenderFuture = LocalBoxFuture<'static, ApiResult<()>>;
 pub type StepFuture = LocalBoxFuture<'static, ApiResult<Option<RenderFuture>>>;
 type Step = Box<dyn FnOnce(OpCtx) -> StepFuture>;
 
-/// What a UI edit changes — enough to PROJECT it onto the committed state
-/// before the drain commits it.
-#[derive(Clone)]
+/// What a UI edit changes, which decides whether a later op supersedes it.
 pub enum EditDelta {
     View(Box<ViewConfigUpdate>),
-    Title(Option<String>),
+    Title,
 
     /// An edit of the renderer's own state, which the renderer projects.
     Renderer,
@@ -219,18 +217,6 @@ impl OpQueue {
         });
 
         (Ticket(receiver), !self.draining.replace(true))
-    }
-
-    /// The deltas of every pending [`OpKind::Edit`], in submit order.
-    pub fn pending_edits(&self) -> Vec<EditDelta> {
-        self.entries
-            .borrow()
-            .iter()
-            .filter_map(|entry| match &entry.kind {
-                OpKind::Edit { delta, .. } => Some(delta.clone()),
-                _ => None,
-            })
-            .collect()
     }
 
     /// Resolves once every submitted op's ticket has — nothing queued, nothing

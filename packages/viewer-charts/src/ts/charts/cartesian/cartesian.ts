@@ -16,6 +16,11 @@ import { chartHitFromTarget, type ClickTarget } from "../../event-detail.ts";
 import { AbstractChart } from "../chart-base.ts";
 import { SpatialHitTester } from "../../interaction/hit-test.ts";
 import { PlotLayout } from "../../layout/plot-layout.ts";
+import { FacetRanges } from "../../layout/facet-axes.ts";
+import {
+    expandFacetRangesInPlace,
+    type Domain,
+} from "../common/expand-domain.ts";
 import { type AxisDomain } from "../../axis/numeric-axis.ts";
 import type { CategoricalDomain } from "../../axis/categorical-axis.ts";
 import type { GradientTextureCache } from "../../webgl/gradient-texture.ts";
@@ -231,6 +236,26 @@ export class CartesianChart extends AbstractChart {
     _expandedColorMax = -Infinity;
     _expandedSizeMin = Infinity;
     _expandedSizeMax = -Infinity;
+
+    /**
+     * Per-facet data extents — the split-by-split counterpart of
+     * `_xMin/_xMax/_yMin/_yMax`, indexed like `_splitGroups` (series `s`
+     * is facet `s`). Filled by `processCartesianChunk` on every build
+     * whatever `facet_axis_mode` says, so flipping the mode needs a
+     * re-render only; read by the faceted render pass when an axis is
+     * independent.
+     */
+    _facetXRanges = new FacetRanges();
+    _facetYRanges = new FacetRanges();
+
+    /**
+     * `domain_mode: "expand"` accumulators for the per-facet extents,
+     * keyed by split prefix (see `expandFacetRangesInPlace`). `null`
+     * outside expand mode and for a categorical axis, which opts out
+     * for the same reason the chart-wide accumulator does.
+     */
+    _expandedFacetX: Map<string, Domain> | null = null;
+    _expandedFacetY: Map<string, Domain> | null = null;
 
     //  Data buffers (per-series slotted)
     // Series `s` owns indices `[s*_seriesCapacity, (s+1)*_seriesCapacity)`
@@ -469,6 +494,24 @@ export class CartesianChart extends AbstractChart {
             this._expandedColorMax = this._colorMax;
             this._expandedSizeMin = this._sizeMin;
             this._expandedSizeMax = this._sizeMax;
+
+            // Per-facet extents grow the same way, each facet against
+            // the accumulator stored under its own split prefix.
+            const labels = this._splitGroups.map((g) => g.prefix);
+            this._expandedFacetX = this._xIsString
+                ? null
+                : expandFacetRangesInPlace(
+                      this._expandedFacetX,
+                      labels,
+                      this._facetXRanges,
+                  );
+            this._expandedFacetY = this._yIsString
+                ? null
+                : expandFacetRangesInPlace(
+                      this._expandedFacetY,
+                      labels,
+                      this._facetYRanges,
+                  );
         }
 
         await this.requestRender(glManager);
@@ -483,6 +526,21 @@ export class CartesianChart extends AbstractChart {
         this._expandedColorMax = -Infinity;
         this._expandedSizeMin = Infinity;
         this._expandedSizeMax = -Infinity;
+        this._expandedFacetX = null;
+        this._expandedFacetY = null;
+    }
+
+    /**
+     * Both axes can be fit per facet cell, except a categorical
+     * (string) one: its values are slots in ONE dictionary shared by
+     * every facet, so that side keeps the shared axis.
+     */
+    override facetAxisIndependence(): { x: boolean; y: boolean } {
+        const axes = this.configuredFacetAxes();
+        return {
+            x: axes.x && !this._xIsString,
+            y: axes.y && !this._yIsString,
+        };
     }
 
     _fullRender(glManager: WebGLContextManager): void {

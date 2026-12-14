@@ -31,7 +31,7 @@
 
 .psp-tab-close:hover::before,
 .psp-tab-settings:hover::before {
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
 }
 
 .psp-tab-close::before,

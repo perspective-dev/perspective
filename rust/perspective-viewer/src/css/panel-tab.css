@@ -28,21 +28,38 @@
        box); `clip-path` clips at 6px out instead, 1px clear of the lines so
        their edges aren't cut by an un-snapped clip. Content can show at most
        6px past the tab, mostly under the fill. */
-    clip-path: inset(-6px);
+    clip-path: inset(
+        calc(
+            -1px - var(--psp-layout--padding, 4px) -
+                var(--psp-layout--line-width, 1px)
+        )
+    );
     position: relative;
     color: var(--psp--color, inherit);
-    background: var(--psp-inactive--border-color, #ffffff) !important;
+    background: var(
+        --psp-panel-tab--background,
+        var(--psp-inactive--border-color, #ffffff)
+    ) !important;
     /* Whole-pixel fill reaching 4px up/left/right, so it abuts (never
        overlaps) the frame's 1px separator lines and the 9px titlebar gap
        (see viewer.css `.rl-panel`). */
     box-shadow:
-        2px -2px 0 2px var(--psp-inactive--border-color),
-        -2px -2px 0 2px var(--psp-inactive--border-color);
+        calc(var(--psp-layout--padding, 4px) / 2)
+            calc(var(--psp-layout--padding, 4px) / -2) 0
+            calc(var(--psp-layout--padding, 4px) / 2)
+            var(--psp-panel-tab--background, var(--psp-inactive--border-color)),
+        calc(var(--psp-layout--padding, 4px) / -2)
+            calc(var(--psp-layout--padding, 4px) / -2) 0
+            calc(var(--psp-layout--padding, 4px) / 2)
+            var(--psp-panel-tab--background, var(--psp-inactive--border-color));
 }
 
 :host([part~="tab"].visible) {
     z-index: 6;
-    background: var(--psp--background-color, #ffffff) !important;
+    background: var(
+        --psp-panel-tab--selected--background,
+        var(--psp--background-color, #ffffff)
+    ) !important;
     /* box-shadow:
         2.25px -2.25px 0 2.25px var(--psp--background-color),
         -2.25px -2.25px 0 2.25px var(--psp--background-color),
@@ -70,14 +87,21 @@
 :host([part~="tab"])::before {
     content: "";
     position: absolute;
-    top: -5px;
+    top: calc(
+        0px - var(--psp-layout--padding, 4px) -
+            var(--psp-layout--line-width, 1px)
+    );
     bottom: 0;
-    left: -5px;
-    right: -4px;
+    left: calc(
+        0px - var(--psp-layout--padding, 4px) -
+            var(--psp-layout--line-width, 1px)
+    );
+    right: calc(0px - var(--psp-layout--padding, 4px));
     z-index: 1;
     box-sizing: border-box;
-    border: 0 solid var(--psp-inactive--color);
-    border-width: 1px 0 0 1px;
+    border: 0 solid var(--psp-layout--line-color, var(--psp-inactive--color));
+    border-width: var(--psp-layout--line-width, 1px) 0 0
+        var(--psp-layout--line-width, 1px);
     pointer-events: none;
 }
 
@@ -112,7 +136,7 @@
     width: 12px;
     height: 12px;
     pointer-events: none;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     /* -webkit-mask-image: var(--psp-icon--active-indicator--mask-image);
     mask-image: var(--psp-icon--active-indicator--mask-image); */
     -webkit-mask-image: var(--psp-icon--column-drag-handle--mask-image);
@@ -171,7 +195,7 @@
     height: 20px;
     margin: 0 8px 0 -4px;
     cursor: pointer;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     -webkit-mask-image: var(--psp-icon--status-ok--mask-image);
     mask-image: var(--psp-icon--status-ok--mask-image);
     -webkit-mask-size: contain;
@@ -190,7 +214,7 @@
     opacity: 0;
     pointer-events: none;
     image-rendering: pixelated;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     -webkit-mask-image: var(--psp-icon--updating--mask-image);
     mask-image: var(--psp-icon--updating--mask-image);
     -webkit-mask-size: contain;
@@ -205,14 +229,22 @@
     animation-name: psp-tab-status-updating-inverse;
     animation-fill-mode: forwards;
     animation-iteration-count: 1;
-    animation-duration: 0.3s;
+    animation-duration: var(--psp-status-icon--animation-duration, 0.3s);
+    animation-timing-function: var(
+        --psp-status-icon--animation-timing-function,
+        ease
+    );
 }
 
 .psp-tab-status-updating.updating {
     animation-name: psp-tab-status-updating;
     animation-fill-mode: forwards;
     animation-iteration-count: 1;
-    animation-duration: 0.3s;
+    animation-duration: var(--psp-status-icon--animation-duration, 0.3s);
+    animation-timing-function: var(
+        --psp-status-icon--animation-timing-function,
+        ease
+    );
 }
 
 .psp-tab-status.loading {
@@ -244,7 +276,7 @@
 .psp-tab-status:not(.errored):hover {
     animation: none;
     opacity: 1;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     -webkit-mask-image: var(--psp-icon--drawer-tab-inverted--mask-image);
     mask-image: var(--psp-icon--drawer-tab-inverted--mask-image);
     transform: scaleX(-1);
@@ -263,6 +295,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.psp-tab-title:not(.placeholder) {
+    color: var(--psp-panel-tab--color, inherit);
+}
+
+:host([part~="tab"].visible) .psp-tab-title:not(.placeholder) {
+    color: var(
+        --psp-panel-tab--selected--color,
+        var(--psp-panel-tab--color, inherit)
+    );
 }
 
 .psp-tab-title.placeholder {

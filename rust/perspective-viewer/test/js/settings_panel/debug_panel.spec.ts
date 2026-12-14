@@ -127,3 +127,102 @@ test.describe("DebugPanel validation", () => {
         ]);
     });
 });
+
+test("the editor opens unformatted and fills every wrapped line to the last character that fits", async ({
+    page,
+}) => {
+    await page.evaluate(async () => {
+        const viewer = document.querySelector("perspective-viewer")! as any;
+        await viewer.restore({
+            title: "A title with spaces - and hyphens",
+            group_by: ["State", "City"],
+            filter: [["State", "in", ["New York", "North Carolina"]]],
+        });
+    });
+
+    await expect(
+        page.locator("perspective-viewer #debug-panel-formatted"),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    await expect(
+        page.locator("perspective-viewer #debug-panel-editor #editor"),
+    ).toHaveClass(/wordwrap/);
+
+    const lines = await page.evaluate(() => {
+        const content = document
+            .querySelector("perspective-viewer")!
+            .shadowRoot!.querySelector("#debug-panel-editor #content")!;
+
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        const lines: number[] = [];
+        let top = -Infinity;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            for (let i = 0; i < (node as Text).length; i++) {
+                range.setStart(node, i);
+                range.setEnd(node, i + 1);
+                const rect = range.getClientRects()[0];
+                if (rect.top > top + 2) {
+                    lines.push(0);
+                    top = rect.top;
+                }
+
+                lines[lines.length - 1] += 1;
+            }
+        }
+
+        return lines;
+    });
+
+    expect(lines.length).toBeGreaterThan(2);
+    const full = lines.slice(0, -1);
+    expect(new Set(full).size).toBe(1);
+    expect(lines.at(-1)).toBeLessThanOrEqual(full[0]);
+});
+
+test("the editor follows a title, theme and active panel change", async ({
+    page,
+}) => {
+    const textarea = page.locator(
+        "perspective-viewer #debug-panel-editor textarea",
+    );
+
+    const shown = async () => JSON.parse(await textarea.inputValue());
+    await page.evaluate(async () => {
+        const viewer = document.querySelector("perspective-viewer")! as any;
+        await viewer.resetThemes(["Pro Light", "Pro Dark"]);
+        await viewer.restore({ title: "First", theme: "Pro Dark" });
+    });
+
+    await expect
+        .poll(async () => {
+            const config = await shown();
+            return [config.title, config.theme];
+        })
+        .toEqual(["First", "Pro Dark"]);
+
+    const ids = await page.evaluate(async () => {
+        const viewer = document.querySelector("perspective-viewer")! as any;
+        const first = viewer.getPanelNames()[0];
+        await viewer.addPanel({
+            table: "load-viewer-csv",
+            plugin: "Debug",
+            title: "Second",
+        });
+
+        const second = viewer.getPanelNames().find((x) => x !== first);
+        return { first, second };
+    });
+
+    for (const [id, title] of [
+        [ids.second, "Second"],
+        [ids.first, "First"],
+    ]) {
+        await page.evaluate((id) => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            viewer.setActivePanel(id);
+        }, id);
+
+        await expect.poll(async () => (await shown()).title).toBe(title);
+    }
+});

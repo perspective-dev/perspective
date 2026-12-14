@@ -19,6 +19,7 @@ mod op_queue;
 mod panel_state;
 mod props;
 pub(crate) mod replace_expression_update;
+mod staged;
 mod view_subscription;
 
 use std::cell::{Cell, RefCell};
@@ -45,6 +46,7 @@ pub use self::op_queue::{EditDelta, OpCtx, OpKind, StepFuture, Ticket};
 use self::panel_state::effective;
 pub use self::panel_state::{Binding, OverlayClause, PanelState};
 pub use self::props::{SessionProps, TableLoadState};
+pub use self::staged::{SessionEdit, StagedSessionEdit};
 use self::view_subscription::*;
 pub use self::view_subscription::{ViewStats, ViewSubscription};
 use crate::config::PluginStaticConfig;
@@ -110,6 +112,9 @@ pub struct SessionHandle {
     /// submit order (see [`op_queue`]).
     queue: Rc<OpQueue>,
 
+    /// The UI edits submitted but not yet committed, in submit order.
+    staged: RefCell<Vec<Rc<SessionEdit>>>,
+
     /// Coalesces `view_config_changed`: multiple synchronous commits in one
     /// task emit ONE event on the next microtask — the cadence the deleted
     /// `is_clean` flag provided by accident, now deliberate.
@@ -129,6 +134,9 @@ pub struct SessionHandle {
 
     /// Fires when view stats are updated.
     pub stats_changed: PubSub<()>,
+
+    /// Fires when [`Session::has_table_cells`] flips.
+    pub table_cells_changed: PubSub<()>,
 
     /// Injected callback from the root component, driving
     /// `session_props.has_table_cells` for the active panel.
@@ -452,34 +460,55 @@ impl Session {
         std::cell::RefMut::map(self.borrow_mut(), |x| x.metadata_mut())
     }
 
+    /// Show `edit` to the UI until the returned guard is committed or dropped.
+    pub fn stage(&self, edit: SessionEdit) -> StagedSessionEdit {
+        let edit = Rc::new(edit);
+        self.0.staged.borrow_mut().push(edit.clone());
+        StagedSessionEdit::new(self, edit)
+    }
+
+    fn unstage(&self, edit: &Rc<SessionEdit>) {
+        self.0.staged.borrow_mut().retain(|x| !Rc::ptr_eq(x, edit));
+    }
+
+    /// Tell the UI that a staged edit was dropped without being committed.
+    fn announce_abandoned(&self, edit: &SessionEdit) {
+        match edit {
+            SessionEdit::View(_) => self.notify_view_config_changed(),
+            SessionEdit::Title(_) => self.title_changed.emit(self.get_title()),
+        }
+    }
+
     /// The title as the UI and `save()` see it: the committed title, or the
-    /// latest pending rename.
+    /// latest staged rename.
     pub(crate) fn get_title(&self) -> Option<String> {
-        let pending = self
+        let staged = self
             .0
-            .queue
-            .pending_edits()
-            .into_iter()
-            .filter_map(|delta| match delta {
-                EditDelta::Title(title) => Some(title),
-                _ => None,
+            .staged
+            .borrow()
+            .iter()
+            .filter_map(|edit| match &**edit {
+                SessionEdit::Title(title) => Some(title.clone()),
+                SessionEdit::View(_) => None,
             })
             .next_back();
 
-        pending.unwrap_or_else(|| self.borrow().state.chrome.title.clone())
+        staged.unwrap_or_else(|| self.borrow().state.chrome.title.clone())
     }
 
     /// Rename this panel — a UI edit, committed by the drain in its turn.
     pub fn set_title(&self, title: Option<String>) {
         let title = title.filter(|x| !x.is_empty());
         let session = self.clone();
+        let staged = self.stage(SessionEdit::Title(title.clone()));
         let _ticket = self.submit(
             OpKind::Edit {
-                delta: EditDelta::Title(title.clone()),
+                delta: EditDelta::Title,
                 swaps_plugin: false,
             },
             move |_ctx| {
                 Box::pin(async move {
+                    staged.commit();
                     session.commit_title(title);
                     Ok(None)
                 })
@@ -859,7 +888,7 @@ impl Session {
     }
 
     /// The view config as the UI and `save()` see it: the committed config with
-    /// every pending UI edit applied, in submit order.
+    /// every staged UI edit applied, in submit order.
     pub fn get_view_config(&self) -> ViewConfigRef {
         ViewConfigRef(self.projected())
     }
@@ -874,12 +903,12 @@ impl Session {
         let committed = self.borrow().state.config().clone();
         let edits = self
             .0
-            .queue
-            .pending_edits()
-            .into_iter()
-            .filter_map(|delta| match delta {
-                EditDelta::View(delta) => Some(*delta),
-                _ => None,
+            .staged
+            .borrow()
+            .iter()
+            .filter_map(|edit| match &**edit {
+                SessionEdit::View(delta) => Some((**delta).clone()),
+                SessionEdit::Title(_) => None,
             })
             .collect::<Vec<_>>();
 
@@ -1651,12 +1680,16 @@ impl Session {
     }
 
     fn update_stats(&self, stats: ViewStats) {
+        let had_cells = self.has_table_cells();
         self.borrow_mut().stats = Some(stats);
         if let Some(cb) = self.on_stats_changed.borrow().as_ref() {
             cb.emit(());
         }
 
         self.stats_changed.emit(());
+        if had_cells != self.has_table_cells() {
+            self.table_cells_changed.emit(());
+        }
     }
 
     fn columns_of(metadata: &SessionMetadata) -> Vec<String> {

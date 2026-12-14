@@ -22,7 +22,7 @@ pub struct DragDropProps {
 }
 
 /// Value-semantic snapshot of the presentation/UI state used by the root
-/// component to drive `is_settings_open`, `selected_theme`, and
+/// component to drive `is_settings_open`, `workspace_theme`, and
 /// `available_themes` into child components via plain props.
 ///
 /// The `HtmlElement` handle, async theme-detection machinery, column-settings
@@ -36,8 +36,11 @@ pub struct PresentationProps {
     /// Detected theme names, in discovery order.
     pub available_themes: PtrEqRc<Vec<String>>,
 
-    /// The currently selected theme name, if any theme is active.
-    pub selected_theme: Option<String>,
+    /// The workspace theme in effect, if any theme is registered.
+    pub workspace_theme: Option<String>,
+
+    /// Whether the workspace theme in effect was explicitly set.
+    pub is_workspace_theme_set: bool,
 
     /// Snapshot of the currently opened column-settings sidebar state.
     pub open_column_settings: OpenColumnSettings,

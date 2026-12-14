@@ -47,6 +47,36 @@ test.describe("Localization", function () {
         expect(contents).toEqual([]);
     });
 
+    test("labels > a subtitle variable trails the label", async function ({
+        page,
+    }) {
+        const view = new PspViewer(page);
+        await view.openSettingsPanel();
+        const content = await page.evaluate(() => {
+            const viewer =
+                document.querySelector<HTMLElement>("perspective-viewer");
+
+            const label = viewer.shadowRoot.querySelector(
+                "#sort label.pivot-selector-label",
+            );
+
+            const before = getComputedStyle(label, "::before").content;
+            viewer.style.setProperty(
+                "--psp-label--sort--subtitle",
+                '" 並べ替え"',
+            );
+
+            return {
+                before,
+                after: getComputedStyle(label, "::before").content,
+            };
+        });
+
+        const text = (x: string) => x.replace(/["\s]/g, "");
+        expect(content.before).not.toContain("並べ替え");
+        expect(text(content.after)).toBe(`${text(content.before)}並べ替え`);
+    });
+
     const intl = fs
         .readFileSync(`${__dirname}/../../../src/themes/intl.css`)
         .toString();

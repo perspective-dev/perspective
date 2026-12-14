@@ -15,6 +15,18 @@ import type { PlotLayout } from "../layout/plot-layout.ts";
 type GL = WebGL2RenderingContext | WebGLRenderingContext;
 
 /**
+ * Composite straight-alpha fragments over the premultiplied framebuffer.
+ */
+export function setAlphaBlend(gl: GL): void {
+    gl.blendFuncSeparate(
+        gl.SRC_ALPHA,
+        gl.ONE_MINUS_SRC_ALPHA,
+        gl.ONE,
+        gl.ONE_MINUS_SRC_ALPHA,
+    );
+}
+
+/**
  * Return CSS-pixel dimensions of the GL canvas.
  */
 export function cssSize(
@@ -37,7 +49,7 @@ export function clearAndSetupFrame(gl: GL): void {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    setAlphaBlend(gl);
 }
 
 /**

@@ -22,7 +22,9 @@ use yew::prelude::*;
 use super::transactional_restore::{commit_edit, prepare_edit};
 use crate::presentation::Presentation;
 use crate::renderer::{RenderContext, Renderer};
-use crate::session::{BindDisposition, BindingEffects, Disposal, EditDelta, OpKind, Session};
+use crate::session::{
+    BindDisposition, BindingEffects, Disposal, EditDelta, OpKind, Session, SessionEdit,
+};
 use crate::utils::RenderGuard;
 
 /// Snapshot → validate → bind → cache + pin the [`RenderContext`]. The core
@@ -106,7 +108,7 @@ fn build_render_context(
         table: session.get_table().ok_or("No `Table` set")?,
         client: session.get_client().ok_or("No `Client` set")?,
         edit_port: session.metadata().get_edit_port(),
-        theme: renderer.theme(),
+        theme: renderer.effective_theme(),
     })
 }
 
@@ -132,6 +134,7 @@ pub fn update_plugin_and_render(
     plugin_idx: Option<usize>,
 ) -> ApiResult<ApiFuture<()>> {
     session.check_edit(&update)?;
+    let staged = session.stage(SessionEdit::View(Box::new(update.clone())));
     let kind = OpKind::Edit {
         delta: EditDelta::View(Box::new(update.clone())),
         swaps_plugin: plugin_idx.is_some(),
@@ -142,6 +145,7 @@ pub fn update_plugin_and_render(
         move |_ctx| {
             Box::pin(async move {
                 let prepared = prepare_edit(&session, &renderer, update, plugin_idx).await?;
+                staged.commit();
                 let committed = commit_edit(&session, &renderer, prepared);
                 Ok(Some(
                     render_run(session, renderer, RunCommit::Done(committed)).boxed_local(),
@@ -349,10 +353,11 @@ pub(crate) async fn run_locked(
     }
 }
 
-/// [`locked_run`]'s host-internal tail: a failed RUN sets error state (with
-/// the reset-reconnect affordance); the committed config is NOT rolled back
-/// (I4). Cancellation by a superseding run ("View already deleted") is not
-/// a failure.
+/// A locked run's host-internal tail: a failed RUN sets error state (with
+/// the reset-reconnect affordance) unless a later commit has already replaced
+/// the state it drew; the committed config is NOT rolled back (I4).
+/// Cancellation by a superseding run ("View already deleted") is not a
+/// failure.
 pub(super) async fn render_run(
     session: Session,
     renderer: Renderer,
@@ -363,11 +368,20 @@ pub(super) async fn render_run(
         ..RunSpec::default()
     };
 
-    match locked_run(&session, &renderer, spec)
-        .await
-        .ignore_view_delete()
-    {
-        Err(e) => renderer.fail(e),
+    let (result, drawn) = renderer
+        .clone()
+        .render_task({
+            clone!(session, renderer);
+            move |guard| async move {
+                let drawn = renderer.state();
+                Ok((run_locked(guard, session, renderer, spec).await, drawn))
+            }
+        })
+        .await?;
+
+    match result.ignore_view_delete() {
+        Err(e) if Rc::ptr_eq(&drawn, &renderer.state()) => renderer.fail(e),
+        Err(e) => Err(e),
         Ok(_) => Ok(()),
     }
 }

@@ -43,9 +43,15 @@ perspective-viewer,
 
     .psp-menu-enabled:hover,
     tr:not(.rt-autosize) th.psp-menu-open {
-        color: var(--psp--background-color);
-        background-color: var(--psp--color);
-        border-bottom-color: var(--psp--color);
+        color: var(--psp-inverted--color, var(--psp--background-color));
+        background-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        );
+        border-bottom-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        );
         box-shadow: 5px 0px 0px var(--psp-box-shadow--color);
         cursor: pointer;
     }
@@ -53,11 +59,15 @@ perspective-viewer,
     tr:not([id]),
     tr#psp-column-titles {
         th.psp-menu-open {
-            border-radius: 3px 3px 0 0;
+            border-radius: var(--psp--border-radius, 3px)
+                var(--psp--border-radius, 3px) 0 0;
             box-shadow:
-                inset -1px 0px 0px var(--psp--color),
-                inset 1px 0px 0px var(--psp--color),
-                inset 0px 1px 0px var(--psp--color),
+                inset -1px 0px 0px
+                    var(--psp-inverted--background-color, var(--psp--color)),
+                inset 1px 0px 0px
+                    var(--psp-inverted--background-color, var(--psp--color)),
+                inset 0px 1px 0px
+                    var(--psp-inverted--background-color, var(--psp--color)),
                 10px 5px 0px -5px var(--psp-box-shadow--color);
         }
     }
@@ -75,26 +85,37 @@ perspective-viewer,
             -webkit-mask-image: var(--psp-icon--column-settings--mask-image);
             mask-image: var(--psp-icon--column-settings--mask-image);
             margin-right: 4px;
-            background-color: var(--psp--background-color);
+            background-color: var(
+                --psp-inverted--color,
+                var(--psp--background-color)
+            );
         }
     }
 
     td.psp-menu-open {
         box-shadow:
-            inset -1px 0px 0px var(--psp--color),
-            inset 1px 0px 0px var(--psp--color),
+            inset -1px 0px 0px
+                var(--psp-inverted--background-color, var(--psp--color)),
+            inset 1px 0px 0px
+                var(--psp-inverted--background-color, var(--psp--color)),
             5px 0px 0px var(--psp-box-shadow--color);
     }
 
     tr:first-child td.psp-menu-open {
-        border-top-color: var(--psp--color) !important;
+        border-top-color: var(
+            --psp-inverted--background-color,
+            var(--psp--color)
+        ) !important;
     }
 
     tr:last-child td.psp-menu-open {
         box-shadow:
-            inset -1px 0px 0px var(--psp--color),
-            inset 1px 0px 0px var(--psp--color),
-            inset 0px -1px 0px var(--psp--color),
+            inset -1px 0px 0px
+                var(--psp-inverted--background-color, var(--psp--color)),
+            inset 1px 0px 0px
+                var(--psp-inverted--background-color, var(--psp--color)),
+            inset 0px -1px 0px
+                var(--psp-inverted--background-color, var(--psp--color)),
             5px 0px 0px var(--psp-box-shadow--color);
     }
 
@@ -114,8 +135,11 @@ perspective-viewer,
 }
 
 regular-table table thead tr:last-child th {
-    border-bottom-width: 1px;
-    border-bottom-color: var(--psp-inactive--border-color, #8b868045);
+    border-bottom-width: var(--psp-datagrid--header--border-width, 1px);
+    border-bottom-color: var(
+        --psp-datagrid--header--border-color,
+        var(--psp-inactive--border-color, #8b868045)
+    );
 }
 
 .psp-sort-enabled:hover {
@@ -157,7 +181,7 @@ td:focus {
 
 .psp-header-sort-desc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -171,7 +195,7 @@ td:focus {
 
 .psp-header-sort-asc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -185,7 +209,7 @@ td:focus {
 
 .psp-header-sort-col-desc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -199,7 +223,7 @@ td:focus {
 
 .psp-header-sort-col-asc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -213,7 +237,7 @@ td:focus {
 
 .psp-header-sort-abs-desc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -227,7 +251,7 @@ td:focus {
 
 .psp-header-sort-abs-asc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -241,7 +265,7 @@ td:focus {
 
 .psp-header-sort-abs-col-desc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -255,7 +279,7 @@ td:focus {
 
 .psp-header-sort-abs-col-asc:after {
     background-repeat: no-repeat;
-    background-color: var(--psp--color);
+    background-color: var(--psp-icon--color, var(--psp--color));
     content: "";
     display: inline-block;
     -webkit-mask-size: cover;
@@ -437,6 +461,15 @@ regular-table table {
 
     th {
         font-weight: 400;
+    }
+
+    thead th {
+        font-weight: var(--psp-datagrid--header--font-weight, 400);
+        color: var(--psp-datagrid--header--color, inherit);
+        background-color: var(--psp-datagrid--header--background, transparent);
+        font-family: var(--psp-datagrid--header--font-family, inherit);
+        letter-spacing: var(--psp-datagrid--header--letter-spacing, inherit);
+        text-transform: var(--psp-datagrid--header--text-transform, inherit);
     }
 
     td,

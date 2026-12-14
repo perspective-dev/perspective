@@ -32,7 +32,7 @@ test.describe("Workspace panel JSON tab", () => {
             .toEqual(await saveWorkspace(page));
     });
 
-    test("the Format toggle switches between indented and compact JSON", async ({
+    test("the editor opens compact and the Format toggle switches to indented JSON and back", async ({
         page,
     }) => {
         const textarea = page.locator(
@@ -43,22 +43,14 @@ test.describe("Workspace panel JSON tab", () => {
             "perspective-viewer #workspace-json-formatted",
         );
 
-        await expect(textarea).not.toHaveValue("");
-        await expect(toggle).toHaveAttribute("aria-pressed", "true");
-        const indented = await textarea.inputValue();
-        expect(indented).toContain("\n");
-
-        await toggle.click();
-        await expect(toggle).toHaveAttribute("aria-pressed", "false");
-        await expect(textarea).not.toHaveValue(/\n/);
-        expect(JSON.parse(await textarea.inputValue())).toEqual(
-            JSON.parse(indented),
-        );
-
         const editor = page.locator(
             "perspective-viewer #workspace-json-editor #editor",
         );
 
+        await expect(textarea).not.toHaveValue("");
+        await expect(toggle).toHaveAttribute("aria-pressed", "false");
+        await expect(textarea).not.toHaveValue(/\n/);
+        const compact = await textarea.inputValue();
         await expect(editor).toHaveClass(/wordwrap/);
         const widths = await editor.evaluate((elem) => {
             const content = (x: Element) => {
@@ -92,8 +84,16 @@ test.describe("Workspace panel JSON tab", () => {
 
         await toggle.click();
         await expect(toggle).toHaveAttribute("aria-pressed", "true");
-        await expect(textarea).toHaveValue(indented);
+        await expect(textarea).toHaveValue(/\n/);
         await expect(editor).not.toHaveClass(/wordwrap/);
+        expect(JSON.parse(await textarea.inputValue())).toEqual(
+            JSON.parse(compact),
+        );
+
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-pressed", "false");
+        await expect(textarea).toHaveValue(compact);
+        await expect(editor).toHaveClass(/wordwrap/);
     });
 
     test("applying an edit replaces the panel set and keeps the tab", async ({

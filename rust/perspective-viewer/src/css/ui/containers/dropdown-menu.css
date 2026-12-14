@@ -17,8 +17,10 @@
     overflow: visible;
     background-color: var(--psp--background-color, #ffffff);
     color: var(--psp--color, #161616);
-    border: 1px solid var(--psp-inactive--color, #ababab);
-    border-radius: 0 0 2px 2px;
+    border: var(--psp-panel--border-width, 1px) solid
+        var(--psp-inactive--color, #ababab);
+    border-radius: 0 0 var(--psp-control--border-radius, 2px)
+        var(--psp-control--border-radius, 2px);
     outline: none;
     box-shadow: var(--psp-dropdown--box-shadow);
     user-select: none;

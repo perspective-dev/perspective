@@ -156,10 +156,10 @@ impl PerspectiveViewer {
                     plugin_config={self.renderer_props.plugin_config.clone()}
                     columns_config={self.renderer_props.columns_config.clone()}
                     config_defaults={self.renderer_props.config_defaults.clone()}
+                    theme_capture={self.renderer_props.theme_capture.clone()}
                     {drag_column}
                     metadata={metadata.clone()}
                     open_column_settings={self.presentation_props.open_column_settings.clone()}
-                    selected_theme={self.presentation_props.selected_theme.clone()}
                     selected_tab={self.settings_geometry.selected_tab}
                     auto_width={self.settings_geometry.auto_width}
                     on_dimensions_reset={&self.on_settings_panel_dimensions_reset}
@@ -214,10 +214,10 @@ impl PerspectiveViewer {
                         {on_select_tab}
                         plugin_name={self.renderer_props.plugin_name.clone()}
                         config_defaults={self.renderer_props.config_defaults.clone()}
+                        theme_capture={self.renderer_props.theme_capture.clone()}
                         {metadata}
                         view_config={self.session_props.config.clone()}
                         column_stats={self.session_props.column_stats.clone()}
-                        selected_theme={self.presentation_props.selected_theme.clone()}
                         {presentation}
                         {renderer}
                         {session}
