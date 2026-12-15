@@ -11,6 +11,23 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type { InteractionEvent } from "../transport/protocol.ts";
+import { wheelDelta } from "./zoom-router.ts";
+
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_PX = 24;
+
+interface Contact {
+    x: number;
+    y: number;
+}
+
+interface Tap extends Contact {
+    time: number;
+}
+
+function pinchSpan([a, b]: Contact[]): number {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 /**
  * Captures wheel / pointer events on the GL canvas, normalizes coords
@@ -21,12 +38,15 @@ import type { InteractionEvent } from "../transport/protocol.ts";
  *
  * Pointer capture is set on `pointerdown` and released on `pointerup`
  * so drags continue to deliver `pointermove` events when the cursor
- * leaves the canvas.
+ * leaves the canvas. Two touches pinch, which is forwarded as `"wheel"`.
  */
 export class RawEventForwarder {
     private _element: HTMLElement | null = null;
     private _emit: ((e: InteractionEvent) => void) | null = null;
-    private _pointerId: number | null = null;
+    private _contacts: Map<number, Contact> = new Map();
+    private _isPinched = false;
+    private _isTouch = false;
+    private _lastTap: Tap | null = null;
 
     private _onWheel: ((e: WheelEvent) => void) | null = null;
     private _onPointerDown: ((e: PointerEvent) => void) | null = null;
@@ -66,30 +86,41 @@ export class RawEventForwarder {
             const mx = e.clientX - rect.left;
             const my = e.clientY - rect.top;
             element.setPointerCapture(e.pointerId);
-            this._pointerId = e.pointerId;
-            emit({ type: "pointerdown", mx, my, pointerId: e.pointerId });
+            this._isTouch = e.pointerType === "touch";
+            if (this._isTouch) {
+                this._contacts.set(e.pointerId, { x: mx, y: my });
+            }
+
+            if (this._contacts.size < 2) {
+                emit({ type: "pointerdown", mx, my, pointerId: e.pointerId });
+            } else if (!this._isPinched) {
+                this._isPinched = true;
+                emit({ type: "pointerup" });
+            }
         };
 
         this._onPointerMove = (e: PointerEvent) => {
             const rect = element.getBoundingClientRect();
             const mx = e.clientX - rect.left;
             const my = e.clientY - rect.top;
-            emit({ type: "pointermove", mx, my });
+            if (this._isPinched) {
+                this._pinch(e.pointerId, { x: mx, y: my });
+            } else {
+                emit({ type: "pointermove", mx, my });
+            }
         };
 
         this._onPointerUp = (e: PointerEvent) => {
-            if (this._pointerId !== null) {
-                try {
-                    element.releasePointerCapture(this._pointerId);
-                } catch {
-                    // capture may have already been released
-                }
-
-                this._pointerId = null;
+            this._contacts.delete(e.pointerId);
+            if (element.hasPointerCapture(e.pointerId)) {
+                element.releasePointerCapture(e.pointerId);
             }
 
-            void e;
-            emit({ type: "pointerup" });
+            if (!this._isPinched) {
+                emit({ type: "pointerup" });
+            } else if (this._contacts.size === 0) {
+                this._isPinched = false;
+            }
         };
 
         // Pointerleave gives the renderer a single signal that the
@@ -102,14 +133,19 @@ export class RawEventForwarder {
 
         this._onClick = (e: MouseEvent) => {
             const rect = element.getBoundingClientRect();
-            emit({
-                type: "click",
-                mx: e.clientX - rect.left,
-                my: e.clientY - rect.top,
-            });
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            emit({ type: "click", mx, my });
+            if (this._isTouch && this._isDoubleTap(mx, my, e.timeStamp)) {
+                emit({ type: "dblclick", mx, my });
+            }
         };
 
         this._onDblClick = (e: MouseEvent) => {
+            if (this._isTouch) {
+                return;
+            }
+
             const rect = element.getBoundingClientRect();
             emit({
                 type: "dblclick",
@@ -122,9 +158,46 @@ export class RawEventForwarder {
         element.addEventListener("pointerdown", this._onPointerDown);
         element.addEventListener("pointermove", this._onPointerMove);
         element.addEventListener("pointerup", this._onPointerUp);
+        element.addEventListener("pointercancel", this._onPointerUp);
         element.addEventListener("pointerleave", this._onPointerLeave);
         element.addEventListener("click", this._onClick);
         element.addEventListener("dblclick", this._onDblClick);
+    }
+
+    private _pinch(pointerId: number, next: Contact): void {
+        const contact = this._contacts.get(pointerId);
+        if (!contact) {
+            return;
+        }
+
+        const contacts = [...this._contacts.values()];
+        const before = contacts.length === 2 ? pinchSpan(contacts) : 0;
+        contact.x = next.x;
+        contact.y = next.y;
+        const after = contacts.length === 2 ? pinchSpan(contacts) : 0;
+        if (before > 0 && after > 0) {
+            this._emit?.({
+                type: "wheel",
+                mx: (contacts[0].x + contacts[1].x) / 2,
+                my: (contacts[0].y + contacts[1].y) / 2,
+                deltaY: wheelDelta(after / before),
+            });
+        }
+    }
+
+    /**
+     * Whether a tap completes a double tap, which iOS does not report as a
+     * `dblclick` where `touch-action` is set.
+     */
+    private _isDoubleTap(x: number, y: number, time: number): boolean {
+        const last = this._lastTap;
+        const isDouble =
+            last !== null &&
+            time - last.time <= DOUBLE_TAP_MS &&
+            Math.hypot(x - last.x, y - last.y) <= DOUBLE_TAP_PX;
+
+        this._lastTap = isDouble ? null : { x, y, time };
+        return isDouble;
     }
 
     detach(): void {
@@ -152,6 +225,10 @@ export class RawEventForwarder {
                     "pointerup",
                     this._onPointerUp,
                 );
+                this._element.removeEventListener(
+                    "pointercancel",
+                    this._onPointerUp,
+                );
             }
 
             if (this._onPointerLeave) {
@@ -172,7 +249,9 @@ export class RawEventForwarder {
 
         this._element = null;
         this._emit = null;
-        this._pointerId = null;
+        this._contacts.clear();
+        this._isPinched = false;
+        this._lastTap = null;
         this._onPointerLeave = null;
         this._onClick = null;
         this._onDblClick = null;

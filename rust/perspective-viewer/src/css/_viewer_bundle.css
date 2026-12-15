@@ -14,6 +14,7 @@
 @import "ui/dom/checkbox.css";
 @import "ui/dom/scrollbar.css";
 @import "ui/dom/select.css";
+@import "ui/dom/focus-zoom.css";
 
 @import "ui/containers/split-panel.css";
 @import "ui/containers/scroll-panel.css";

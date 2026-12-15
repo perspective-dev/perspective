@@ -39,6 +39,7 @@ regular-table .psp-command-button {
     overflow: hidden;
     text-overflow: ellipsis;
     cursor: pointer;
+    -webkit-user-select: none;
     user-select: none;
 }
 

@@ -27,6 +27,12 @@ use crate::presentation::{DragDropContainer, Presentation};
 use crate::ui::intl_slug;
 use crate::utils::{DragTarget, left_click};
 
+fn computed_width(elem: &HtmlElement) -> Option<f64> {
+    let style = window()?.get_computed_style(elem).ok()??;
+    let width = style.get_property_value("width").ok()?;
+    width.strip_suffix("px")?.parse().ok()
+}
+
 #[derive(Properties, Derivative)]
 #[derivative(Clone(bound = ""))]
 pub struct DragDropListProps<T, U>
@@ -162,22 +168,11 @@ where
             // the element's width will be frozen until `drop` or `dragleave`.
             DragDropListMsg::Freeze(freeze) => {
                 if freeze && self.frozen_size.is_none() {
-                    let elem = self.elem.cast::<HtmlElement>().unwrap();
-                    self.frozen_size = Some({
-                        // recovered by parsing the generated stylesheet ...
-                        let txt = window()
-                            .unwrap()
-                            .get_computed_style(&elem)
-                            .unwrap()
-                            .unwrap()
-                            .get_property_value("width")
-                            .unwrap();
-
-                        // Strip "px" suffix, e.g. "24.876px".
-                        let px = &txt[..txt.len() - 2];
-                        px.parse::<f64>().unwrap()
-                    });
-                    true
+                    self.frozen_size = self
+                        .elem
+                        .cast::<HtmlElement>()
+                        .and_then(|elem| computed_width(&elem));
+                    self.frozen_size.is_some()
                 } else if !freeze {
                     // Don't render because the invoker will do so through
                     // `dragdrop`.

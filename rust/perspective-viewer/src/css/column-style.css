@@ -21,6 +21,7 @@
     #plugin-config-container,
     #window-editor-container {
         outline: none;
+        -webkit-user-select: none;
         user-select: none;
         margin-right: -6px;
         padding-right: 6px;
@@ -362,6 +363,12 @@
                 &:hover .palette-swatch-remove {
                     display: inline-block;
                 }
+
+                @media (hover: none) {
+                    .palette-swatch-remove {
+                        display: inline-block;
+                    }
+                }
             }
 
             .palette-swatches.reordering .palette-swatch-remove {
@@ -517,6 +524,7 @@
 
             .named-value-pin {
                 cursor: pointer;
+                -webkit-user-select: none;
                 user-select: none;
                 line-height: 15px;
 
@@ -543,6 +551,7 @@
                 var(--psp-inactive--color, #666);
             border-radius: var(--psp-control--border-radius, 2px);
             cursor: pointer;
+            -webkit-user-select: none;
             user-select: none;
             font-size: 12px;
             color: var(--psp-inactive--color, #666);
@@ -607,6 +616,7 @@
 
             .local-fonts-request {
                 cursor: pointer;
+                -webkit-user-select: none;
                 user-select: none;
                 line-height: 15px;
 

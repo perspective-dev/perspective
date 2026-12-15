@@ -34,6 +34,7 @@ import {
     addAreaMouseSelection,
     type OnSelectCallback,
 } from "../event_handlers/select_region.ts";
+import { add_touch_gestures } from "../event_handlers/touch_gestures.ts";
 
 import { createConsolidatedStyleListener } from "../style_handlers/consolidated.ts";
 import { install_command_listeners } from "../commands.ts";
@@ -157,6 +158,8 @@ export async function activate(
             className: "psp-select-region",
             onSelect,
         });
+
+        add_touch_gestures(this, this.regular_table);
 
         // Create shared state map for focus tracking
         const selected_position_map: SelectedPositionMap = new WeakMap();

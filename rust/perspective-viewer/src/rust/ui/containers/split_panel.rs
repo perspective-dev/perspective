@@ -14,7 +14,6 @@ use std::cmp::max;
 
 use perspective_js::utils::{ApiResult, global};
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
 use yew::html::Scope;
 use yew::prelude::*;
@@ -98,8 +97,8 @@ impl PartialEq for SplitPanelProps {
 
 pub enum SplitPanelMsg {
     StartResizing(usize, i32, i32, HtmlElement),
-    MoveResizing(i32),
-    StopResizing,
+    MoveResizing(i32, i32),
+    StopResizing(i32),
     Reset(usize),
 }
 
@@ -110,6 +109,14 @@ pub struct SplitPanel {
     refs: Vec<NodeRef>,
     styles: Vec<Option<String>>,
     on_reset: Option<Callback<()>>,
+}
+
+impl SplitPanel {
+    fn is_resizing(&self, pointer_id: i32) -> bool {
+        self.resize_state
+            .as_ref()
+            .is_some_and(|state| state.pointer_id == pointer_id)
+    }
 }
 
 impl Component for SplitPanel {
@@ -147,21 +154,37 @@ impl Component for SplitPanel {
 
                 self.styles[index] = None;
                 self.on_reset.clone_from(&ctx.props().on_reset);
+                true
             },
             SplitPanelMsg::StartResizing(index, client_offset, pointer_id, pointer_elem) => {
-                let elem = self.refs[index].cast::<HtmlElement>().unwrap();
+                self.resize_state = None;
+                let Some(elem) = self.refs[index].cast::<HtmlElement>() else {
+                    return false;
+                };
+
                 let state =
                     ResizingState::new(index, client_offset, ctx, &elem, pointer_id, pointer_elem);
 
                 self.resize_state = state.ok();
+                true
             },
-            SplitPanelMsg::StopResizing => {
+            SplitPanelMsg::StopResizing(pointer_id) => {
+                if !self.is_resizing(pointer_id) {
+                    return false;
+                }
+
                 self.resize_state = None;
                 if let Some(cb) = &ctx.props().on_resize_finished {
                     cb.emit(());
                 }
+
+                true
             },
-            SplitPanelMsg::MoveResizing(client_offset) => {
+            SplitPanelMsg::MoveResizing(pointer_id, client_offset) => {
+                if !self.is_resizing(pointer_id) {
+                    return false;
+                }
+
                 if let Some(state) = self.resize_state.as_ref() {
                     if let Some(ref cb) = ctx.props().on_resize {
                         cb.emit(state.get_dimensions(client_offset));
@@ -171,9 +194,10 @@ impl Component for SplitPanel {
                         self.styles[state.index] = state.get_style(client_offset);
                     }
                 }
+
+                true
             },
-        };
-        true
+        }
     }
 
     fn rendered(&mut self, _ctx: &Context<Self>, _first_render: bool) {
@@ -282,6 +306,15 @@ pub enum Orientation {
     Vertical,
 }
 
+impl Orientation {
+    fn client_offset(self, event: &PointerEvent) -> i32 {
+        match self {
+            Self::Horizontal => event.client_x(),
+            Self::Vertical => event.client_y(),
+        }
+    }
+}
+
 #[derive(Properties)]
 struct SplitPanelDividerProps {
     i: usize,
@@ -300,16 +333,18 @@ fn split_panel_divider(props: &SplitPanelDividerProps) -> Html {
     let orientation = props.orientation;
     let i = props.i;
     let link = props.link.clone();
-    let onmousedown = link.callback(move |event: PointerEvent| {
+    let onpointerdown = link.callback(move |event: PointerEvent| {
         let target = event.target().unwrap().unchecked_into::<HtmlElement>();
-        let pointer_id = event.pointer_id();
-        let size = match orientation {
-            Orientation::Horizontal => event.client_x(),
-            Orientation::Vertical => event.client_y(),
-        };
-
-        SplitPanelMsg::StartResizing(i, size, pointer_id, target)
+        let size = orientation.client_offset(&event);
+        SplitPanelMsg::StartResizing(i, size, event.pointer_id(), target)
     });
+
+    let onpointermove = link.callback(move |event: PointerEvent| {
+        SplitPanelMsg::MoveResizing(event.pointer_id(), orientation.client_offset(&event))
+    });
+
+    let onpointerup =
+        link.callback(|event: PointerEvent| SplitPanelMsg::StopResizing(event.pointer_id()));
 
     let ondblclick = props.link.callback(move |event: MouseEvent| {
         event.prevent_default();
@@ -324,7 +359,11 @@ fn split_panel_divider(props: &SplitPanelDividerProps) -> Html {
             <div
                 class="split-panel-divider"
                 {ondragstart}
-                onpointerdown={onmousedown}
+                {onpointerdown}
+                {onpointermove}
+                onpointerup={onpointerup.clone()}
+                onpointercancel={onpointerup.clone()}
+                onlostpointercapture={onpointerup}
                 {ondblclick}
             />
         </>
@@ -353,8 +392,6 @@ fn split_panel_child(props: &SplitPanelChildProps) -> Html {
 }
 
 struct ResizingState {
-    mousemove: Closure<dyn Fn(MouseEvent)>,
-    mouseup: Closure<dyn Fn(MouseEvent)>,
     cursor: String,
     index: usize,
     start: i32,
@@ -369,16 +406,8 @@ struct ResizingState {
 
 impl Drop for ResizingState {
     fn drop(&mut self) {
-        let result: ApiResult<()> = (|| {
-            let mousemove = self.mousemove.as_ref().unchecked_ref();
-            global::body().remove_event_listener_with_callback("mousemove", mousemove)?;
-            let mouseup = self.mouseup.as_ref().unchecked_ref();
-            global::body().remove_event_listener_with_callback("mouseup", mouseup)?;
-            self.release_cursor()?;
-            Ok(())
-        })();
-
-        result.expect("Drop failed")
+        let _ = self.pointer_elem.release_pointer_capture(self.pointer_id);
+        let _ = self.body_style.set_property("cursor", &self.cursor);
     }
 }
 
@@ -395,7 +424,6 @@ impl ResizingState {
     ) -> ApiResult<Self> {
         let orientation = ctx.props().orientation;
         let reverse = ctx.props().reverse;
-        let split_panel = ctx.link();
         let total = match orientation {
             Orientation::Horizontal => first_elem.offset_width(),
             Orientation::Vertical => first_elem.offset_height(),
@@ -406,40 +434,26 @@ impl ResizingState {
             Orientation::Vertical => first_elem.offset_width(),
         };
 
-        let mouseup = Closure::new({
-            let cb = split_panel.callback(|_| SplitPanelMsg::StopResizing);
-            move |x| cb.emit(x)
-        });
+        pointer_elem.set_pointer_capture(pointer_id)?;
+        let body_style = global::body().style();
+        let cursor = body_style.get_property_value("cursor")?;
+        body_style.set_property("cursor", match orientation {
+            Orientation::Horizontal => "col-resize",
+            Orientation::Vertical => "row-resize",
+        })?;
 
-        let mousemove = Closure::new({
-            let cb = split_panel.callback(move |event: MouseEvent| {
-                SplitPanelMsg::MoveResizing(match orientation {
-                    Orientation::Horizontal => event.client_x(),
-                    Orientation::Vertical => event.client_y(),
-                })
-            });
-
-            move |x| cb.emit(x)
-        });
-
-        let mut state = Self {
+        Ok(Self {
             index,
-            cursor: "".to_owned(),
+            cursor,
             start: client_offset,
             orientation,
             reverse,
             total,
             alt,
-            body_style: global::body().style(),
-            mouseup,
-            mousemove,
+            body_style,
             pointer_id,
             pointer_elem,
-        };
-
-        state.capture_cursor()?;
-        state.register_listeners()?;
-        Ok(state)
+        })
     }
 
     fn get_offset(&self, client_offset: i32) -> i32 {
@@ -470,29 +484,5 @@ impl ResizingState {
             Orientation::Horizontal => (std::cmp::max(MINIMUM_SIZE, offset), self.alt),
             Orientation::Vertical => (self.alt, std::cmp::max(MINIMUM_SIZE, offset)),
         }
-    }
-
-    fn register_listeners(&self) -> ApiResult<()> {
-        let mousemove = self.mousemove.as_ref().unchecked_ref();
-        global::body().add_event_listener_with_callback("mousemove", mousemove)?;
-        let mouseup = self.mouseup.as_ref().unchecked_ref();
-        Ok(global::body().add_event_listener_with_callback("mouseup", mouseup)?)
-    }
-
-    fn capture_cursor(&mut self) -> ApiResult<()> {
-        self.pointer_elem.set_pointer_capture(self.pointer_id)?;
-        self.cursor = self.body_style.get_property_value("cursor")?;
-        self.body_style
-            .set_property("cursor", match self.orientation {
-                Orientation::Horizontal => "col-resize",
-                Orientation::Vertical => "row-resize",
-            })?;
-
-        Ok(())
-    }
-
-    fn release_cursor(&self) -> ApiResult<()> {
-        self.pointer_elem.release_pointer_capture(self.pointer_id)?;
-        Ok(self.body_style.set_property("cursor", &self.cursor)?)
     }
 }

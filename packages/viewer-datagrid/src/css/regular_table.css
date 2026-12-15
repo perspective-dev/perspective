@@ -438,6 +438,10 @@ regular-table:not(.flat-group-rollup-mode) {
     border-left-width: 0px;
 }
 
+.rt-column-resize {
+    touch-action: none;
+}
+
 .psp-is-width-override .rt-column-resize,
 .rt-column-resize:hover {
     border: 1px dashed var(--psp--color);
@@ -450,11 +454,13 @@ regular-table:not(.flat-group-rollup-mode) {
 }
 
 regular-table table tbody td.psp-editable {
+    -webkit-user-select: text;
     user-select: text;
 }
 
 regular-table table {
     font-size: 1em;
+    -webkit-user-select: none;
     user-select: none;
     color: inherit;
     border-collapse: separate;

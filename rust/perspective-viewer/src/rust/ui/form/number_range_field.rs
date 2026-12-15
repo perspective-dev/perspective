@@ -39,10 +39,12 @@ pub fn number_range_field(props: &NumberRangeFieldProps) -> yew::Html {
     let parse_number_input = use_callback(
         (ref1.clone(), ref2.clone(), props.on_change.clone()),
         |_, deps| {
-            deps.2.emit(Some((
-                deps.0.cast::<HtmlInputElement>().unwrap().value_as_number(),
-                deps.1.cast::<HtmlInputElement>().unwrap().value_as_number(),
-            )));
+            if let Some(min) = deps.0.cast::<HtmlInputElement>()
+                && let Some(max) = deps.1.cast::<HtmlInputElement>()
+            {
+                deps.2
+                    .emit(Some((min.value_as_number(), max.value_as_number())));
+            }
         },
     );
 

@@ -68,6 +68,16 @@
             }
         }
 
+        @media (hover: none) {
+            label + .aggregate-selector {
+                display: flex;
+            }
+
+            label:has(+ .aggregate-selector) {
+                display: none;
+            }
+        }
+
         .dropdown-width-container:after {
             content: none !important;
         }

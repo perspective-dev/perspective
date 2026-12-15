@@ -136,6 +136,7 @@ web-sys.version = "0.3.85"
 web-sys.features = [
   "AbortController",
   "AbortSignal",
+  "AddEventListenerOptions",
   "Blob",
   "CanvasRenderingContext2d",
   "Clipboard",
@@ -177,6 +178,7 @@ web-sys.features = [
   "MessageChannel",
   "MessageEvent",
   "MessagePort",
+  "MouseEventInit",
   "MutationObserver",
   "MutationObserverInit",
   "MutationRecord",

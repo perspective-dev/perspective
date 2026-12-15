@@ -75,20 +75,20 @@ impl Component for EmptyColumn {
 
     fn changed(&mut self, _ctx: &Context<Self>, _old_props: &Self::Properties) -> bool {
         if let Some(elem) = self.input_ref.cast::<HtmlInputElement>() {
-            elem.blur().unwrap();
+            let _ = elem.blur();
         }
 
         false
     }
 
     fn destroy(&mut self, ctx: &Context<Self>) {
-        ctx.props().column_dropdown.hide().unwrap();
+        let _ = ctx.props().column_dropdown.hide();
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
             Blur => {
-                ctx.props().column_dropdown.hide().unwrap();
+                let _ = ctx.props().column_dropdown.hide();
                 if let Some(elem) = self.input_ref.cast::<HtmlInputElement>() {
                     elem.set_value("");
                 }
@@ -105,7 +105,7 @@ impl Component for EmptyColumn {
             },
             KeyDown(13) => {
                 ctx.props().column_dropdown.item_select();
-                ctx.props().column_dropdown.hide().unwrap();
+                let _ = ctx.props().column_dropdown.hide();
                 false
             },
             KeyDown(_) => false,

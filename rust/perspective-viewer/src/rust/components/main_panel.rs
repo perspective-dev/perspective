@@ -226,6 +226,9 @@ pub struct MainPanel {
     /// chrome and slotted light DOM alike — on the composed path.
     _contextmenu_listener: Closure<dyn FnMut(web_sys::Event)>,
 
+    /// Opens the context menu from a touch held on the viewer host.
+    _long_press: crate::ui::LongPress,
+
     /// Bubble-phase primary-button `pointerdown` listener on the viewer host
     /// that activates the panel whose frame is on the event's composed path.
     _pointerdown_listener: Closure<dyn FnMut(web_sys::Event)>,
@@ -472,6 +475,7 @@ impl Component for MainPanel {
             _layout_select_listener: select_listener,
             _layout_before_resize_listener: before_resize_listener,
             _contextmenu_listener: contextmenu_listener,
+            _long_press: crate::ui::LongPress::new(ctx.props().presentation.viewer_elem()),
             _pointerdown_listener: pointerdown_listener,
             listener_target: None,
             drag: None,

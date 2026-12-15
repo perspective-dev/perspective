@@ -83,7 +83,11 @@ where
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
             SelectMsg::SelectedChanged(x) => {
-                self.selected = find_nth(x, &ctx.props().values).unwrap().clone();
+                let Some(selected) = find_nth(x, &ctx.props().values) else {
+                    return false;
+                };
+
+                self.selected = selected.clone();
                 ctx.props().on_select.emit(self.selected.clone());
                 true
             },

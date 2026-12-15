@@ -66,12 +66,11 @@ impl Component for ExportDropDownMenu {
     fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
             ExportDropDownMenuMsg::TitleChange => {
-                self.title = self
-                    .input_ref
-                    .cast::<web_sys::HtmlInputElement>()
-                    .unwrap()
-                    .value();
+                let Some(input) = self.input_ref.cast::<web_sys::HtmlInputElement>() else {
+                    return false;
+                };
 
+                self.title = input.value();
                 self.invalid = self.title.is_empty();
                 true
             },

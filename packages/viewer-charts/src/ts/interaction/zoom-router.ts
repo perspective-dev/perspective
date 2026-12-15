@@ -14,6 +14,9 @@ import type { FacetDomain } from "../layout/facet-axes.ts";
 import type { PlotLayout } from "../layout/plot-layout.ts";
 import { MAX_ZOOM, MIN_ZOOM, type ZoomController } from "./zoom-controller.ts";
 
+const WHEEL_ZOOM_BASE = 1.1;
+const WHEEL_ZOOM_STEP = 100;
+
 /**
  * Resolver that maps a cursor position to `{ controller, layout }` —
  * returns `null` when the cursor is not inside any facet. In
@@ -50,6 +53,13 @@ function targetDomain(target: ZoomTarget): FacetDomain {
 }
 
 /**
+ * The wheel delta which {@link applyWheel} zooms by `factor`.
+ */
+export function wheelDelta(factor: number): number {
+    return (-WHEEL_ZOOM_STEP * Math.log(factor)) / Math.log(WHEEL_ZOOM_BASE);
+}
+
+/**
  * Apply a wheel-zoom delta to the resolved target. The worker
  * dispatches interaction events forwarded from the host's
  * `RawEventForwarder` and calls this directly.
@@ -71,7 +81,7 @@ export function applyWheel(
         domain.yMax -
         ((mouseY - plot.y) / plot.height) * (domain.yMax - domain.yMin);
 
-    const factor = Math.pow(1.1, -deltaY / 100);
+    const factor = Math.pow(WHEEL_ZOOM_BASE, -deltaY / WHEEL_ZOOM_STEP);
     const locked = controller.lockedAxis;
     if (locked !== "x") {
         controller.scaleX = Math.max(

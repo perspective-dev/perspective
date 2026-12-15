@@ -81,8 +81,10 @@ impl Component for ScrollPanelItem {
     }
 
     fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
-        if first_render && ctx.props().is_debug_mode {
-            let elem = self.node.cast::<web_sys::HtmlElement>().unwrap();
+        if first_render
+            && ctx.props().is_debug_mode
+            && let Some(elem) = self.node.cast::<web_sys::HtmlElement>()
+        {
             let new_height = elem.get_bounding_client_rect().height();
             if ctx.props().measured_size.get() != Some(new_height) {
                 tracing::warn!(

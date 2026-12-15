@@ -30,6 +30,7 @@ thread_local! {
         sheet.replace_sync(concat!(
             include_str!("../../../../css/tab-button.css"),
             include_str!("../../../../css/panel-tab.css"),
+            include_str!("../../../../css/ui/dom/focus-zoom.css"),
         ))
             .unwrap();
         sheet

@@ -422,7 +422,7 @@ impl Component for StatusBar {
                 if !x.name.is_empty() {
                     clone!(props, link);
                     spawn_local(async move {
-                        let val = export_method_to_blob(
+                        let result = export_method_to_blob(
                             &props.session,
                             &props.renderer,
                             &props.presentation,
@@ -430,9 +430,12 @@ impl Component for StatusBar {
                             x.method,
                         )
                         .await
-                        .unwrap();
-                        let is_chart = props.renderer.is_chart();
-                        download(&x.as_filename(is_chart), &val).unwrap();
+                        .and_then(|val| download(&x.as_filename(props.renderer.is_chart()), &val));
+
+                        if let Err(e) = result {
+                            web_sys::console::warn_1(&e.into());
+                        }
+
                         link.send_message(StatusBarMsg::CloseExport);
                     })
                 }

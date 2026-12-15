@@ -82,16 +82,19 @@ pub fn code_editor(props: &CodeEditorProps) -> Html {
     let autofocus = props.autofocus;
     use_effect_with((props.expr.clone(), textarea_ref.clone()), {
         move |(expr, textarea_ref)| {
-            let elem = textarea_ref.cast::<web_sys::HtmlTextAreaElement>().unwrap();
+            let Some(elem) = textarea_ref.cast::<web_sys::HtmlTextAreaElement>() else {
+                return;
+            };
+
             if autofocus {
-                elem.focus().unwrap();
+                let _ = elem.focus();
             }
 
             if **expr != elem.value() {
                 elem.set_value(&format!("{expr}"));
                 elem.set_scroll_top(0);
                 elem.set_scroll_left(0);
-                elem.set_caret_position(0).unwrap();
+                let _ = elem.set_caret_position(0);
             }
         }
     });
@@ -108,10 +111,10 @@ pub fn code_editor(props: &CodeEditorProps) -> Html {
     // select_all.set(props.select_all);
     use_effect_with((select_all, textarea_ref.clone()), {
         move |(select_all, textarea_ref)| {
-            let elem = textarea_ref.cast::<web_sys::HtmlTextAreaElement>().unwrap();
-            if **select_all {
-                elem.focus().unwrap();
-                elem.select_all().unwrap();
+            if **select_all && let Some(elem) = textarea_ref.cast::<web_sys::HtmlTextAreaElement>()
+            {
+                let _ = elem.focus();
+                let _ = elem.select_all();
             }
 
             select_all.set(false);
@@ -122,9 +125,8 @@ pub fn code_editor(props: &CodeEditorProps) -> Html {
     let autofocus = props.autofocus;
     use_effect_with((props.error.clone(), textarea_ref.clone()), {
         move |(_, textarea_ref)| {
-            if autofocus {
-                let elem = textarea_ref.cast::<web_sys::HtmlTextAreaElement>().unwrap();
-                elem.focus().unwrap();
+            if autofocus && let Some(elem) = textarea_ref.cast::<web_sys::HtmlTextAreaElement>() {
+                let _ = elem.focus();
             }
         }
     });
@@ -140,7 +142,9 @@ pub fn code_editor(props: &CodeEditorProps) -> Html {
     // Blur if this element is not in the tree
     use_effect_with(filter_dropdown.clone(), |filter_dropdown| {
         clone!(filter_dropdown);
-        move || filter_dropdown.hide().unwrap()
+        move || {
+            let _ = filter_dropdown.hide();
+        }
     });
 
     // Show autocomplete
@@ -239,7 +243,7 @@ fn on_keydown(event: KeyboardEvent, deps: &(UseStateSetter<u32>, Callback<()>)) 
     if event.key() == "Tab" {
         event.prevent_default();
 
-        let caret_pos = elem.selection_start().unwrap().unwrap_or_default() as usize;
+        let caret_pos = elem.selection_start().ok().flatten().unwrap_or_default() as usize;
 
         let mut initial_text = elem.value();
 
@@ -247,21 +251,23 @@ fn on_keydown(event: KeyboardEvent, deps: &(UseStateSetter<u32>, Callback<()>)) 
 
         elem.set_value(&initial_text);
 
-        let input_event = web_sys::InputEvent::new("input").unwrap();
-        let _ = elem.dispatch_event(&input_event).unwrap();
+        if let Ok(input_event) = web_sys::InputEvent::new("input") {
+            let _ = elem.dispatch_event(&input_event);
+        }
 
         // place caret after inserted tab
         let new_caret_pos = (caret_pos + 1) as u32;
         let _ = elem.set_selection_range(new_caret_pos, new_caret_pos);
 
-        elem.focus().unwrap();
+        let _ = elem.focus();
     }
 }
 
 /// Scrolling callback
 fn on_scroll(scroll: &UseStateSetter<(i32, i32)>, editable: &NodeRef) {
-    let div = editable.cast::<HtmlElement>().unwrap();
-    scroll.set((div.scroll_top(), div.scroll_left()));
+    if let Some(div) = editable.cast::<HtmlElement>() {
+        scroll.set((div.scroll_top(), div.scroll_left()));
+    }
 }
 
 /// Scrolling sync
@@ -283,16 +289,14 @@ fn autocomplete(
     token: &Option<String>,
     target: &NodeRef,
 ) {
-    if let Some(x) = token {
-        let elem = target.cast::<HtmlElement>().unwrap();
-        if elem.is_connected() {
-            filter_dropdown
-                .autocomplete(x.clone(), elem, Callback::from(|_| ()))
-                .unwrap();
-        } else {
-            filter_dropdown.hide().unwrap();
-        }
-    } else {
-        filter_dropdown.hide().unwrap();
-    }
+    let elem = target
+        .cast::<HtmlElement>()
+        .filter(|elem| elem.is_connected());
+
+    let _ = match (token, elem) {
+        (Some(x), Some(elem)) => {
+            filter_dropdown.autocomplete(x.clone(), elem, Callback::from(|_| ()))
+        },
+        _ => filter_dropdown.hide(),
+    };
 }

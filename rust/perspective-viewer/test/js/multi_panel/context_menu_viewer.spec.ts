@@ -281,4 +281,32 @@ test.describe("Viewer-wide context menu", () => {
             menu.locator(".context-menu-item", { hasText: "Duplicate" }),
         ).toBeVisible();
     });
+
+    test("a held touch opens the menu", async ({ page }) => {
+        const body = page
+            .locator("perspective-viewer perspective-viewer-plugin")
+            .first();
+
+        const box = (await body.boundingBox())!;
+        const touch = {
+            pointerType: "touch",
+            pointerId: 9,
+            isPrimary: true,
+            clientX: box.x + 50,
+            clientY: box.y + 50,
+        };
+
+        await body.dispatchEvent("pointerdown", touch);
+        await body.dispatchEvent("pointermove", {
+            ...touch,
+            clientY: touch.clientY + 40,
+        });
+
+        await page.waitForTimeout(700);
+        await expect(page.locator("perspective-context-menu")).toHaveCount(0);
+        await body.dispatchEvent("pointerup", touch);
+        await body.dispatchEvent("pointerdown", touch);
+        await page.locator("perspective-context-menu").waitFor();
+        expect(await menuLabels(page)).toContain("Duplicate");
+    });
 });

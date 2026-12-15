@@ -263,7 +263,10 @@ impl Component for ActiveColumn {
 
                 (
                     label.clone(),
-                    ColumnState::Named(ctx.props().presentation.get_drag_column().unwrap()),
+                    ctx.props()
+                        .presentation
+                        .get_drag_column()
+                        .map_or(ColumnState::Empty, ColumnState::Named),
                 )
             },
             ActiveColumnState {
@@ -464,10 +467,9 @@ impl ActiveColumnProps {
 
         match self.renderer.metadata().select_mode {
             ColumnSelectMode::Toggle => {
-                let index = columns
-                    .iter()
-                    .position(|x| x.as_ref() == Some(&name))
-                    .unwrap();
+                let Some(index) = columns.iter().position(|x| x.as_ref() == Some(&name)) else {
+                    return;
+                };
 
                 if max_cols > 0 && index < max_cols - 1 {
                     columns[index] = None;
