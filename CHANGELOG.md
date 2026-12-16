@@ -1,6 +1,15 @@
+# [v5.13.1](https://github.com/perspective-dev/perspective/releases/tag/v5.13.1)
+
+_16 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.13.0...v5.13.1))
+
+Fixes
+
+- Fix touch and iOS support [#3322](https://github.com/perspective-dev/perspective/pull/3322)
+- FIx python concurrency [#3321](https://github.com/perspective-dev/perspective/pull/3321)
+
 # [v5.13.0](https://github.com/perspective-dev/perspective/releases/tag/v5.13.0)
 
-_14 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.12.0...v5.13.0))
+_13 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.12.0...v5.13.0))
 
 **Breaking**
 
