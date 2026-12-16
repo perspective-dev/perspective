@@ -186,14 +186,14 @@ public:
      * @return t_uindex the ID of the port, which can be passed into `update`
      * and `delete` methods in Javascript or Python.
      */
-    t_uindex make_port() const;
+    t_uindex make_port();
 
     /**
      * @brief Given a port ID, remove the input port associated with the ID.
      *
      * @param port_id
      */
-    void remove_port(t_uindex port_id) const;
+    void remove_port(t_uindex port_id);
 
     /**
      * @brief The offset determines where we begin to write data into the Table.
@@ -234,16 +234,28 @@ public:
     void set_column_names(const std::vector<std::string>& column_names);
     void set_data_types(const std::vector<t_dtype>& data_types);
 
-    void remove_cols(const std::string_view& data);
-    void remove_rows(const std::string_view& data);
-    void remove_arrow(const std::string_view& data);
+    /**
+     * @brief Decode an update or remove payload into a batch for `commit`,
+     * assigning its keys from `m_offset` but changing no other state.
+     */
+    std::unique_ptr<t_data_table> decode_arrow(const std::string_view& data);
+    std::unique_ptr<t_data_table> decode_csv(const std::string_view& data);
+    std::unique_ptr<t_data_table> decode_rows(const std::string_view& data);
+    std::unique_ptr<t_data_table> decode_cols(const std::string_view& data);
+    std::unique_ptr<t_data_table> decode_ndjson(const std::string_view& data);
+    std::unique_ptr<t_data_table>
+    decode_remove_cols(const std::string_view& data);
+    std::unique_ptr<t_data_table>
+    decode_remove_rows(const std::string_view& data);
+    std::unique_ptr<t_data_table>
+    decode_remove_arrow(const std::string_view& data);
 
-    void update_arrow(const std::string_view& data, std::uint32_t port_id);
-    void update_csv(const std::string_view& data, std::uint32_t port_id);
-    void update_rows(const std::string_view& data, std::uint32_t port_id);
-    void update_cols(const std::string_view& data, std::uint32_t port_id);
-    void update_ndjson(const std::string_view& data, std::uint32_t port_id);
-    // void update_cols(const std::string_view& data) const;
+    /**
+     * @brief Queue a decoded batch on an input port.
+     */
+    void commit(const t_data_table& batch, t_uindex port_id);
+
+    const t_computed_expression_parser& get_computed_expression_parser() const;
 
     static std::shared_ptr<Table> from_csv(
         const std::vector<std::string>& index,
@@ -332,14 +344,11 @@ private:
     );
 
     /**
-     * @brief Apply a JSON payload to this `Table`, shared by the three JSON
+     * @brief Decode a JSON payload for this `Table`, shared by the three JSON
      * update formats.
      */
-    void update_json(
-        const std::string_view& data,
-        json::t_json_format format,
-        std::uint32_t port_id
-    );
+    std::unique_ptr<t_data_table>
+    decode_json(const std::string_view& data, json::t_json_format format);
 
     /**
      * @brief Make sure that the table does not have an explicit index AND an
@@ -393,7 +402,7 @@ private:
     /**
      * @brief How nested columns are ingested.
      *
-     * INVARIANT: this must be applied to `update_arrow` as well as to the
+     * INVARIANT: this must be applied to `decode_arrow` as well as to the
      * `from_arrow` which created the Table, or an update would produce a
      * different column shape than the schema it is written against.
      */

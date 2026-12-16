@@ -31,6 +31,9 @@
         "zx": "catalog:"
     },
     "dependencies": {
+        "perspective-5-13-0": "npm:@perspective-dev/client@5.13.0",
+        "perspective-5-12-0": "npm:@perspective-dev/client@5.12.0",
+        "perspective-5-11-0": "npm:@perspective-dev/client@5.11.0",
         "perspective-5-10-0": "npm:@perspective-dev/client@5.10.0",
         "perspective-5-9-0": "npm:@perspective-dev/client@5.9.0",
         "perspective-5-8-0": "npm:@perspective-dev/client@5.8.0",

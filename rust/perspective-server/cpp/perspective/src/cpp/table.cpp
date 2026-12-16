@@ -27,6 +27,7 @@
 #include <perspective/table.h>
 #include <set>
 #include <rapidjson/writer.h>
+#include <atomic>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -34,7 +35,7 @@
 #include <utility>
 
 // Give each Table a unique ID so that operations on it map back correctly
-static perspective::t_uindex GLOBAL_TABLE_ID = 0;
+static std::atomic<perspective::t_uindex> GLOBAL_TABLE_ID = 0;
 
 namespace perspective {
 Table::Table(
@@ -357,7 +358,7 @@ Table::reset_gnode(t_uindex id) const {
 }
 
 t_uindex
-Table::make_port() const {
+Table::make_port() {
     PSP_VERBOSE_ASSERT(m_init, "touching uninited object");
     PSP_VERBOSE_ASSERT(
         m_gnode_set, "Cannot make input port on a gnode that does not exist."
@@ -366,7 +367,7 @@ Table::make_port() const {
 }
 
 void
-Table::remove_port(t_uindex port_id) const {
+Table::remove_port(t_uindex port_id) {
     PSP_VERBOSE_ASSERT(m_init, "touching uninited object");
     PSP_VERBOSE_ASSERT(
         m_gnode_set, "Cannot remove input port on a gnode that does not exist."
@@ -518,14 +519,15 @@ schema_to_arrow_map(const t_schema& gnode_output_schema) {
     return map;
 }
 
-void
-Table::update_csv(const std::string_view& data, std::uint32_t port_id) {
+std::unique_ptr<t_data_table>
+Table::decode_csv(const std::string_view& data) {
     auto type_map = schema_to_arrow_map(get_gnode()->get_output_schema());
     apachearrow::ArrowLoader arrow_loader;
     arrow_loader.init_csv(data, true, type_map);
     std::uint32_t row_count = 0;
     row_count = arrow_loader.row_count();
-    t_data_table data_table(get_schema());
+    auto batch = std::make_unique<t_data_table>(get_schema());
+    t_data_table& data_table = *batch;
     data_table.init();
     data_table.extend(row_count);
     if (is_composite_index()) {
@@ -539,7 +541,7 @@ Table::update_csv(const std::string_view& data, std::uint32_t port_id) {
 
     process_op_column(data_table, t_op::OP_INSERT);
     calculate_offset(row_count);
-    m_pool->send(get_gnode()->get_id(), port_id, data_table);
+    return batch;
 }
 
 std::shared_ptr<Table>
@@ -624,15 +626,23 @@ Table::from_csv(
     return tbl;
 }
 
-
 void
 Table::clear() {
     reset_gnode(m_gnode->get_id());
 }
 
-
 void
-Table::remove_rows(const std::string_view& data) {
+Table::commit(const t_data_table& batch, t_uindex port_id) {
+    m_pool->send(m_gnode->get_id(), port_id, batch);
+}
+
+const t_computed_expression_parser&
+Table::get_computed_expression_parser() const {
+    return m_computed_expression_parser;
+}
+
+std::unique_ptr<t_data_table>
+Table::decode_remove_rows(const std::string_view& data) {
     // 1.) Infer schema
     rapidjson::Document document;
     document.Parse(data.data());
@@ -646,13 +656,15 @@ Table::remove_rows(const std::string_view& data) {
 
     const t_schema& output_schema = get_gnode()->get_output_schema();
     if (is_composite_index()) {
-        t_data_table data_table(index_schema(output_schema, m_index));
+        auto batch = std::make_unique<t_data_table>(
+            index_schema(output_schema, m_index)
+        );
+        t_data_table& data_table = *batch;
         data_table.init();
         fill_composite_remove_table(data_table, m_index, document);
         fill_pkey_from_index(data_table, m_index, *m_pkey_codec, true, true);
         process_op_column(data_table, OP_DELETE);
-        m_pool->send(get_gnode()->get_id(), 0, data_table);
-        return;
+        return batch;
     }
 
     const std::string& index = m_index[0];
@@ -662,7 +674,8 @@ Table::remove_rows(const std::string_view& data) {
     t_schema schema(column_names, data_types);
 
     // 2.) Create table
-    t_data_table data_table(schema);
+    auto batch = std::make_unique<t_data_table>(schema);
+    t_data_table& data_table = *batch;
     data_table.init();
     data_table.extend(document.Size());
 
@@ -681,11 +694,11 @@ Table::remove_rows(const std::string_view& data) {
 
     data_table.clone_column("psp_pkey", "psp_okey");
     process_op_column(data_table, OP_DELETE);
-    m_pool->send(get_gnode()->get_id(), 0, data_table);
+    return batch;
 }
 
-void
-Table::remove_cols(const std::string_view& data) {
+std::unique_ptr<t_data_table>
+Table::decode_remove_cols(const std::string_view& data) {
     // 1.) Infer schema
     rapidjson::Document document;
     document.Parse(data.data());
@@ -695,14 +708,16 @@ Table::remove_cols(const std::string_view& data) {
 
     const t_schema& output_schema = get_gnode()->get_output_schema();
     if (is_composite_index()) {
-        t_data_table data_table(index_schema(output_schema, m_index));
+        auto batch = std::make_unique<t_data_table>(
+            index_schema(output_schema, m_index)
+        );
+        t_data_table& data_table = *batch;
         data_table.init();
         fill_composite_remove_table(data_table, m_index, document);
         fill_pkey_from_index(data_table, m_index, *m_pkey_codec, true, true);
         calculate_offset(data_table.size());
         process_op_column(data_table, OP_DELETE);
-        m_pool->send(get_gnode()->get_id(), 0, data_table);
-        return;
+        return batch;
     }
 
     if (!document.IsArray()) {
@@ -716,7 +731,8 @@ Table::remove_cols(const std::string_view& data) {
     t_schema schema(column_names, data_types);
 
     // 2.) Create table
-    t_data_table data_table(schema);
+    auto batch = std::make_unique<t_data_table>(schema);
+    t_data_table& data_table = *batch;
     data_table.init();
     data_table.extend(document.Size());
 
@@ -739,11 +755,11 @@ Table::remove_cols(const std::string_view& data) {
     // calculate_offset(nrows);
     calculate_offset(data_table.size());
     process_op_column(data_table, OP_DELETE);
-    m_pool->send(get_gnode()->get_id(), 0, data_table);
+    return batch;
 }
 
-void
-Table::remove_arrow(const std::string_view& data) {
+std::unique_ptr<t_data_table>
+Table::decode_remove_arrow(const std::string_view& data) {
     if (m_index.empty()) {
         PSP_COMPLAIN_AND_ABORT("Cannot remove from unindexed Table\n")
     }
@@ -767,7 +783,8 @@ Table::remove_arrow(const std::string_view& data) {
 
     const t_schema& output_schema = get_gnode()->get_output_schema();
     t_schema schema = index_schema(output_schema, m_index);
-    t_data_table data_table(schema);
+    auto batch = std::make_unique<t_data_table>(schema);
+    t_data_table& data_table = *batch;
     data_table.init();
     data_table.extend(arrow_loader.row_count());
     arrow_loader.fill_table(data_table, schema, m_index, m_offset, true);
@@ -776,7 +793,7 @@ Table::remove_arrow(const std::string_view& data) {
     }
 
     process_op_column(data_table, OP_DELETE);
-    m_pool->send(get_gnode()->get_id(), 0, data_table);
+    return batch;
 }
 
 std::shared_ptr<Table>
@@ -846,17 +863,15 @@ Table::from_json_loader(
     return tbl;
 }
 
-void
-Table::update_json(
-    const std::string_view& data,
-    json::t_json_format format,
-    std::uint32_t port_id
+std::unique_ptr<t_data_table>
+Table::decode_json(
+    const std::string_view& data, json::t_json_format format
 ) {
     t_schema table_schema = get_schema();
     json::JsonLoader loader;
     loader.init(data, format, m_index, &table_schema, m_flatten);
     if (loader.empty()) {
-        return;
+        return nullptr;
     }
 
     if (const auto repeated = loader.repeated_index(m_index)) {
@@ -866,7 +881,8 @@ Table::update_json(
         PSP_COMPLAIN_AND_ABORT(ss.str());
     }
 
-    t_data_table data_table(table_schema);
+    auto batch = std::make_unique<t_data_table>(table_schema);
+    t_data_table& data_table = *batch;
     data_table.init();
     data_table.add_column("psp_pkey", pkey_dtype(table_schema), true);
 
@@ -874,13 +890,13 @@ Table::update_json(
     data_table.clone_column("psp_pkey", "psp_okey");
     process_op_column(data_table, t_op::OP_INSERT);
     calculate_offset(size);
-    m_pool->send(get_gnode()->get_id(), port_id, data_table);
+    return batch;
 }
 
 
-void
-Table::update_cols(const std::string_view& data, std::uint32_t port_id) {
-    update_json(data, json::JSON_FORMAT_COLUMNS, port_id);
+std::unique_ptr<t_data_table>
+Table::decode_cols(const std::string_view& data) {
+    return decode_json(data, json::JSON_FORMAT_COLUMNS);
 }
 
 std::shared_ptr<Table>
@@ -915,9 +931,9 @@ Table::from_cols(
 // document.Accept(writer);
 // std::cout << buffer.GetString() << std::endl;
 
-void
-Table::update_rows(const std::string_view& data, std::uint32_t port_id) {
-    update_json(data, json::JSON_FORMAT_ROWS, port_id);
+std::unique_ptr<t_data_table>
+Table::decode_rows(const std::string_view& data) {
+    return decode_json(data, json::JSON_FORMAT_ROWS);
 }
 
 std::shared_ptr<Table>
@@ -946,9 +962,9 @@ Table::from_rows(
     );
 }
 
-void
-Table::update_ndjson(const std::string_view& data, std::uint32_t port_id) {
-    update_json(data, json::JSON_FORMAT_NDJSON, port_id);
+std::unique_ptr<t_data_table>
+Table::decode_ndjson(const std::string_view& data) {
+    return decode_json(data, json::JSON_FORMAT_NDJSON);
 }
 
 std::shared_ptr<Table>
@@ -1065,8 +1081,8 @@ Table::is_derived() const {
     return m_derived;
 }
 
-void
-Table::update_arrow(const std::string_view& data, std::uint32_t port_id) {
+std::unique_ptr<t_data_table>
+Table::decode_arrow(const std::string_view& data) {
     apachearrow::ArrowLoader arrow_loader;
     arrow_loader.initialize(
         reinterpret_cast<const std::uint8_t*>(data.data()),
@@ -1081,7 +1097,8 @@ Table::update_arrow(const std::string_view& data, std::uint32_t port_id) {
         PSP_COMPLAIN_AND_ABORT(ss.str());
     }
 
-    t_data_table data_table{this->get_schema()};
+    auto batch = std::make_unique<t_data_table>(this->get_schema());
+    t_data_table& data_table = *batch;
     data_table.init();
     auto row_count = arrow_loader.row_count();
     data_table.extend(row_count);
@@ -1120,7 +1137,7 @@ Table::update_arrow(const std::string_view& data, std::uint32_t port_id) {
 
     process_op_column(data_table, t_op::OP_INSERT);
     calculate_offset(row_count);
-    m_pool->send(get_gnode()->get_id(), port_id, data_table);
+    return batch;
 }
 
 std::shared_ptr<Table>

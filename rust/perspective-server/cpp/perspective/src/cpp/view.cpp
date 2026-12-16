@@ -787,7 +787,6 @@ View<CTX_T>::to_arrow(
     bool machine_column_names
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
 
     std::shared_ptr<t_data_slice<CTX_T>> data_slice =
         get_data(start_row, end_row, start_col, end_col);
@@ -805,7 +804,6 @@ View<t_ctx2>::to_csv(
     std::int32_t end_col
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
 
     // See generic instance.
     if (is_column_only() && m_ctx->unity_get_column_count() == 0) {
@@ -826,7 +824,6 @@ View<t_ctx1>::to_csv(
     std::int32_t end_col
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     std::shared_ptr<t_data_slice<t_ctx1>> data_slice =
         get_data(start_row, end_row, start_col, end_col);
     return data_slice_to_csv(data_slice);
@@ -841,7 +838,6 @@ View<CTX_T>::to_csv(
     std::int32_t end_col
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
 
     // Arrow has a bug which miscalculates CSV header size as 1 when there are
     // no columns (and hence no rows) in the dataset, so intercept these calls/
@@ -1648,18 +1644,12 @@ View<t_ctx0>::expand(std::int32_t ridx, std::int32_t row_pivot_length) {
 template <>
 t_index
 View<t_ctx1>::expand(std::int32_t ridx, std::int32_t row_pivot_length) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*get_lock())
-#endif
     return m_ctx->open(ridx);
 }
 
 template <>
 t_index
 View<t_ctx2>::expand(std::int32_t ridx, std::int32_t row_pivot_length) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*get_lock())
-#endif
     if (m_ctx->unity_get_row_depth(ridx) < t_uindex(row_pivot_length)) {
         return m_ctx->open(t_header::HEADER_ROW, ridx);
     }
@@ -1681,18 +1671,12 @@ View<t_ctx0>::collapse(std::int32_t ridx) {
 template <>
 t_index
 View<t_ctx1>::collapse(std::int32_t ridx) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*get_lock())
-#endif
     return m_ctx->close(ridx);
 }
 
 template <>
 t_index
 View<t_ctx2>::collapse(std::int32_t ridx) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*get_lock())
-#endif
     return m_ctx->close(t_header::HEADER_ROW, ridx);
 }
 
@@ -1854,14 +1838,6 @@ bool
 View<CTX_T>::is_column_only() const {
     return m_view_config->is_column_only();
 }
-
-#ifdef PSP_PARALLEL_FOR
-template <typename CTX_T>
-std::shared_mutex*
-View<CTX_T>::get_lock() const {
-    return m_table->get_pool()->get_lock();
-}
-#endif
 
 /******************************************************************************
  *
@@ -2034,7 +2010,6 @@ View<T>::to_rows(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     auto& col_names = slice->get_column_names();
@@ -2124,7 +2099,6 @@ View<t_ctx1>::to_rows(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     const auto& col_names = slice->get_column_names();
@@ -2222,7 +2196,6 @@ View<t_ctx2>::to_rows(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     const auto& col_names = slice->get_column_names();
@@ -2309,7 +2282,7 @@ View<t_ctx2>::to_rows(
 //     t_uindex end_col, t_uindex hidden, bool is_formatted, bool get_pkeys,
 //     bool get_ids, bool leaves_only, t_uindex num_sides, bool has_row_path,
 //     std::string nidx, t_uindex columns_length, t_uindex group_by_length)
-//     const { PSP_GIL_UNLOCK(); PSP_READ_LOCK(*get_lock()); const auto slice =
+//     const { PSP_GIL_UNLOCK(); const auto slice =
 //     get_data(start_row, end_row, start_col, end_col); const auto& col_names =
 //     slice->get_column_names(); rapidjson::StringBuffer s;
 //     rapidjson::Writer<rapidjson::StringBuffer> writer(s);
@@ -2371,7 +2344,6 @@ View<T>::to_ndjson(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     const auto& col_names = slice->get_column_names();
@@ -2462,7 +2434,6 @@ View<t_ctx1>::to_ndjson(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     const auto& col_names = slice->get_column_names();
@@ -2564,7 +2535,6 @@ View<t_ctx2>::to_ndjson(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     const auto& col_names = slice->get_column_names();
@@ -2665,7 +2635,6 @@ View<T>::to_columns(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     const std::vector<std::vector<t_tscalar>>& col_names =
@@ -2732,7 +2701,6 @@ View<t_ctx1>::to_columns(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
 
     auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
@@ -2804,7 +2772,6 @@ View<t_ctx2>::to_columns(
     t_uindex group_by_length
 ) const {
     PSP_GIL_UNLOCK();
-    PSP_READ_LOCK(*get_lock());
     const auto slice = get_data(start_row, end_row, start_col, end_col);
     end_row = start_row + slice->num_rows();
     const auto& col_names = slice->get_column_names();

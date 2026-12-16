@@ -12,6 +12,7 @@
 
 import os
 import tempfile
+import threading
 
 import perspective as psp
 from pytest import mark
@@ -302,3 +303,25 @@ class TestResidency:
             # Drain a safepoint with residency disabled so any evicted stores
             # from other live tables are restored before subsequent tests.
             Table({"_": [0]}).view().to_columns()
+
+    def test_concurrent_reads_under_a_tiny_budget(self, monkeypatch):
+        monkeypatch.setenv("PSP_MEMORY_BUDGET", "1024")
+        n = 3000
+        data = {"x": list(range(n)), "s": ["row-{:030d}".format(i) for i in range(n)]}
+        tables = [Table(data, page_to_disk=True) for _ in range(4)]
+        mismatches = []
+
+        def read(table):
+            view = table.view()
+            for _ in range(100):
+                if view.to_columns() != data:
+                    mismatches.append(table)
+
+        threads = [threading.Thread(target=read, args=(t,)) for t in tables * 2]
+        for thread in threads:
+            thread.start()
+
+        for thread in threads:
+            thread.join()
+
+        assert mismatches == []

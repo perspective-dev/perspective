@@ -245,6 +245,7 @@ t_lstore::~t_lstore() {
     switch (m_backing_store) {
         case BACKING_STORE_DISK: {
             t_residency_manager::inst().unregister_store(this);
+            set_resident_bytes(0);
             destroy_mapping();
             close_file(m_fd);
 
@@ -348,9 +349,19 @@ t_lstore::init() {
     m_init = true;
 
     if (m_backing_store == BACKING_STORE_DISK) {
-        m_residency_tick = g_residency_tick;
+        m_residency_tick = g_residency_tick.load();
+        set_resident_bytes(m_capacity);
         t_residency_manager::inst().register_store(this);
     }
+}
+
+void
+t_lstore::set_resident_bytes(t_uindex bytes) {
+    const auto previous =
+        m_resident_bytes.exchange(bytes, std::memory_order_acq_rel);
+    t_residency_manager::inst().note_resident(
+        static_cast<std::int64_t>(bytes) - static_cast<std::int64_t>(previous)
+    );
 }
 
 void
@@ -442,6 +453,7 @@ t_lstore::reserve_impl(t_uindex capacity, bool allow_shrink) {
                 "unsupported for BACKING_STORE_DISK"
             );
             resize_mapping(capacity);
+            set_resident_bytes(m_capacity);
             ++m_version;
         } break;
         default: {
@@ -695,12 +707,13 @@ t_lstore::evict() {
     destroy_mapping();
     m_base = nullptr;
 #endif
+    set_resident_bytes(0);
     ++m_version;
 }
 
 void
 t_lstore::restore() {
-    if (m_backing_store != BACKING_STORE_DISK || !m_init || m_base != nullptr) {
+    if (m_backing_store != BACKING_STORE_DISK || !m_init) {
         return;
     }
     // May be called from parallel-for workers within a request (native); the
@@ -718,9 +731,10 @@ t_lstore::restore() {
 #endif
     // Stamp LRU recency at bring-in time. Moved here from `ensure_resident()` so
     // the per-access hot path reads no residency global (see `storage.h`).
-    m_residency_tick = g_residency_tick;
+    m_residency_tick = g_residency_tick.load();
     t_residency_manager::inst().note_restore();
     ++m_version;
+    set_resident_bytes(m_capacity);
 }
 
 } // end namespace perspective

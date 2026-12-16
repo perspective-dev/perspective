@@ -32,11 +32,6 @@
 #include <chrono>
 #include <functional>
 
-#ifdef PSP_PARALLEL_FOR
-#include <thread>
-#include <shared_mutex>
-#endif
-
 namespace perspective {
 
 PERSPECTIVE_EXPORT t_tscalar
@@ -287,10 +282,6 @@ public:
 
     const t_gstate::t_mapping& get_pkey_map() const;
 
-#ifdef PSP_PARALLEL_FOR
-    void set_lock(std::shared_mutex* lock);
-#endif
-
 protected:
     /**
      * @brief Given `tbl`, notify each registered context with `tbl`.
@@ -495,10 +486,6 @@ private:
 
     std::shared_ptr<t_expression_vocab> m_expression_vocab;
     std::shared_ptr<t_regex_mapping> m_expression_regex_mapping;
-
-#ifdef PSP_PARALLEL_FOR
-    std::shared_mutex* m_lock;
-#endif
 };
 
 /**

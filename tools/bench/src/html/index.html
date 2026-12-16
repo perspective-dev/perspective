@@ -22,8 +22,7 @@
             import perspective from "/node_modules/@perspective-dev/client/dist/cdn/perspective.js";
             const el = document.getElementsByTagName("perspective-viewer")[0];
             el.addEventListener("perspective-config-update", async () => {
-                const config = await el.save();
-                delete config["table"];
+                const config = await el.saveWorkspace();
                 localStorage.setItem("layout", JSON.stringify(config));
             });
 
@@ -32,7 +31,7 @@
             const worker = await perspective.worker();
             const table2 = await worker.table(await table.view(), { name: "benchmarks" });
             el.load(worker);
-            el.restore({ table: "benchmarks", ...JSON.parse(localStorage.getItem("layout")) });
+            el.restoreWorkspace(JSON.parse(localStorage.getItem("layout")));
         </script>
     </body>
 </html>

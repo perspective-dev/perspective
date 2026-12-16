@@ -11,6 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 #include "perspective/exports.h"
+#include "perspective/residency.h"
 #include "perspective/server.h"
 #include <algorithm>
 #include <cstdint>
@@ -79,11 +80,22 @@ extern "C" {
 PERSPECTIVE_EXPORT
 ProtoServer*
 psp_new_server(
-    bool realtime_mode, const char* identity_ptr, std::size_t identity_len
+    std::uint32_t update_mode,
+    const char* identity_ptr,
+    std::size_t identity_len
 ) {
     return new ProtoServer(
-        realtime_mode, std::string(identity_ptr, identity_len)
+        static_cast<t_update_mode>(update_mode),
+        std::string(identity_ptr, identity_len)
     );
+}
+
+PERSPECTIVE_EXPORT
+void
+psp_set_response_sink(
+    ProtoServer* server, t_response_sink::t_enqueue enqueue, void* context
+) {
+    server->set_response_sink(t_response_sink{enqueue, context});
 }
 
 PERSPECTIVE_EXPORT
@@ -155,6 +167,8 @@ PERSPECTIVE_EXPORT
 void
 psp_delete_server(void* proto_server) {
     auto* server = (ProtoServer*)proto_server;
+    const auto scope =
+        perspective::t_residency_manager::inst().enter_request();
     delete server;
 }
 

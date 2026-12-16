@@ -56,8 +56,6 @@ impl Session<ServerError> for LocalSession {
 
         if let Some(cb) = &self.server.on_poll_request {
             cb(&self.server).await?
-        } else {
-            results.push(self.server.poll().await);
         }
 
         results.into_iter().collect()
@@ -66,11 +64,6 @@ impl Session<ServerError> for LocalSession {
     async fn close(mut self) {
         self.closed = true;
         self.server.server.close_session(self.id);
-        self.server
-            .callbacks
-            .write()
-            .await
-            .remove(&self.id)
-            .expect("Already closed");
+        self.server.callbacks.write().await.remove(&self.id);
     }
 }

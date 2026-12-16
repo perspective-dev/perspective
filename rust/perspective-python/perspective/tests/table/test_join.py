@@ -113,3 +113,17 @@ class TestJoin:
         joined.delete()
         right.delete()
         left.delete()
+
+    def test_join_of_two_joins_sharing_a_source(self):
+        a = client.table({"id": "integer"}, index="id")
+        b = client.table([{"id": i, "b": i} for i in range(3)], index="id")
+        c = client.table([{"id": i, "c": i} for i in range(3)], index="id")
+        ab = client.join(a, b, "id")
+        ac = client.join(a, c, "id")
+        joined = client.join(ab, ac, "id")
+        view = joined.view()
+        for i in range(3):
+            a.update([{"id": i}])
+            assert view.num_rows() == i + 1
+
+        assert view.to_records()[2] == {"id": 2, "b": 2, "c": 2}

@@ -18,12 +18,12 @@ use axum::extract::connect_info::ConnectInfo;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::IntoResponse;
 use axum::routing::{MethodRouter, get};
-use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use futures::future::{Either, select};
-use futures::{FutureExt, SinkExt, StreamExt};
+use futures::{FutureExt, StreamExt};
 
 use crate::client::Session;
-use crate::server::{LocalSession, Server, SessionHandler};
+use crate::server::{LocalSession, Server};
 
 /// A local error synonym for this module only.
 type PerspectiveWSError = Box<dyn std::error::Error + Send + Sync>;
@@ -36,23 +36,6 @@ enum PerspectiveWSMessage {
     Incoming(Bytes),
     Outgoing(Bytes),
     End,
-}
-
-/// A new-type wrapper for an [`UnboundedSender`], whic bypasses the orphan
-/// instance rule allowing us to write a [`SessionHandler`] impl for this
-/// struct.
-#[derive(Clone)]
-struct PerspectiveWSConnection(UnboundedSender<Bytes>);
-
-/// The [`SessionHandler`] implementation provides a method for a
-/// [`Session`] to send messages to this
-/// [`axum::extract::ws::WebSocket`], which may (or may
-/// not) be solicited (e.g. within the async call stack of
-/// [`perspective::Session::handle_request`]).
-impl SessionHandler for PerspectiveWSConnection {
-    async fn send_response<'a>(&'a mut self, resp: &'a [u8]) -> Result<(), PerspectiveWSError> {
-        Ok(self.0.send(Bytes::copy_from_slice(resp)).await?)
-    }
 }
 
 /// The inner message loop handles the full-duplex stream of messages
@@ -95,8 +78,7 @@ async fn process_message_loop(
 /// form via [`Message::Binary`], where they'll be routed to
 /// [`perspective::Session::handle_request`]. The server may generate
 /// one or more responses, which it will then send back to
-/// the [`axum::extract::ws::WebSocket::send`] method via its
-/// [`SessionHandler`] impl.
+/// the [`axum::extract::ws::WebSocket::send`] method in order.
 pub fn websocket_handler() -> MethodRouter<Server> {
     async fn websocket_handler_internal(
         ws: WebSocketUpgrade,
@@ -106,7 +88,10 @@ pub fn websocket_handler() -> MethodRouter<Server> {
         tracing::info!("{addr} Connected.");
         ws.on_upgrade(move |mut socket| async move {
             let (send, mut receiver) = unbounded::<Bytes>();
-            let mut session = server.new_session(PerspectiveWSConnection(send)).await;
+            let mut session = server.new_session_with_queue(move |msg| {
+                let _ = send.unbounded_send(Bytes::copy_from_slice(msg));
+            });
+
             if let Err(msg) = process_message_loop(&mut socket, &mut receiver, &mut session).await {
                 tracing::error!("Internal error {}", msg);
             }

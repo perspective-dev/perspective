@@ -42,10 +42,6 @@ t_pool::t_pool() : m_sleep(0) { m_run.clear(); }
 
 t_pool::t_pool() :
 // : m_update_delegate(empty_callback())
-#ifdef PSP_PARALLEL_FOR
-    m_lock_owner(std::make_shared<std::shared_mutex>()),
-    m_lock(m_lock_owner.get()),
-#endif
     m_sleep(0) {
     m_run.clear();
 }
@@ -69,18 +65,10 @@ t_pool::init() {
 
 t_uindex
 t_pool::register_gnode(t_gnode* node) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*m_lock)
-#endif
-
     m_gnodes.push_back(node);
     t_uindex id = m_gnodes.size() - 1;
     node->set_id(id);
     node->set_pool_cleanup([this, id]() { this->m_gnodes[id] = nullptr; });
-#ifdef PSP_PARALLEL_FOR
-    node->set_lock(m_lock);
-#endif
-
     if (t_env::log_progress()) {
         std::cout << "t_pool.register_gnode node => " << node << " rv => " << id
                   << std::endl;
@@ -91,10 +79,6 @@ t_pool::register_gnode(t_gnode* node) {
 
 void
 t_pool::unregister_gnode(t_uindex idx) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*m_lock)
-#endif
-
     if (t_env::log_progress()) {
         std::cout << "t_pool.unregister_gnode idx => " << idx << std::endl;
     }
@@ -105,9 +89,6 @@ t_pool::unregister_gnode(t_uindex idx) {
 void
 t_pool::reset_gnode(t_uindex gnode_id) {
     {
-#ifdef PSP_PARALLEL_FOR
-        PSP_WRITE_LOCK(*m_lock);
-#endif
         m_data_remaining.store(true);
         if (m_gnodes[gnode_id] != nullptr) {
             m_gnodes[gnode_id]->reset();
@@ -118,9 +99,6 @@ t_pool::reset_gnode(t_uindex gnode_id) {
 void
 t_pool::send(t_uindex gnode_id, t_uindex port_id, const t_data_table& table) {
     {
-#ifdef PSP_PARALLEL_FOR
-        PSP_WRITE_LOCK(*m_lock);
-#endif
         // std::lock_guard<std::mutex> lg(m_mtx);
         m_data_remaining.store(true);
 
@@ -140,29 +118,6 @@ t_pool::send(t_uindex gnode_id, t_uindex port_id, const t_data_table& table) {
         }
     }
 }
-
-#ifdef PSP_PARALLEL_FOR
-std::shared_mutex*
-t_pool::get_lock() const {
-    return m_lock;
-}
-
-std::mutex&
-t_pool::get_process_lock() {
-    return m_process_lock;
-}
-
-void
-t_pool::adopt_lock(const t_pool& other) {
-    m_lock_owner = other.m_lock_owner;
-    m_lock = m_lock_owner.get();
-    for (auto* node : m_gnodes) {
-        if (node != nullptr) {
-            node->set_lock(m_lock);
-        }
-    }
-}
-#endif
 
 void
 t_pool::_process(std::optional<std::function<void(std::uint32_t)>> callback) {
@@ -216,9 +171,6 @@ t_pool::register_context(
     t_ctx_type type,
     std::uintptr_t ptr
 ) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*m_lock)
-#endif
     if (!validate_gnode_id(gnode_id)) {
         return;
     }
@@ -238,10 +190,6 @@ t_pool::notify_userspace(t_uindex port_id) {
 
 void
 t_pool::unregister_context(t_uindex gnode_id, const std::string& name) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*m_lock)
-#endif
-
     if (t_env::log_progress()) {
         std::cout << repr() << " << t_pool.unregister_context: "
                   << " gnode_id => " << gnode_id << " name => " << name
@@ -264,10 +212,6 @@ std::vector<t_tscalar>
 t_pool::get_row_data_pkeys(
     t_uindex gnode_id, const std::vector<t_tscalar>& pkeys
 ) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_READ_LOCK(*m_lock)
-#endif
-
     if (!validate_gnode_id(gnode_id)) {
         return {};
     }
@@ -285,10 +229,6 @@ t_pool::get_row_data_pkeys(
 
 std::vector<t_updctx>
 t_pool::get_contexts_last_updated() {
-#ifdef PSP_PARALLEL_FOR
-    PSP_READ_LOCK(*m_lock)
-#endif
-
     std::vector<t_updctx> rval;
 
     for (auto& m_gnode : m_gnodes) {
@@ -353,10 +293,6 @@ t_pool::inc_epoch() {
 
 std::vector<t_uindex>
 t_pool::get_gnodes_last_updated() {
-#ifdef PSP_PARALLEL_FOR
-    PSP_READ_LOCK(*m_lock)
-#endif
-
     std::vector<t_uindex> rv;
 
     for (t_uindex idx = 0, loop_end = m_gnodes.size(); idx < loop_end; ++idx) {
@@ -372,10 +308,6 @@ t_pool::get_gnodes_last_updated() {
 
 t_gnode*
 t_pool::get_gnode(t_uindex idx) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_READ_LOCK(*m_lock)
-#endif
-
     PSP_VERBOSE_ASSERT(
         idx < m_gnodes.size() && m_gnodes[idx], "Bad gnode encountered"
     );

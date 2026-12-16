@@ -15,12 +15,7 @@
 #include <perspective/data_table.h>
 #include <perspective/gnode.h>
 #include <perspective/exports.h>
-#include <mutex>
 #include <atomic>
-#ifdef PSP_PARALLEL_FOR
-#include <thread>
-#include <shared_mutex>
-#endif
 
 namespace perspective {
 
@@ -54,22 +49,6 @@ public:
         t_ctx_type type,
         std::uintptr_t ptr
     );
-
-#ifdef PSP_PARALLEL_FOR
-    std::shared_mutex* get_lock() const;
-
-    /**
-     * @brief Share `other`'s lock, so the two pools' tables are read and
-     * written under one mutex.
-     */
-    void adopt_lock(const t_pool& other);
-
-    /**
-     * @brief The mutex serializing this pool's `_process` together with the
-     * notification that follows it.
-     */
-    std::mutex& get_process_lock();
-#endif
 
     /**
      * @brief Call the binding language's `update_callback` method,
@@ -120,11 +99,6 @@ protected:
     bool validate_gnode_id(t_uindex gnode_id) const;
 
 private:
-#ifdef PSP_PARALLEL_FOR
-    std::shared_ptr<std::shared_mutex> m_lock_owner;
-    std::shared_mutex* m_lock;
-    std::mutex m_process_lock;
-#endif
     std::vector<t_gnode*> m_gnodes;
     std::atomic_flag m_run;
     std::atomic<bool> m_data_remaining;

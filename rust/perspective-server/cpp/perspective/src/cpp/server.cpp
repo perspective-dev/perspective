@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -105,7 +106,7 @@ column_path_scalar_to_proto(const t_tscalar& scalar, proto::Scalar* out) {
     }
 }
 
-std::uint32_t server::ProtoServer::m_client_id = 1;
+std::atomic<std::uint32_t> server::ProtoServer::m_client_id = 1;
 
 template <>
 std::shared_ptr<t_ctxunit>
@@ -556,20 +557,49 @@ parse_arrow_compression(const std::string& name) {
     );
     return t_arrow_compression::NONE;
 }
-void
-ServerResources::host_table(const t_id& id, std::shared_ptr<Table> table) {
-    PSP_WRITE_LOCK(m_write_lock);
-    m_tables.emplace(id, std::move(table));
+t_table_group_ptr
+ServerResources::get_table_group(const t_id& id) const {
+    return m_tables.at(id).m_group;
+}
+
+t_table_group_ptr
+ServerResources::get_view_group(const t_id& view_id) const {
+    return get_table_group(get_table_id_for_view(view_id));
+}
+
+t_table_group_ptr
+ServerResources::find_table_group(const t_id& id) const {
+    auto iter = m_tables.find(id);
+    return iter == m_tables.end() ? nullptr : iter->second.m_group;
+}
+
+t_table_group_ptr
+ServerResources::find_view_group(const t_id& view_id) const {
+    auto iter = m_view_to_table.find(view_id);
+    return iter == m_view_to_table.end() ? nullptr
+                                         : find_table_group(iter->second);
+}
+
+bool
+ServerResources::host_table(
+    const t_id& id,
+    std::shared_ptr<Table> table,
+    const t_table_group_ptr& group
+) {
+    return m_tables.emplace(id, t_hosted_table{std::move(table), group}).second;
 }
 
 void
 ServerResources::host_view(
+    const t_write_guard& guard,
     const std::uint32_t& client_id,
     const t_id& id,
     const t_id& table_id,
     std::shared_ptr<ErasedView> view
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
+    PSP_VERBOSE_ASSERT(
+        find_table_group(table_id) == guard.group(), "Table is not locked"
+    );
     m_view_to_table.emplace(id, table_id);
     m_table_to_view.emplace(table_id, id);
     m_views.emplace(id, std::move(view));
@@ -582,14 +612,58 @@ ServerResources::host_view(
 }
 
 std::shared_ptr<Table>
-ServerResources::get_table(const t_id& id) {
-    PSP_READ_LOCK(m_write_lock);
-    return m_tables.at(id);
+ServerResources::find_table(const t_write_guard& guard, const t_id& id) const {
+    auto iter = m_tables.find(id);
+    if (iter == m_tables.end() || iter->second.m_group != guard.group()) {
+        return nullptr;
+    }
+
+    return iter->second.m_table;
+}
+
+std::shared_ptr<const Table>
+ServerResources::find_table(const t_group_guard& guard, const t_id& id) const {
+    auto iter = m_tables.find(id);
+    if (iter == m_tables.end() || iter->second.m_group != guard.group()) {
+        return nullptr;
+    }
+
+    return iter->second.m_table;
+}
+
+std::shared_ptr<Table>
+ServerResources::get_table(const t_write_guard& guard, const t_id& id) const {
+    auto table = find_table(guard, id);
+    if (!table) {
+        throw std::out_of_range("Couldn't find key.");
+    }
+
+    return table;
+}
+
+std::shared_ptr<const Table>
+ServerResources::get_table(const t_group_guard& guard, const t_id& id) const {
+    auto table = find_table(guard, id);
+    if (!table) {
+        throw std::out_of_range("Couldn't find key.");
+    }
+
+    return table;
+}
+
+t_decoder
+ServerResources::get_decoder(const t_ingest_guard& guard, const t_id& id)
+    const {
+    const auto& hosted = m_tables.at(id);
+    if (hosted.m_group != guard.group()) {
+        throw std::out_of_range("Couldn't find key.");
+    }
+
+    return t_decoder(hosted.m_table);
 }
 
 std::vector<ServerResources::t_id>
-ServerResources::get_table_ids() {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_table_ids() const {
     std::vector<t_id> vec;
     for (auto const& imap : m_tables) {
         if (!m_deleted_tables.contains(imap.first)) {
@@ -600,15 +674,15 @@ ServerResources::get_table_ids() {
     return vec;
 }
 
-std::shared_ptr<Table>
-ServerResources::get_table_for_view(const t_id& view_id) {
-    PSP_READ_LOCK(m_write_lock);
-    return m_tables.at(m_view_to_table.at(view_id));
+std::shared_ptr<const Table>
+ServerResources::get_table_for_view(
+    const t_group_guard& guard, const t_id& view_id
+) const {
+    return get_table(guard, get_table_id_for_view(view_id));
 }
 
 ServerResources::t_id
-ServerResources::get_table_id_for_view(const t_id& view_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_table_id_for_view(const t_id& view_id) const {
     if (!m_view_to_table.contains(view_id)) {
         throw PerspectiveViewNotFoundException();
     }
@@ -617,8 +691,7 @@ ServerResources::get_table_id_for_view(const t_id& view_id) {
 }
 
 std::vector<ServerResources::t_id>
-ServerResources::get_view_ids(const t_id& table_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_view_ids(const t_id& table_id) const {
     std::vector<t_id> out;
     auto range = m_table_to_view.equal_range(table_id);
     for (auto it = range.first; it != range.second; ++it) {
@@ -628,85 +701,87 @@ ServerResources::get_view_ids(const t_id& table_id) {
 }
 
 bool
-ServerResources::has_view(const t_id& id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::has_view(const t_id& id) const {
     return m_views.contains(id);
 }
 
 bool
-ServerResources::has_table(const t_id& id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::has_table(const t_id& id) const {
     return m_tables.contains(id);
 }
 
 std::shared_ptr<ErasedView>
-ServerResources::get_view(const t_id& id) {
-    PSP_READ_LOCK(m_write_lock);
-    if (!m_views.contains(id)) {
+ServerResources::get_view(const t_write_guard& guard, const t_id& id) const {
+    auto iter = m_views.find(id);
+    if (iter == m_views.end() || find_view_group(id) != guard.group()) {
         throw PerspectiveViewNotFoundException();
     }
 
-    return m_views.at(id);
+    return iter->second;
 }
 
-void
-ServerResources::delete_view(const std::uint32_t& client_id, const t_id& id) {
-    if (!m_view_to_table.contains(id)) {
+std::shared_ptr<const ErasedView>
+ServerResources::get_view(const t_group_guard& guard, const t_id& id) const {
+    auto iter = m_views.find(id);
+    if (iter == m_views.end() || find_view_group(id) != guard.group()) {
         throw PerspectiveViewNotFoundException();
     }
 
-    t_id table_id;
-    {
-        PSP_WRITE_LOCK(m_write_lock);
-        table_id = m_view_to_table.at(id);
-        if (m_views.find(id) != m_views.end()) {
-            m_views.erase(id);
-        }
+    return iter->second;
+}
 
-        if (m_view_to_table.find(id) != m_view_to_table.end()) {
-            m_view_to_table.erase(id);
-        }
-
-        auto& vec = m_client_to_view[client_id];
-        vec.erase(std::remove(vec.begin(), vec.end(), id), vec.end());
-        auto range = m_table_to_view.equal_range(table_id);
-        for (auto it = range.first; it != range.second;) {
-            if (it->second == id) {
-                it = m_table_to_view.erase(it);
-            } else {
-                ++it;
-            }
+std::shared_ptr<ErasedView>
+ServerResources::delete_view(
+    const t_write_guard& guard, const std::uint32_t& client_id, const t_id& id
+) {
+    auto view = get_view(guard, id);
+    auto table_id = m_view_to_table.at(id);
+    m_views.erase(id);
+    m_view_to_table.erase(id);
+    auto& vec = m_client_to_view[client_id];
+    vec.erase(std::remove(vec.begin(), vec.end(), id), vec.end());
+    auto range = m_table_to_view.equal_range(table_id);
+    for (auto it = range.first; it != range.second;) {
+        if (it->second == id) {
+            it = m_table_to_view.erase(it);
+        } else {
+            ++it;
         }
     }
 
-    drop_view_on_update_sub(id);
-    drop_view_on_delete_sub(id);
-    drop_view_on_remove_sub(id);
-    if (m_tables.contains(table_id)) {
-        m_tables.at(table_id)->get_gnode()->set_removes_enabled(
+    m_view_on_update_subs.erase(id);
+    m_view_on_delete_subs.erase(id);
+    m_view_on_remove_subs.erase(id);
+    if (auto table = find_table(guard, table_id)) {
+        table->get_gnode()->set_removes_enabled(
             table_has_on_remove_subs(table_id)
         );
     }
+
+    return view;
 }
 
-void
+std::shared_ptr<Table>
 ServerResources::delete_table(const t_id& id) {
-    PSP_WRITE_LOCK(m_write_lock);
-    if (m_tables.find(id) != m_tables.end()) {
-        if (m_table_to_view.find(id) == m_table_to_view.end()) {
-            m_tables.erase(id);
-            m_table_metadata.erase(id);
-            m_dirty_tables.erase(id);
-            m_deleted_tables.erase(id);
-        } else {
-            PSP_COMPLAIN_AND_ABORT("Cannot delete table with views");
-        }
+    auto iter = m_tables.find(id);
+    if (iter == m_tables.end()) {
+        return nullptr;
     }
+
+    if (table_has_views(id)) {
+        PSP_COMPLAIN_AND_ABORT("Cannot delete table with views");
+    }
+
+    auto table = iter->second.m_table;
+    m_tables.erase(iter);
+    m_table_metadata.erase(id);
+    m_dirty_tables.erase(id);
+    m_deleted_tables.erase(id);
+    return table;
 }
 
 std::optional<proto::TableMetadata>
-ServerResources::get_table_metadata(const t_id& table_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_table_metadata(const t_id& table_id) const {
     auto iter = m_table_metadata.find(table_id);
     if (iter == m_table_metadata.end()) {
         return std::nullopt;
@@ -719,7 +794,6 @@ void
 ServerResources::host_table_metadata(
     const t_id& table_id, proto::TableMetadata metadata
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     if (metadata.has_description() && metadata.description().empty()) {
         metadata.clear_description();
     }
@@ -745,14 +819,13 @@ void
 ServerResources::inherit_column_metadata(
     const t_id& table_id, const t_id& source_id
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     auto iter = m_table_metadata.find(source_id);
     if (iter == m_table_metadata.end()) {
         return;
     }
 
     const auto source = iter->second.columns();
-    const auto schema = m_tables.at(table_id)->get_schema();
+    const auto schema = m_tables.at(table_id).m_table->get_schema();
     auto& target = m_table_metadata[table_id];
     for (const auto& [name, value] : source) {
         if (schema.has_column(name) && !target.columns().contains(name)) {
@@ -768,12 +841,12 @@ ServerResources::inherit_column_metadata(
 void
 ServerResources::fill_hosted_tables(
     proto::GetHostedTablesResp* resp, bool metadata
-) {
+) const {
     auto* infos = resp->mutable_table_infos();
     for (const auto& name : get_table_ids()) {
         auto* info = infos->Add();
         info->set_entity_id(name);
-        const auto table = get_table(name);
+        const auto& table = m_tables.at(name).m_table;
         for (const auto& column : table->get_index()) {
             info->add_index(column);
         }
@@ -796,14 +869,12 @@ DerivedTableEngine::register_table(
     const t_id& table_id,
     std::shared_ptr<t_derived_source> source
 ) {
-    PSP_WRITE_LOCK(m_lock);
     m_view_to_tables.emplace(view_id, table_id);
     m_tables[table_id] = t_entry{view_id, std::move(source)};
 }
 
 void
 DerivedTableEngine::unregister_table(const t_id& table_id) {
-    PSP_WRITE_LOCK(m_lock);
     auto iter = m_tables.find(table_id);
     if (iter == m_tables.end()) {
         return;
@@ -823,13 +894,11 @@ DerivedTableEngine::unregister_table(const t_id& table_id) {
 
 bool
 DerivedTableEngine::has_dependents(const t_id& view_id) const {
-    PSP_READ_LOCK(m_lock);
     return m_view_to_tables.find(view_id) != m_view_to_tables.end();
 }
 
 std::optional<DerivedTableEngine::t_id>
 DerivedTableEngine::parent_view_of(const t_id& table_id) const {
-    PSP_READ_LOCK(m_lock);
     auto iter = m_tables.find(table_id);
     if (iter == m_tables.end()) {
         return std::nullopt;
@@ -841,7 +910,6 @@ DerivedTableEngine::parent_view_of(const t_id& table_id) const {
 std::vector<
     std::pair<DerivedTableEngine::t_id, std::shared_ptr<t_derived_source>>>
 DerivedTableEngine::get_dependents(const t_id& view_id) const {
-    PSP_READ_LOCK(m_lock);
     std::vector<std::pair<t_id, std::shared_ptr<t_derived_source>>> rval;
     auto range = m_view_to_tables.equal_range(view_id);
     for (auto it = range.first; it != range.second; ++it) {
@@ -852,28 +920,9 @@ DerivedTableEngine::get_dependents(const t_id& view_id) const {
 }
 
 void
-ServerResources::mark_table_dirty(const t_id& id) {
-    PSP_WRITE_LOCK(m_write_lock);
-    m_dirty_tables.insert(id);
-}
-
-void
-ServerResources::mark_table_clean(const t_id& id) {
-    PSP_WRITE_LOCK(m_write_lock);
-    m_dirty_tables.erase(id);
-}
-
-void
-ServerResources::mark_all_tables_clean() {
-    PSP_WRITE_LOCK(m_write_lock);
-    m_dirty_tables.clear();
-}
-
-void
 ServerResources::create_table_on_delete_sub(
     const t_id& table_id, Subscription sub_id
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     if (!m_table_on_delete_subs.contains(table_id)) {
         m_table_on_delete_subs[table_id] = {sub_id};
     } else {
@@ -882,8 +931,7 @@ ServerResources::create_table_on_delete_sub(
 }
 
 std::vector<Subscription>
-ServerResources::get_table_on_delete_sub(const t_id& table_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_table_on_delete_sub(const t_id& table_id) const {
     if (!m_table_on_delete_subs.contains(table_id)) {
         return {};
     }
@@ -896,15 +944,7 @@ ServerResources::remove_table_on_delete_sub(
     const std::uint32_t sub_id,
     const std::uint32_t client_id
 ) {
-    {
-        PSP_WRITE_LOCK(m_write_lock);
-        if (!m_table_on_delete_subs.contains(table_id)) {
-            m_table_on_delete_subs[table_id] = {};
-        }
-    }
-
-    PSP_READ_LOCK(m_write_lock);
-    auto& subs = m_table_on_delete_subs.at(table_id);
+    auto& subs = m_table_on_delete_subs[table_id];
     for (auto sub = subs.begin(); sub != subs.end();) {
         if (sub->id == sub_id && sub->client_id == client_id) {
             subs.erase(sub);
@@ -919,7 +959,6 @@ void
 ServerResources::create_view_on_remove_sub(
     const t_id& view_id, Subscription sub
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     if (!m_view_on_remove_subs.contains(view_id)) {
         m_view_on_remove_subs[view_id] = {sub};
     } else {
@@ -928,8 +967,7 @@ ServerResources::create_view_on_remove_sub(
 }
 
 std::vector<Subscription>
-ServerResources::get_view_on_remove_sub(const t_id& view_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_view_on_remove_sub(const t_id& view_id) const {
     if (!m_view_on_remove_subs.contains(view_id)) {
         return {};
     }
@@ -942,7 +980,6 @@ ServerResources::remove_view_on_remove_sub(
     const std::uint32_t sub_id,
     const std::uint32_t client_id
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     if (!m_view_on_remove_subs.contains(view_id)) {
         return;
     }
@@ -958,15 +995,8 @@ ServerResources::remove_view_on_remove_sub(
     }
 }
 
-void
-ServerResources::drop_view_on_remove_sub(const t_id& view_id) {
-    PSP_WRITE_LOCK(m_write_lock);
-    m_view_on_remove_subs.erase(view_id);
-}
-
 bool
-ServerResources::table_has_on_remove_subs(const t_id& table_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::table_has_on_remove_subs(const t_id& table_id) const {
     auto range = m_table_to_view.equal_range(table_id);
     for (auto it = range.first; it != range.second; ++it) {
         auto subs = m_view_on_remove_subs.find(it->second);
@@ -984,7 +1014,6 @@ void
 ServerResources::create_view_on_delete_sub(
     const t_id& view_id, Subscription sub
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     if (!m_view_on_delete_subs.contains(view_id)) {
         m_view_on_delete_subs[view_id] = {sub};
     } else {
@@ -993,8 +1022,7 @@ ServerResources::create_view_on_delete_sub(
 }
 
 std::vector<Subscription>
-ServerResources::get_view_on_delete_sub(const t_id& view_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_view_on_delete_sub(const t_id& view_id) const {
     if (!m_view_on_delete_subs.contains(view_id)) {
         return {};
     }
@@ -1008,7 +1036,6 @@ ServerResources::remove_view_on_delete_sub(
     const std::uint32_t sub_id,
     const std::uint32_t client_id
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     if (!m_view_on_delete_subs.contains(view_id)) {
         m_view_on_delete_subs[view_id] = {};
     }
@@ -1025,15 +1052,9 @@ ServerResources::remove_view_on_delete_sub(
 }
 
 void
-ServerResources::drop_view_on_delete_sub(const t_id& view_id) {
-    m_view_on_delete_subs.erase(view_id);
-}
-
-void
 ServerResources::create_view_on_update_sub(
     const t_id& view_id, Subscription sub
 ) {
-    PSP_WRITE_LOCK(m_write_lock);
     if (!m_view_on_update_subs.contains(view_id)) {
         m_view_on_update_subs[view_id] = {sub};
     } else {
@@ -1042,19 +1063,12 @@ ServerResources::create_view_on_update_sub(
 }
 
 std::vector<Subscription>
-ServerResources::get_view_on_update_sub(const t_id& view_id) {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_view_on_update_sub(const t_id& view_id) const {
     if (!m_view_on_update_subs.contains(view_id)) {
         return {};
     }
 
     return m_view_on_update_subs.at(view_id);
-}
-
-void
-ServerResources::drop_view_on_update_sub(const t_id& view_id) {
-    PSP_WRITE_LOCK(m_write_lock);
-    m_view_on_update_subs.erase(view_id);
 }
 
 void
@@ -1078,13 +1092,11 @@ ServerResources::remove_view_on_update_sub(
 
 void
 ServerResources::create_on_hosted_tables_update_sub(Subscription sub) {
-    PSP_WRITE_LOCK(m_write_lock);
     m_on_hosted_tables_update_subs.push_back(sub);
 }
 
 std::vector<Subscription>
-ServerResources::get_on_hosted_tables_update_sub() {
-    PSP_READ_LOCK(m_write_lock);
+ServerResources::get_on_hosted_tables_update_sub() const {
     return m_on_hosted_tables_update_subs;
 }
 
@@ -1104,50 +1116,63 @@ ServerResources::remove_on_hosted_tables_update_sub(
     );
 }
 
-std::vector<std::pair<std::shared_ptr<Table>, const ServerResources::t_id>>
-ServerResources::get_dirty_tables() {
-    PSP_READ_LOCK(m_write_lock);
-    std::vector<std::pair<std::shared_ptr<Table>, const t_id>> out;
-    for (const auto& id : m_dirty_tables) {
-        out.emplace_back(m_tables[id], id);
+void
+ServerResources::mark_table_dirty(const t_write_guard& guard, const t_id& id) {
+    if (find_table(guard, id)) {
+        m_dirty_tables.insert(id);
     }
-    return out;
-}
-
-bool
-ServerResources::is_table_dirty(const t_id& id) {
-    PSP_READ_LOCK(m_write_lock);
-    return m_dirty_tables.contains(id);
 }
 
 void
-ServerResources::drop_client(std::uint32_t client_id) {
-    if (m_client_to_view.contains(client_id)) {
-
-        // Load-bearing copy
-        std::vector<t_id> remove = m_client_to_view[client_id];
-        for (const auto& view_id : remove) {
-            delete_view(client_id, view_id);
-        }
+ServerResources::mark_table_clean(const t_write_guard& guard, const t_id& id) {
+    if (find_table(guard, id)) {
+        m_dirty_tables.erase(id);
     }
-
-    std::vector<Subscription> subs;
-    std::remove_copy_if(
-        m_on_hosted_tables_update_subs.begin(),
-        m_on_hosted_tables_update_subs.end(),
-        std::back_inserter(subs),
-        [&client_id](const Subscription& item) {
-            return item.client_id == client_id;
-        }
-    );
-
-    m_on_hosted_tables_update_subs = subs;
 }
 
-std::uint32_t
-ServerResources::get_table_view_count(const t_id& table_id) {
-    const auto ret = m_table_to_view.find(table_id);
-    return std::distance(ret, m_table_to_view.end());
+bool
+ServerResources::is_table_dirty(const t_id& id) const {
+    return m_dirty_tables.contains(id);
+}
+
+std::vector<std::pair<ServerResources::t_id, t_table_group_ptr>>
+ServerResources::get_dirty_tables() const {
+    std::vector<std::pair<t_id, t_table_group_ptr>> out;
+    for (const auto& id : m_dirty_tables) {
+        out.emplace_back(id, get_table_group(id));
+    }
+
+    return out;
+}
+
+std::vector<ServerResources::t_id>
+ServerResources::get_client_view_ids(std::uint32_t client_id) const {
+    auto iter = m_client_to_view.find(client_id);
+    if (iter == m_client_to_view.end()) {
+        return {};
+    }
+
+    return iter->second;
+}
+
+void
+ServerResources::drop_client_subs(std::uint32_t client_id) {
+    auto& subs = m_on_hosted_tables_update_subs;
+    subs.erase(
+        std::remove_if(
+            subs.begin(),
+            subs.end(),
+            [client_id](const Subscription& item) {
+                return item.client_id == client_id;
+            }
+        ),
+        subs.end()
+    );
+}
+
+bool
+ServerResources::table_has_views(const t_id& table_id) const {
+    return m_table_to_view.find(table_id) != m_table_to_view.end();
 }
 
 void
@@ -1157,15 +1182,93 @@ ServerResources::mark_table_deleted(
     m_deleted_tables[table_id] = Subscription{msg_id, client_id};
 }
 
-bool
-ServerResources::is_table_deleted(const t_id& table_id) {
-    return get_table_view_count(table_id) == 0
-        && m_deleted_tables.contains(table_id);
+std::optional<Subscription>
+ServerResources::get_ready_delete(const t_id& table_id) const {
+    auto iter = m_deleted_tables.find(table_id);
+    if (iter == m_deleted_tables.end() || table_has_views(table_id)) {
+        return std::nullopt;
+    }
+
+    return iter->second;
 }
 
-Subscription
-ServerResources::get_table_deleted_client(const t_id& table_id) {
-    return m_deleted_tables[table_id];
+bool
+t_decoder::is_derived() const {
+    return m_table->is_derived();
+}
+
+std::unique_ptr<t_data_table>
+t_decoder::decode_update(const proto::MakeTableData& data) const {
+    switch (data.data_case()) {
+        case proto::MakeTableData::kFromArrow:
+            return m_table->decode_arrow(data.from_arrow());
+        case proto::MakeTableData::kFromCsv:
+            return m_table->decode_csv(data.from_csv());
+        case proto::MakeTableData::kFromRows:
+            return m_table->decode_rows(data.from_rows());
+        case proto::MakeTableData::kFromCols:
+            return m_table->decode_cols(data.from_cols());
+        case proto::MakeTableData::kFromNdjson:
+            return m_table->decode_ndjson(data.from_ndjson());
+        default:
+            PSP_COMPLAIN_AND_ABORT("MakeTableReq malformed");
+            return nullptr;
+    }
+}
+
+std::unique_ptr<t_data_table>
+t_decoder::decode_replace(const proto::MakeTableData& data) const {
+    switch (data.data_case()) {
+        case proto::MakeTableData::kFromArrow:
+            return m_table->decode_arrow(data.from_arrow());
+        case proto::MakeTableData::kFromCsv:
+            return m_table->decode_csv(data.from_csv());
+        case proto::MakeTableData::kFromRows:
+            return m_table->decode_rows(data.from_rows());
+        case proto::MakeTableData::kFromCols:
+            return m_table->decode_cols(data.from_cols());
+        default:
+            PSP_COMPLAIN_AND_ABORT("TableReplaceReq malformed");
+            return nullptr;
+    }
+}
+
+std::unique_ptr<t_data_table>
+t_decoder::decode_remove(const proto::MakeTableData& data) const {
+    switch (data.data_case()) {
+        case proto::MakeTableData::kFromCols:
+            return m_table->decode_remove_cols(data.from_cols());
+        case proto::MakeTableData::kFromRows:
+            return m_table->decode_remove_rows(data.from_rows());
+        case proto::MakeTableData::kFromArrow:
+            return m_table->decode_remove_arrow(data.from_arrow());
+        default:
+            PSP_COMPLAIN_AND_ABORT("remove malformed");
+            return nullptr;
+    }
+}
+
+void
+t_outbox::emit(std::uint32_t client_id, const proto::Response& resp) {
+    std::string data = resp.SerializeAsString();
+    if (m_sink.m_enqueue != nullptr
+        && m_sink.m_enqueue(
+            m_sink.m_context, client_id, data.data(), data.size()
+        )) {
+        return;
+    }
+
+    m_batch.push_back({std::move(data), client_id});
+}
+
+std::vector<ProtoServerResp<std::string>>
+t_outbox::take() {
+    return std::move(m_batch);
+}
+
+void
+t_changed_tables::insert(const ServerResources::t_id& id) {
+    m_ids.push_back(id);
 }
 
 std::uint32_t
@@ -1180,11 +1283,59 @@ ProtoServer::new_session() {
 void
 ProtoServer::close_session(const std::uint32_t client_id) {
     const auto start = std::chrono::high_resolution_clock::now();
-    m_resources.drop_client(client_id);
+    const auto scope = t_residency_manager::inst().enter_request();
+    const auto view_ids = m_resources.read()->get_client_view_ids(client_id);
+    for (const auto& view_id : view_ids) {
+        const auto group = m_resources.read()->find_view_group(view_id);
+        if (!group) {
+            continue;
+        }
+
+        const t_write_guard guard(group);
+        if (m_resources.read()->find_view_group(view_id) == group) {
+            const auto view =
+                m_resources.write()->delete_view(guard, client_id, view_id);
+        }
+    }
+
+    m_resources.write()->drop_client_subs(client_id);
     const auto end = std::chrono::high_resolution_clock::now();
     m_cpu_time +=
         std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
             .count();
+}
+
+void
+ProtoServer::set_response_sink(const t_response_sink& sink) {
+    m_sink = sink;
+}
+
+template <typename F>
+void
+ProtoServer::report_errors(
+    t_outbox& out,
+    std::uint32_t client_id,
+    std::uint32_t msg_id,
+    const std::string& entity_id,
+    F&& f
+) {
+    proto::Response resp;
+    try {
+        f();
+        return;
+    } catch (const PerspectiveViewNotFoundException& e) {
+        auto* err = resp.mutable_server_error();
+        err->set_status_code(proto::StatusCode::VIEW_NOT_FOUND);
+        err->set_message(e.what());
+    } catch (const std::exception& e) {
+        resp.mutable_server_error()->set_message(e.what());
+    } catch (...) {
+        resp.mutable_server_error()->set_message("Unknown exception");
+    }
+
+    resp.set_msg_id(msg_id);
+    resp.set_entity_id(entity_id);
+    out.emit(client_id, resp);
 }
 
 std::vector<ProtoServerResp<std::string>>
@@ -1194,54 +1345,19 @@ ProtoServer::handle_request(
     const auto start = std::chrono::high_resolution_clock::now();
     proto::Request req_env;
     req_env.ParseFromArray(data.data(), data.size());
-    std::vector<ProtoServerResp<std::string>> serialized_responses;
-    std::vector<proto::Response> responses;
+    t_outbox out(m_sink);
+    t_changed_tables changed;
+    const auto msg_id = req_env.msg_id();
+    const auto entity_id = req_env.entity_id();
+    {
+        const auto scope = t_residency_manager::inst().enter_request();
+        report_errors(out, client_id, msg_id, entity_id, [&]() {
+            _handle_request(client_id, std::move(req_env), changed, out);
+        });
 
-    auto msg_id = req_env.msg_id();
-    auto entity_id = req_env.entity_id();
-    try {
-        auto resp_msg = _handle_request(client_id, std::move(req_env));
-        for (auto& resp : resp_msg) {
-            ProtoServerResp<std::string> str_resp;
-            str_resp.data = resp.data.SerializeAsString();
-            str_resp.client_id = resp.client_id;
-            serialized_responses.emplace_back(std::move(str_resp));
-        }
-    } catch (const PerspectiveException& e) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error()->mutable_message();
-        *err = std::string(e.what());
-        responses.emplace_back(std::move(resp));
-    } catch (const PerspectiveViewNotFoundException& e) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error();
-        err->set_status_code(proto::StatusCode::VIEW_NOT_FOUND);
-        auto* msg = err->mutable_message();
-        *msg = std::string(e.what());
-        responses.emplace_back(std::move(resp));
-    } catch (const std::exception& e) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error()->mutable_message();
-        *err = std::string(e.what());
-        responses.emplace_back(std::move(resp));
-    } catch (...) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error()->mutable_message();
-        std::exception_ptr p = std::current_exception();
-        *err = "Unknown exception";
-        responses.emplace_back(std::move(resp));
-    }
-
-    // proto::Response resp_env;
-    serialized_responses.reserve(responses.size());
-    for (auto& resp : responses) {
-        resp.set_msg_id(msg_id);
-        resp.set_entity_id(entity_id);
-
-        ProtoServerResp<std::string> str_resp;
-        str_resp.data = resp.SerializeAsString();
-        str_resp.client_id = client_id;
-        serialized_responses.emplace_back(std::move(str_resp));
+        report_errors(out, client_id, 0, "", [&]() {
+            step_joins(std::move(changed), out);
+        });
     }
 
     const auto end = std::chrono::high_resolution_clock::now();
@@ -1258,57 +1374,29 @@ ProtoServer::handle_request(
     t_residency_manager::inst().safepoint();
 #endif
 
-    return serialized_responses;
+    return out.take();
 }
 
 std::vector<ProtoServerResp<std::string>>
 ProtoServer::poll() {
     const auto start = std::chrono::high_resolution_clock::now();
-    std::vector<ProtoServerResp<std::string>> out;
-    try {
-        const auto& responses = _poll();
-        for (const auto& resp : responses) {
-            ProtoServerResp<std::string> str_resp;
-            str_resp.data = resp.data.SerializeAsString();
-            str_resp.client_id = resp.client_id;
-            out.emplace_back(str_resp);
+    t_outbox out(m_sink);
+    t_changed_tables changed;
+    {
+        const auto scope = t_residency_manager::inst().enter_request();
+        const auto dirty = m_resources.read()->get_dirty_tables();
+        for (const auto& table : dirty) {
+            report_errors(out, 0, 0, "", [&]() {
+                const t_write_guard guard(table.second);
+                if (m_resources.read()->is_table_dirty(table.first)) {
+                    flush(guard, table.first, changed, out);
+                }
+            });
         }
 
-    } catch (const PerspectiveException& e) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error()->mutable_message();
-        *err = std::string(e.what());
-        ProtoServerResp<std::string> str_resp;
-        str_resp.data = resp.SerializeAsString();
-        str_resp.client_id = 0;
-        out.emplace_back(std::move(str_resp));
-    } catch (const PerspectiveViewNotFoundException& e) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error();
-        err->set_status_code(proto::StatusCode::VIEW_NOT_FOUND);
-        auto* msg = err->mutable_message();
-        *msg = std::string(e.what());
-        ProtoServerResp<std::string> str_resp;
-        str_resp.data = resp.SerializeAsString();
-        str_resp.client_id = 0;
-        out.emplace_back(std::move(str_resp));
-    } catch (const std::exception& e) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error()->mutable_message();
-        *err = std::string(e.what());
-        ProtoServerResp<std::string> str_resp;
-        str_resp.data = resp.SerializeAsString();
-        str_resp.client_id = 0;
-        out.emplace_back(std::move(str_resp));
-    } catch (...) {
-        proto::Response resp;
-        auto* err = resp.mutable_server_error()->mutable_message();
-        std::exception_ptr p = std::current_exception();
-        *err = "Unknown exception";
-        ProtoServerResp<std::string> str_resp;
-        str_resp.data = resp.SerializeAsString();
-        str_resp.client_id = 0;
-        out.emplace_back(std::move(str_resp));
+        report_errors(out, 0, 0, "", [&]() {
+            step_joins(std::move(changed), out);
+        });
     }
 
     const auto end = std::chrono::high_resolution_clock::now();
@@ -1321,7 +1409,7 @@ ProtoServer::poll() {
     t_residency_manager::inst().safepoint();
 #endif
 
-    return out;
+    return out.take();
 }
 
 // WASM/OPFS safepoint, driven from JS so the async OPFS handle-open step can run
@@ -1440,15 +1528,95 @@ parse_format_options(
     return out;
 }
 
+/**
+ * @brief Which lock a request is handled under.
+ */
+enum t_access {
+    ACCESS_REGISTRY,
+    ACCESS_TABLE_READ,
+    ACCESS_TABLE_WRITE,
+    ACCESS_TABLE_UNCHECKED,
+    ACCESS_TABLE_INGEST,
+    ACCESS_VIEW_READ,
+    ACCESS_VIEW_WRITE,
+    ACCESS_VIEW_UNCHECKED,
+    ACCESS_MAKE_TABLE,
+    ACCESS_MAKE_JOIN_TABLE
+};
+
+static t_access
+access_mode(const proto::Request::ClientReqCase proto_case) {
+    using ReqCase = proto::Request::ClientReqCase;
+
+    switch (proto_case) {
+        case ReqCase::kGetFeaturesReq:
+        case ReqCase::kGetHostedTablesReq:
+        case ReqCase::kRemoveHostedTablesUpdateReq:
+        case ReqCase::kServerSystemInfoReq:
+            return ACCESS_REGISTRY;
+        case ReqCase::kTableSizeReq:
+        case ReqCase::kTableSchemaReq:
+            return ACCESS_TABLE_READ;
+        case ReqCase::kTableMakePortReq:
+        case ReqCase::kTableMakeViewReq:
+        case ReqCase::kTableDescribeReq:
+            return ACCESS_TABLE_WRITE;
+        case ReqCase::kTableOnDeleteReq:
+        case ReqCase::kTableRemoveDeleteReq:
+        case ReqCase::kTableDeleteReq:
+            return ACCESS_TABLE_UNCHECKED;
+        case ReqCase::kTableUpdateReq:
+        case ReqCase::kTableRemoveReq:
+        case ReqCase::kTableReplaceReq:
+            return ACCESS_TABLE_INGEST;
+        case ReqCase::kViewDimensionsReq:
+        case ReqCase::kViewToColumnsStringReq:
+        case ReqCase::kViewToCsvReq:
+        case ReqCase::kViewToRowsStringReq:
+        case ReqCase::kViewToNdjsonStringReq:
+        case ReqCase::kViewToArrowReq:
+        case ReqCase::kViewSchemaReq:
+        case ReqCase::kViewExpressionSchemaReq:
+        case ReqCase::kViewGetMinMaxReq:
+        case ReqCase::kViewGetConfigReq:
+        case ReqCase::kViewColumnPathsReq:
+            return ACCESS_VIEW_READ;
+        case ReqCase::kViewDeleteReq:
+        case ReqCase::kViewCollapseReq:
+        case ReqCase::kViewExpandReq:
+        case ReqCase::kViewSetDepthReq:
+        case ReqCase::kViewOnUpdateReq:
+            return ACCESS_VIEW_WRITE;
+        case ReqCase::kViewRemoveOnUpdateReq:
+        case ReqCase::kViewOnDeleteReq:
+        case ReqCase::kViewRemoveDeleteReq:
+        case ReqCase::kViewOnRemoveReq:
+        case ReqCase::kViewRemoveOnRemoveReq:
+            return ACCESS_VIEW_UNCHECKED;
+        case ReqCase::kMakeTableReq:
+            return ACCESS_MAKE_TABLE;
+        case ReqCase::kMakeJoinTableReq:
+            return ACCESS_MAKE_JOIN_TABLE;
+        case proto::Request::CLIENT_REQ_NOT_SET:
+            throw std::runtime_error("Unhandled request type 2");
+    }
+    throw std::runtime_error("Unhandled request type");
+}
+
+/**
+ * @brief Whether a request must observe the updates accepted before it, under
+ * `UPDATE_ON_POLL_OR_READ`.
+ */
 static constexpr bool
-needs_poll(const proto::Request::ClientReqCase proto_case) {
+reads_updates(const proto::Request::ClientReqCase proto_case) {
     using ReqCase = proto::Request::ClientReqCase;
 
     switch (proto_case) {
         case ReqCase::kTableSizeReq:
         case ReqCase::kTableSchemaReq:
         case ReqCase::kTableMakePortReq:
-        case ReqCase::kMakeTableReq:
+        case ReqCase::kTableRemoveReq:
+        case ReqCase::kTableMakeViewReq:
         case ReqCase::kViewDimensionsReq:
         case ReqCase::kViewToColumnsStringReq:
         case ReqCase::kViewToCsvReq:
@@ -1457,113 +1625,13 @@ needs_poll(const proto::Request::ClientReqCase proto_case) {
         case ReqCase::kViewToArrowReq:
         case ReqCase::kViewSchemaReq:
         case ReqCase::kViewGetMinMaxReq:
-        case ReqCase::kTableRemoveReq:
-        case ReqCase::kTableMakeViewReq:
         case ReqCase::kViewOnUpdateReq:
         case ReqCase::kViewCollapseReq:
         case ReqCase::kViewExpandReq:
         case ReqCase::kViewSetDepthReq:
             return true;
-        case ReqCase::kTableOnDeleteReq:
-        case ReqCase::kViewOnDeleteReq:
-        case ReqCase::kViewOnRemoveReq:
-        case ReqCase::kViewRemoveOnRemoveReq:
-        case ReqCase::kViewRemoveDeleteReq:
-        case ReqCase::kTableUpdateReq:
-        case ReqCase::kTableRemoveDeleteReq:
-        case ReqCase::kGetHostedTablesReq:
-        case ReqCase::kRemoveHostedTablesUpdateReq:
-        case ReqCase::kTableReplaceReq:
-        case ReqCase::kTableDeleteReq:
-        case ReqCase::kViewGetConfigReq:
-        case ReqCase::kViewColumnPathsReq:
-        case ReqCase::kViewDeleteReq:
-        case ReqCase::kViewExpressionSchemaReq:
-        case ReqCase::kViewRemoveOnUpdateReq:
-        case ReqCase::kServerSystemInfoReq:
-        case ReqCase::kGetFeaturesReq:
-        case ReqCase::kMakeJoinTableReq:
-        case ReqCase::kTableDescribeReq:
+        default:
             return false;
-        case proto::Request::CLIENT_REQ_NOT_SET:
-            throw std::runtime_error("Unhandled request type 2");
-    }
-    throw std::runtime_error("Unhandled request type");
-}
-
-static constexpr bool
-entity_type_is_table(const proto::Request::ClientReqCase proto_case) {
-    using ReqCase = proto::Request::ClientReqCase;
-
-    switch (proto_case) {
-        case ReqCase::kTableSizeReq:
-        case ReqCase::kTableSchemaReq:
-        case ReqCase::kTableMakePortReq:
-        case ReqCase::kTableDescribeReq:
-        case ReqCase::kMakeTableReq:
-        case ReqCase::kTableOnDeleteReq:
-        case ReqCase::kTableRemoveReq:
-        case ReqCase::kTableUpdateReq:
-        case ReqCase::kTableRemoveDeleteReq:
-        case ReqCase::kGetHostedTablesReq:
-        case ReqCase::kServerSystemInfoReq:
-        case ReqCase::kGetFeaturesReq:
-        case ReqCase::kTableReplaceReq:
-        case ReqCase::kTableDeleteReq:
-        case ReqCase::kTableMakeViewReq:
-        case ReqCase::kMakeJoinTableReq:
-            return true;
-        case ReqCase::kViewOnDeleteReq:
-        case ReqCase::kViewOnRemoveReq:
-        case ReqCase::kViewRemoveOnRemoveReq:
-        case ReqCase::kViewRemoveDeleteReq:
-        case ReqCase::kViewDimensionsReq:
-        case ReqCase::kViewToColumnsStringReq:
-        case ReqCase::kViewToCsvReq:
-        case ReqCase::kViewToNdjsonStringReq:
-        case ReqCase::kViewToRowsStringReq:
-        case ReqCase::kViewToArrowReq:
-        case ReqCase::kViewSchemaReq:
-        case ReqCase::kViewGetMinMaxReq:
-        case ReqCase::kViewOnUpdateReq:
-        case ReqCase::kViewCollapseReq:
-        case ReqCase::kViewExpandReq:
-        case ReqCase::kViewSetDepthReq:
-        case ReqCase::kViewGetConfigReq:
-        case ReqCase::kViewColumnPathsReq:
-        case ReqCase::kViewDeleteReq:
-        case ReqCase::kViewExpressionSchemaReq:
-        case ReqCase::kViewRemoveOnUpdateReq:
-        case ReqCase::kRemoveHostedTablesUpdateReq:
-            return false;
-        case proto::Request::CLIENT_REQ_NOT_SET:
-            throw std::runtime_error("Unhandled request type 2");
-    }
-    throw std::runtime_error("Unhandled request type");
-}
-
-void
-ProtoServer::handle_process_table(
-    const Request& req,
-    std::vector<ProtoServerResp<ProtoServer::Response>>& proto_resp
-) {
-    if (!m_realtime_mode && needs_poll(req.client_req_case())) {
-        if (entity_type_is_table(req.client_req_case())) {
-            const auto table_id = _root_table_id(req.entity_id());
-            if (m_resources.is_table_dirty(table_id)) {
-                auto table = m_resources.get_table(table_id);
-                _process_table(table, table_id, proto_resp);
-            }
-        } else {
-            auto table_id = _root_table_id(
-                m_resources.get_table_id_for_view(req.entity_id())
-            );
-
-            if (m_resources.is_table_dirty(table_id)) {
-                auto table = m_resources.get_table(table_id);
-                _process_table(table, table_id, proto_resp);
-            }
-        }
     }
 }
 
@@ -1722,12 +1790,12 @@ coerce_to(const t_dtype dtype, const A& val) {
                 scalar.set(static_cast<double>(val));
                 return scalar;
             case DTYPE_DATE: {
-                const auto time = static_cast<time_t>(val / 1000);
-                std::tm* tm = std::gmtime(&time);
+                const auto secs = static_cast<std::int64_t>(val / 1000);
+                const std::tm tm = gmtime_from_epoch_ms(secs * 1000);
                 t_date date{
-                    static_cast<std::int16_t>(tm->tm_year + 1900),
-                    static_cast<std::int8_t>(tm->tm_mon),
-                    static_cast<std::int8_t>(tm->tm_mday)
+                    static_cast<std::int16_t>(tm.tm_year + 1900),
+                    static_cast<std::int8_t>(tm.tm_mon),
+                    static_cast<std::int8_t>(tm.tm_mday)
                 };
 
                 scalar.set(date);
@@ -1843,7 +1911,7 @@ ProtoServer::build_view_config(
         t_regex_mapping& regex_mapping = *expression_regex_mapping;
 
         std::shared_ptr<t_computed_expression> computed_expression =
-            m_computed_expression_parser.precompute(
+            table->get_computed_expression_parser().precompute(
                 expr.expression_alias,
                 expr.expression,
                 expr.parse_expression_string,
@@ -2300,26 +2368,15 @@ ProtoServer::build_view_config(
     return BuiltViewConfig{schema, config, sides, is_unit_context};
 }
 
-std::vector<ProtoServerResp<ProtoServer::Response>>
-ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
-    std::vector<ProtoServerResp<ProtoServer::Response>> proto_resp;
-    // proto::Response resp_env;
-
-    auto msg_id = req.msg_id();
-    auto entity_id = req.entity_id();
-
+void
+ProtoServer::_handle_registry_request(
+    std::uint32_t client_id, const Request& req, t_outbox& out
+) {
     auto push_resp = [&](Response&& resp) {
-        resp.set_msg_id(msg_id);
-        resp.set_entity_id(entity_id);
-        ProtoServerResp<ProtoServer::Response> resp2;
-        resp2.data = std::move(resp);
-        resp2.client_id = client_id;
-        proto_resp.emplace_back(std::move(resp2));
+        resp.set_msg_id(req.msg_id());
+        resp.set_entity_id(req.entity_id());
+        out.emit(client_id, resp);
     };
-
-    if (!m_realtime_mode) {
-        handle_process_table(req, proto_resp);
-    }
 
     switch (req.client_req_case()) {
         case proto::Request::kGetFeaturesReq: {
@@ -2591,7 +2648,8 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             const auto& r = req.get_hosted_tables_req();
             if (!r.subscribe()) {
                 proto::Response resp;
-                m_resources.fill_hosted_tables(
+                const auto resources = m_resources.read();
+                resources->fill_hosted_tables(
                     resp.mutable_get_hosted_tables_resp(), r.metadata()
                 );
 
@@ -2601,361 +2659,106 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
                 sub_info.id = req.msg_id();
                 sub_info.client_id = client_id;
                 sub_info.metadata = r.metadata();
-                m_resources.create_on_hosted_tables_update_sub(sub_info);
+                m_resources.write()->create_on_hosted_tables_update_sub(sub_info
+                );
             }
 
             break;
         }
         case proto::Request::kRemoveHostedTablesUpdateReq: {
             auto sub_id = req.remove_hosted_tables_update_req().id();
-            m_resources.remove_on_hosted_tables_update_sub(sub_id, client_id);
+            m_resources.write()->remove_on_hosted_tables_update_sub(
+                sub_id, client_id
+            );
             proto::Response resp;
             resp.mutable_remove_hosted_tables_update_resp();
             push_resp(std::move(resp));
             break;
         }
-        case proto::Request::kMakeTableReq: {
-            const auto& r = req.make_table_req();
-            if (m_resources.has_table(entity_id)) {
-                proto::Response resp;
-                auto* err = resp.mutable_server_error()->mutable_message();
-                std::stringstream ss;
-                ss << "Table \"" << entity_id << "\" already exists";
-                *err = ss.str();
-                push_resp(std::move(resp));
-                break;
-            }
-
-            std::vector<std::string> index;
-            std::uint32_t limit = std::numeric_limits<int>::max();
-            bool has_limit = false;
-            std::string make_error;
-            std::shared_ptr<Table> table;
-            const bool is_from_view =
-                r.data().data_case() == proto::MakeTableData::kFromView;
-            std::optional<proto::TableMetadata> metadata;
-            if (r.options().has_metadata()) {
-                metadata = r.options().metadata();
-            }
-            switch (r.options().make_table_type_case()) {
-                case proto::MakeTableReq_MakeTableOptions::kMakeLimitTable: {
-                    limit = r.options().make_limit_table();
-                    has_limit = true;
-                    break;
-                }
-                case proto::MakeTableReq_MakeTableOptions::kMakeIndexTable: {
-                    index.push_back(r.options().make_index_table());
-                    break;
-                }
-                case proto::MakeTableReq_MakeTableOptions::
-                    kMakeCompositeIndexTable: {
-                    const auto& columns =
-                        r.options().make_composite_index_table().columns();
-                    index.assign(columns.begin(), columns.end());
-                    break;
-                }
-                case proto::MakeTableReq_MakeTableOptions::
-                    MAKE_TABLE_TYPE_NOT_SET:
-                    break;
-            }
-
-            // On-disk backing: native uses a memory-mapped file; WASM uses the
-            // WasmFS/OPFS backend (`storage_impl_wasm.cpp`). The browser JS
-            // bootstrap mounts OPFS at `/perspective` before any table is built.
-            t_backing_store backing_store = r.options().page_to_disk()
-                ? BACKING_STORE_DISK
-                : BACKING_STORE_MEMORY;
-
-            t_flatten_mode flatten;
-            switch (r.options().list_flatten()) {
-                case proto::LIST_FLATTEN_CARTESIAN:
-                    flatten.list = LIST_FLATTEN_CARTESIAN;
-                    break;
-                case proto::LIST_FLATTEN_STRINGIFY:
-                    flatten.list = LIST_FLATTEN_STRINGIFY;
-                    break;
-                case proto::LIST_FLATTEN_STRINGIFY_FORMATTED:
-                    flatten.list = LIST_FLATTEN_STRINGIFY_FORMATTED;
-                    break;
-                case proto::LIST_FLATTEN_ZIP:
-                default:
-                    flatten.list = LIST_FLATTEN_ZIP;
-                    break;
-            }
-
-            switch (r.options().struct_flatten()) {
-                case proto::STRUCT_FLATTEN_STRINGIFY:
-                    flatten.structs = STRUCT_FLATTEN_STRINGIFY;
-                    break;
-                case proto::STRUCT_FLATTEN_STRINGIFY_FORMATTED:
-                    flatten.structs = STRUCT_FLATTEN_STRINGIFY_FORMATTED;
-                    break;
-                case proto::STRUCT_FLATTEN_PIVOT:
-                default:
-                    flatten.structs = STRUCT_FLATTEN_PIVOT;
-                    break;
-            }
-
-            if (!r.options().has_map_flatten()) {
-                switch (flatten.structs) {
-                    case STRUCT_FLATTEN_STRINGIFY:
-                        flatten.maps = MAP_FLATTEN_STRINGIFY;
-                        break;
-                    case STRUCT_FLATTEN_STRINGIFY_FORMATTED:
-                        flatten.maps = MAP_FLATTEN_STRINGIFY_FORMATTED;
-                        break;
-                    case STRUCT_FLATTEN_PIVOT:
-                    default:
-                        flatten.maps = MAP_FLATTEN_PIVOT;
-                        break;
-                }
-            } else {
-                switch (r.options().map_flatten()) {
-                    case proto::MAP_FLATTEN_STRINGIFY:
-                        flatten.maps = MAP_FLATTEN_STRINGIFY;
-                        break;
-                    case proto::MAP_FLATTEN_STRINGIFY_FORMATTED:
-                        flatten.maps = MAP_FLATTEN_STRINGIFY_FORMATTED;
-                        break;
-                    case proto::MAP_FLATTEN_PIVOT:
-                    default:
-                        flatten.maps = MAP_FLATTEN_PIVOT;
-                        break;
-                }
-            }
-
-            if (r.options().has_view_schema()
-                && r.data().data_case() != proto::MakeTableData::kFromView) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "`schema` is only valid when making a Table from a View";
-                push_resp(std::move(resp));
-                break;
-            }
-
-            switch (r.data().data_case()) {
-                case proto::MakeTableData::kFromView: {
-                    make_error = make_derived_table(
-                        r,
-                        entity_id,
-                        !index.empty() || has_limit,
-                        backing_store,
-                        proto_resp,
-                        table
-                    );
-                    break;
-                }
-                case proto::MakeTableData::kFromArrow: {
-                    std::string data = r.data().from_arrow();
-                    { auto _ = std::move(req); }
-
-                    table = Table::from_arrow(
-                        index,
-                        std::move(data),
-                        limit,
-                        backing_store,
-                        flatten
-                    );
-                    break;
-                }
-                case proto::MakeTableData::kFromCsv: {
-                    std::string data = r.data().from_csv();
-                    { auto _ = std::move(req); }
-
-                    table = Table::from_csv(
-                        index,
-                        std::move(data),
-                        limit,
-                        backing_store,
-                        flatten
-                    );
-                    break;
-                }
-                case proto::MakeTableData::kFromCols: {
-                    std::string data = r.data().from_cols();
-                    { auto _ = std::move(req); }
-
-                    table = Table::from_cols(
-                        index,
-                        std::move(data),
-                        limit,
-                        backing_store,
-                        flatten
-                    );
-                    break;
-                }
-                case proto::MakeTableData::kFromRows: {
-                    std::string data = r.data().from_rows();
-                    { auto _ = std::move(req); }
-
-                    table = Table::from_rows(
-                        index,
-                        std::move(data),
-                        limit,
-                        backing_store,
-                        flatten
-                    );
-                    break;
-                }
-                case proto::MakeTableData::kFromNdjson: {
-                    std::string data = r.data().from_ndjson();
-                    { auto _ = std::move(req); }
-
-                    table = Table::from_ndjson(
-                        index,
-                        std::move(data),
-                        limit,
-                        backing_store,
-                        flatten
-                    );
-                    break;
-                }
-                case proto::MakeTableData::kFromSchema: {
-                    std::vector<std::string> columns;
-                    std::vector<t_dtype> types;
-                    const auto& schema = r.data().from_schema().schema();
-                    for (const auto& it : schema) {
-                        columns.push_back(it.name());
-                        types.push_back(column_type_to_dtype(it.type()));
-                    }
-
-                    t_schema table_schema(columns, types);
-                    table = Table::from_schema(
-                        index,
-                        table_schema,
-                        limit,
-                        backing_store,
-                        flatten
-                    );
-                    break;
-                }
-                case proto::MakeTableData::DATA_NOT_SET: {
-                    PSP_COMPLAIN_AND_ABORT("MakeTableReq malformed");
-                    break;
-                }
-            }
-
-            if (make_error.empty() && metadata) {
-                const auto table_schema = table->get_schema();
-                for (const auto& [name, _] : metadata->columns()) {
-                    if (!table_schema.has_column(name)) {
-                        std::stringstream ss;
-                        ss << "Table \"" << entity_id << "\" has no column \""
-                           << name << "\"";
-                        make_error = ss.str();
-                        break;
-                    }
-                }
-
-                if (!make_error.empty() && is_from_view) {
-                    m_derived_engine.unregister_table(entity_id);
-                }
-            }
-
-            if (!make_error.empty()) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() = make_error;
-                push_resp(std::move(resp));
-                break;
-            }
-
-            m_resources.host_table(entity_id, table);
-            if (metadata) {
-                m_resources.host_table_metadata(entity_id, std::move(*metadata));
-            } else if (is_from_view) {
-                m_resources.inherit_column_metadata(
-                    entity_id,
-                    m_resources.get_table_id_for_view(r.data().from_view())
-                );
-            }
-
+        case proto::Request::kServerSystemInfoReq: {
             proto::Response resp;
-            resp.mutable_make_table_resp();
+            auto* sys_info = resp.mutable_server_system_info_resp();
+#if defined(PSP_ENABLE_WASM) && !defined(PSP_ENABLE_PYTHON)
+            const auto heap_size = psp_heap_size();
+            sys_info->set_heap_size(heap_size);
+            const auto res = mallinfo();
+            sys_info->set_used_size(*reinterpret_cast<const unsigned int*>(&res.uordblks));
+#elif defined(__linux__) && !defined(PSP_ENABLE_WASM)
+#if (__GLIBC__ > 2) || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33)
+            const auto res = mallinfo2();
+            sys_info->set_heap_size(res.arena);
+            sys_info->set_used_size(res.uordblks);
+#else
+            static const auto mallinfo2 = [](){ 
+                    struct mallinfo2 {
+                        size_t arena;     /* Non-mmapped space allocated (bytes) */
+                        size_t ordblks;   /* Number of free chunks */
+                        size_t smblks;    /* Number of free fastbin blocks */
+                        size_t hblks;     /* Number of mmapped regions */
+                        size_t hblkhd;    /* Space allocated in mmapped regions
+                                                (bytes) */
+                        size_t usmblks;   /* See below */
+                        size_t fsmblks;   /* Space in freed fastbin blocks (bytes) */
+                        size_t uordblks;  /* Total allocated space (bytes) */
+                        size_t fordblks;  /* Total free space (bytes) */
+                        size_t keepcost;  /* Top-most, releasable space (bytes) */
+                    };            
+#ifdef _GNU_SOURCE    
+                    return (mallinfo2(*)())dlsym(RTLD_DEFAULT, "mallinfo2");
+#else
+                    return nullptr;
+#endif
+                }();
+            if (mallinfo2) {
+                const auto res = mallinfo2();
+                sys_info->set_heap_size(res.arena);
+                sys_info->set_used_size(res.uordblks);
+            } else { // Fallback to mallinfo if mallinfo2 is not available
+                const auto res = mallinfo();
+                sys_info->set_heap_size(*reinterpret_cast<const unsigned int*>(&res.arena));
+                sys_info->set_used_size(*reinterpret_cast<const unsigned int*>(&res.uordblks));
+            }
+#endif
+#elif defined(__APPLE__) && !defined(PSP_ENABLE_WASM)
+            rusage out;
+            getrusage(RUSAGE_SELF, &out);
+            sys_info->set_heap_size(out.ru_maxrss);
+#endif
+            sys_info->set_cpu_time(m_cpu_time);
+            sys_info->set_cpu_time_epoch(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::high_resolution_clock::now()
+                    - m_cpu_time_start.load()
+                )
+                    .count()
+            );
+
+            m_cpu_time_start = std::chrono::high_resolution_clock::now();
+            m_cpu_time = 0;
             push_resp(std::move(resp));
-
-            notify_hosted_tables_update(proto_resp);
-
             break;
         }
-        case proto::Request::kMakeJoinTableReq: {
-            const auto& r = req.make_join_table_req();
-            if (m_resources.has_table(entity_id)) {
-                proto::Response resp;
-                auto* err = resp.mutable_server_error()->mutable_message();
-                std::stringstream ss;
-                ss << "Table \"" << entity_id << "\" already exists";
-                *err = ss.str();
-                push_resp(std::move(resp));
-                break;
-            }
+        default:
+            throw std::runtime_error("Unhandled request type");
+    }
+}
 
-            if (!m_resources.has_table(r.left_table_id())) {
-                proto::Response resp;
-                auto* err = resp.mutable_server_error()->mutable_message();
-                std::stringstream ss;
-                ss << "Table \"" << r.left_table_id() << "\" not found";
-                *err = ss.str();
-                push_resp(std::move(resp));
-                break;
-            }
+void
+ProtoServer::_handle_read_request(
+    const t_read_guard& guard,
+    std::uint32_t client_id,
+    const Request& req,
+    t_outbox& out
+) {
+    auto push_resp = [&](Response&& resp) {
+        resp.set_msg_id(req.msg_id());
+        resp.set_entity_id(req.entity_id());
+        out.emit(client_id, resp);
+    };
 
-            if (!m_resources.has_table(r.right_table_id())) {
-                proto::Response resp;
-                auto* err = resp.mutable_server_error()->mutable_message();
-                std::stringstream ss;
-                ss << "Table \"" << r.right_table_id() << "\" not found";
-                *err = ss.str();
-                push_resp(std::move(resp));
-                break;
-            }
-
-            auto left_table = m_resources.get_table(r.left_table_id());
-            auto right_table = m_resources.get_table(r.right_table_id());
-
-            auto result = m_join_engine.make_join_table(
-                r.on_column(), r.right_on_column(), r.join_type(), left_table, right_table
-            );
-
-            if (!result.ok()) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() = result.error;
-                push_resp(std::move(resp));
-                break;
-            }
-
-            m_resources.host_table(entity_id, result.table);
-            m_resources.inherit_column_metadata(entity_id, r.left_table_id());
-            m_resources.inherit_column_metadata(entity_id, r.right_table_id());
-            m_join_engine.register_join(
-                entity_id,
-                r.left_table_id(),
-                r.right_table_id(),
-                r.on_column(),
-                r.right_on_column(),
-                r.join_type()
-            );
-
-            // Compute initial join
-            m_join_engine.recompute(
-                entity_id, left_table, right_table, result.table
-            );
-
-            // Process the join table so its gnode state is up to date
-            auto jt = m_resources.get_table(entity_id);
-            jt->get_pool()->_process();
-            m_resources.mark_table_dirty(entity_id);
-            m_resources.mark_table_clean(entity_id);
-
-            proto::Response resp;
-            resp.mutable_make_join_table_resp();
-            push_resp(std::move(resp));
-
-            notify_hosted_tables_update(proto_resp);
-
-            break;
-        }
+    switch (req.client_req_case()) {
         case proto::Request::kTableSizeReq: {
-            auto table = m_resources.get_table(req.entity_id());
+            auto table = m_resources.read()->get_table(guard, req.entity_id());
             proto::Response resp;
             auto* tbl_size = resp.mutable_table_size_resp();
             tbl_size->set_size(table->size());
@@ -2963,7 +2766,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kTableSchemaReq: {
-            auto table = m_resources.get_table(req.entity_id());
+            auto table = m_resources.read()->get_table(guard, req.entity_id());
 
             proto::Response resp;
             auto* output_schema =
@@ -2980,354 +2783,8 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             push_resp(std::move(resp));
             break;
         }
-        case proto::Request::kTableMakePortReq: {
-            auto table = m_resources.get_table(req.entity_id());
-            proto::Response resp;
-            auto* make_port = resp.mutable_table_make_port_resp();
-            make_port->set_port_id(table->make_port());
-
-            push_resp(std::move(resp));
-            break;
-        }
-        case proto::Request::kTableDescribeReq: {
-            auto table = m_resources.get_table(req.entity_id());
-            const auto& cfg = req.table_describe_req().config();
-            proto::Response resp;
-            auto* out = resp.mutable_table_describe_resp();
-
-            const auto& exprs = parse_expression_strings(cfg.expressions());
-            std::vector<std::tuple<
-                std::string,
-                std::string,
-                std::string,
-                std::vector<std::pair<std::string, std::string>>>>
-                legacy_exprs;
-
-            legacy_exprs.reserve(exprs.size());
-            for (const auto& expr : exprs) {
-                legacy_exprs.emplace_back(
-                    expr.expression_alias,
-                    expr.expression,
-                    expr.parse_expression_string,
-                    std::vector<std::pair<std::string, std::string>>{
-                        expr.column_id_map.begin(), expr.column_id_map.end()
-                    }
-                );
-            }
-
-            const auto& res = table->validate_expressions(legacy_exprs);
-            for (const auto& [col, val] : res.get_expression_schema()) {
-                (*out->mutable_expression_schema())[col] =
-                    dtype_to_column_type(str_to_dtype(val));
-            }
-
-            const auto& errors = res.get_expression_errors();
-            if (!errors.empty()) {
-                for (const auto& [col_name, err] : errors) {
-                    proto::ExpressionError proto_err;
-                    *proto_err.mutable_error_message() = err.m_error_message;
-                    proto_err.set_column(err.m_column);
-                    proto_err.set_line(err.m_line);
-                    (*out->mutable_expression_errors())[col_name] =
-                        std::move(proto_err);
-                }
-
-                push_resp(std::move(resp));
-                break;
-            }
-
-            try {
-                auto built = build_view_config(table, cfg);
-                auto* view = out->mutable_view();
-                const auto schema = describe_view_schema(
-                    *built.config, *built.schema, built.sides > 0
-                );
-
-                for (const auto& [name, type_str] : schema) {
-                    (*view->mutable_schema())[name] =
-                        dtype_to_column_type(str_to_dtype(type_str));
-                }
-            } catch (const PerspectiveException& e) {
-                out->set_config_error(e.what());
-            } catch (const std::exception& e) {
-                out->set_config_error(e.what());
-            }
-
-            push_resp(std::move(resp));
-            break;
-        }
-        case proto::Request::kTableReplaceReq: {
-            if (m_join_engine.is_join_table(req.entity_id())) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "Cannot update a read-only join table";
-                push_resp(std::move(resp));
-                break;
-            }
-
-            if (m_resources.get_table(req.entity_id())->is_derived()) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "Cannot update a read-only derived table";
-                push_resp(std::move(resp));
-                break;
-            }
-            auto table = m_resources.get_table(req.entity_id());
-            table->clear();
-            const auto& r = req.table_replace_req();
-            switch (r.data().data_case()) {
-                case proto::MakeTableData::kFromArrow: {
-                    table->update_arrow(r.data().from_arrow(), 0);
-                    break;
-                }
-                case proto::MakeTableData::kFromCsv: {
-                    table->update_csv(r.data().from_csv(), 0);
-                    break;
-                }
-                case proto::MakeTableData::kFromRows: {
-                    table->update_rows(r.data().from_rows(), 0);
-                    break;
-                }
-                case proto::MakeTableData::kFromCols:
-                    table->update_cols(r.data().from_cols(), 0);
-                    break;
-                case proto::MakeTableData::kFromSchema:
-                case proto::MakeTableData::DATA_NOT_SET:
-                default: {
-                    PSP_COMPLAIN_AND_ABORT("TableReplaceReq malformed");
-                    break;
-                }
-            }
-
-            m_resources.mark_table_dirty(req.entity_id());
-            proto::Response resp;
-            resp.mutable_table_replace_resp();
-            push_resp(std::move(resp));
-            break;
-        }
-        case proto::Request::kTableRemoveReq: {
-            if (m_join_engine.is_join_table(req.entity_id())) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "Cannot update a read-only join table";
-                push_resp(std::move(resp));
-                break;
-            }
-
-            if (m_resources.get_table(req.entity_id())->is_derived()) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "Cannot update a read-only derived table";
-                push_resp(std::move(resp));
-                break;
-            }
-            const auto& r = req.table_remove_req();
-            auto table = m_resources.get_table(req.entity_id());
-            switch (r.data().data_case()) {
-                case proto::MakeTableData::kFromCols: {
-                    table->remove_cols(r.data().from_cols());
-                    break;
-                }
-                case proto::MakeTableData::kFromRows: {
-                    table->remove_rows(r.data().from_rows());
-                    break;
-                }
-                case proto::MakeTableData::kFromArrow: {
-                    table->remove_arrow(r.data().from_arrow());
-                    break;
-                }
-                case proto::MakeTableData::kFromCsv:
-                case proto::MakeTableData::kFromSchema:
-                case proto::MakeTableData::DATA_NOT_SET:
-                default: {
-                    PSP_COMPLAIN_AND_ABORT("remove malformed");
-                    break;
-                }
-            }
-
-            //  proto_resp.should_poll = true;
-            m_resources.mark_table_dirty(req.entity_id());
-            proto::Response resp;
-            resp.mutable_table_remove_resp();
-            push_resp(std::move(resp));
-            break;
-        }
-        case proto::Request::kTableUpdateReq: {
-            if (m_join_engine.is_join_table(req.entity_id())) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "Cannot update a read-only join table";
-                push_resp(std::move(resp));
-                break;
-            }
-
-            if (m_resources.get_table(req.entity_id())->is_derived()) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "Cannot update a read-only derived table";
-                push_resp(std::move(resp));
-                break;
-            }
-            const auto& r = req.table_update_req();
-            auto table = m_resources.get_table(req.entity_id());
-            switch (r.data().data_case()) {
-                case proto::MakeTableData::kFromArrow: {
-                    table->update_arrow(r.data().from_arrow(), r.port_id());
-                    break;
-                }
-                case proto::MakeTableData::kFromCsv: {
-                    table->update_csv(r.data().from_csv(), r.port_id());
-                    break;
-                }
-                case proto::MakeTableData::kFromRows: {
-                    table->update_rows(r.data().from_rows(), r.port_id());
-                    break;
-                }
-                case proto::MakeTableData::kFromCols: {
-                    table->update_cols(r.data().from_cols(), r.port_id());
-                    break;
-                }
-                case proto::MakeTableData::kFromNdjson: {
-                    table->update_ndjson(r.data().from_ndjson(), r.port_id());
-                    break;
-                }
-                case proto::MakeTableData::kFromSchema:
-                case proto::MakeTableData::DATA_NOT_SET:
-                default: {
-                    PSP_COMPLAIN_AND_ABORT("MakeTableReq malformed");
-                    break;
-                }
-            }
-
-            m_resources.mark_table_dirty(req.entity_id());
-            proto::Response resp;
-            resp.mutable_table_update_resp();
-            push_resp(std::move(resp));
-            break;
-        }
-        case proto::Request::kTableMakeViewReq: {
-            auto table = m_resources.get_table(req.entity_id());
-            const auto& r = req.table_make_view_req();
-            auto built = build_view_config(table, r.config());
-            const auto& schema = built.schema;
-            const auto& config = built.config;
-            const std::uint32_t sides = built.sides;
-            const bool is_unit_context = built.is_unit_context;
-
-            std::shared_ptr<ErasedView> erased_view;
-
-            if (is_unit_context) {
-                auto ctx =
-                    make_context<t_ctxunit>(table, schema, config, r.view_id());
-                auto view = std::make_shared<View<t_ctxunit>>(
-                    table, ctx, r.view_id(), "|", config
-                );
-                erased_view = std::make_shared<CtxUnitView>(std::move(view));
-            } else if (sides == 0) {
-                auto ctx =
-                    make_context<t_ctx0>(table, schema, config, r.view_id());
-                auto view = std::make_shared<View<t_ctx0>>(
-                    table, ctx, r.view_id(), "|", config
-                );
-                erased_view = std::make_shared<Ctx0View>(view);
-            } else if (sides == 1) {
-                auto ctx =
-                    make_context<t_ctx1>(table, schema, config, r.view_id());
-                auto view = std::make_shared<View<t_ctx1>>(
-                    table, ctx, r.view_id(), "|", config
-                );
-                erased_view = std::make_shared<Ctx1View>(std::move(view));
-            } else if (sides == 2) {
-                auto ctx =
-                    make_context<t_ctx2>(table, schema, config, r.view_id());
-                auto view = std::make_shared<View<t_ctx2>>(
-                    table, ctx, r.view_id(), "|", config
-                );
-                erased_view = std::make_shared<Ctx2View>(std::move(view));
-            } else {
-                PSP_COMPLAIN_AND_ABORT("Invalid number of sides");
-            }
-
-            m_resources.host_view(
-                client_id, r.view_id(), req.entity_id(), erased_view
-            );
-
-            proto::Response resp;
-            auto* make_view = resp.mutable_table_make_view_resp();
-            make_view->set_view_id(r.view_id());
-            push_resp(std::move(resp));
-            break;
-        }
-        case proto::Request::kTableOnDeleteReq: {
-            Subscription sub_info;
-            sub_info.id = req.msg_id();
-            sub_info.client_id = client_id;
-            m_resources.create_table_on_delete_sub(req.entity_id(), sub_info);
-            break;
-        }
-        case proto::Request::kViewOnRemoveReq: {
-            Subscription sub_info;
-            sub_info.id = req.msg_id();
-            sub_info.client_id = client_id;
-            m_resources.create_view_on_remove_sub(req.entity_id(), sub_info);
-            m_resources.get_view(req.entity_id())->set_removes_enabled(true);
-            auto table_id = m_resources.get_table_id_for_view(req.entity_id());
-            m_resources.get_table(table_id)->get_gnode()->set_removes_enabled(
-                m_resources.table_has_on_remove_subs(table_id)
-            );
-            break;
-        }
-        case proto::Request::kViewRemoveOnRemoveReq: {
-            auto sub_id = req.view_remove_on_remove_req().id();
-            m_resources.remove_view_on_remove_sub(
-                req.entity_id(), sub_id, client_id
-            );
-            const auto& view_id = req.entity_id();
-            if (m_resources.has_view(view_id)
-                && m_resources.get_view_on_remove_sub(view_id).empty()) {
-                m_resources.get_view(view_id)->set_removes_enabled(false);
-            }
-
-            auto table_id = m_resources.get_table_id_for_view(req.entity_id());
-            m_resources.get_table(table_id)->get_gnode()->set_removes_enabled(
-                m_resources.table_has_on_remove_subs(table_id)
-            );
-            proto::Response resp;
-            resp.mutable_view_remove_on_remove_resp();
-            push_resp(std::move(resp));
-            break;
-        }
-        case proto::Request::kTableRemoveDeleteReq: {
-            auto sub_id = req.table_remove_delete_req().id();
-            m_resources.remove_table_on_delete_sub(
-                req.entity_id(), sub_id, client_id
-            );
-            proto::Response resp;
-            resp.mutable_table_remove_delete_resp();
-            push_resp(std::move(resp));
-            break;
-        }
-
-        case proto::Request::kViewOnDeleteReq: {
-            Subscription sub_info;
-            sub_info.id = req.msg_id();
-            sub_info.client_id = client_id;
-            m_resources.create_view_on_delete_sub(req.entity_id(), sub_info);
-            break;
-        }
-        case proto::Request::kViewRemoveDeleteReq: {
-            auto sub_id = req.view_remove_delete_req().id();
-            m_resources.remove_view_on_delete_sub(
-                req.entity_id(), sub_id, client_id
-            );
-            proto::Response resp;
-            resp.mutable_view_remove_delete_resp();
-            push_resp(std::move(resp));
-            break;
-        }
-
         case proto::Request::kViewSchemaReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             proto::Response resp;
             auto* view_schema =
                 resp.mutable_view_schema_resp()->mutable_schema();
@@ -3340,8 +2797,9 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kViewDimensionsReq: {
-            auto view = m_resources.get_view(req.entity_id());
-            auto table = m_resources.get_table_for_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
+            auto table =
+                m_resources.read()->get_table_for_view(guard, req.entity_id());
 
             proto::Response resp;
             auto* view_dims = resp.mutable_view_dimensions_resp();
@@ -3371,7 +2829,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kViewGetConfigReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             auto view_config = view->get_view_config();
 
             proto::Response resp;
@@ -3560,7 +3018,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kViewColumnPathsReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
 
             const auto& r = req.view_column_paths_req();
             const auto start_col = r.has_start_col() ? r.start_col() : 0;
@@ -3582,7 +3040,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kViewToNdjsonStringReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             const auto& r = req.view_to_rows_string_req();
             auto config = view->get_view_config();
             std::string nidx{view_sides_to_string(*view)};
@@ -3620,7 +3078,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kViewToRowsStringReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             const auto& r = req.view_to_rows_string_req();
             auto config = view->get_view_config();
             std::string nidx{view_sides_to_string(*view)};
@@ -3658,7 +3116,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kViewToColumnsStringReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             const auto& r = req.view_to_columns_string_req();
             auto config = view->get_view_config();
             std::string nidx{view_sides_to_string(*view)};
@@ -3696,135 +3154,8 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             push_resp(std::move(resp));
             break;
         }
-        case proto::Request::kTableDeleteReq: {
-            // Prevent deleting a source table that feeds a join table
-            auto dependents =
-                m_join_engine.get_dependent_join_tables(req.entity_id());
-            if (!dependents.empty()
-                && !m_join_engine.is_join_table(req.entity_id())) {
-                proto::Response resp;
-                std::stringstream ss;
-                ss << "Cannot delete table: it is a source for join table \""
-                   << dependents[0] << "\"";
-                *resp.mutable_server_error()->mutable_message() = ss.str();
-                push_resp(std::move(resp));
-                break;
-            }
-
-            // If this is a join table being deleted, clean up join metadata
-            if (m_join_engine.is_join_table(req.entity_id())) {
-                m_join_engine.unregister_join(req.entity_id());
-            }
-
-            m_derived_engine.unregister_table(req.entity_id());
-
-            const auto is_immediate = req.table_delete_req().is_immediate();
-            if (is_immediate
-                || m_resources.get_table_view_count(req.entity_id()) == 0) {
-                m_resources.delete_table(req.entity_id());
-
-                for (const auto& sub :
-                     m_resources.get_table_on_delete_sub(req.entity_id())) {
-                    proto::Response resp;
-                    resp.mutable_table_on_delete_resp();
-                    resp.set_msg_id(sub.id);
-                    resp.set_entity_id(req.entity_id());
-                    ProtoServerResp<proto::Response> resp2;
-                    resp2.data = std::move(resp);
-                    resp2.client_id = sub.client_id;
-                    proto_resp.emplace_back(std::move(resp2));
-                }
-
-                proto::Response resp;
-                resp.mutable_table_delete_resp();
-                push_resp(std::move(resp));
-
-                notify_hosted_tables_update(proto_resp);
-            } else {
-                m_resources.mark_table_deleted(
-                    req.entity_id(), client_id, req.msg_id()
-                );
-
-                // notify `on_hosted_tables_update` listeners — a lazily
-                // marked table leaves the hosted set NOW (`get_table_ids`
-                // filters it), and a listener releasing its `View`s is
-                notify_hosted_tables_update(proto_resp);
-            }
-
-            break;
-        }
-        case proto::Request::kViewDeleteReq: {
-            if (m_derived_engine.has_dependents(req.entity_id())) {
-                proto::Response resp;
-                *resp.mutable_server_error()->mutable_message() =
-                    "Cannot delete view: it is the source for a derived table";
-                push_resp(std::move(resp));
-                break;
-            }
-
-            for (const auto& sub :
-                 m_resources.get_view_on_delete_sub(req.entity_id())) {
-                proto::Response resp;
-                resp.mutable_view_on_delete_resp();
-                resp.set_msg_id(sub.id);
-                resp.set_entity_id(req.entity_id());
-                ProtoServerResp<proto::Response> resp2;
-                resp2.data = std::move(resp);
-                resp2.client_id = sub.client_id;
-                proto_resp.emplace_back(std::move(resp2));
-            }
-
-            const auto table_id =
-                m_resources.get_table_id_for_view(req.entity_id());
-            m_resources.delete_view(client_id, req.entity_id());
-            proto::Response resp;
-            resp.mutable_view_delete_resp();
-            push_resp(std::move(resp));
-            if (m_resources.is_table_deleted(table_id)) {
-                Subscription deleted_id =
-                    m_resources.get_table_deleted_client(table_id);
-
-                m_resources.delete_table(table_id);
-                for (const auto& sub :
-                     m_resources.get_table_on_delete_sub(table_id)) {
-                    proto::Response resp;
-                    resp.mutable_table_on_delete_resp();
-                    resp.set_msg_id(sub.id);
-                    resp.set_entity_id(table_id);
-                    ProtoServerResp<proto::Response> resp2;
-                    resp2.data = std::move(resp);
-                    resp2.client_id = sub.client_id;
-                    proto_resp.emplace_back(std::move(resp2));
-                }
-
-                // Notify the client which initially called delete
-                proto::Response resp;
-                resp.mutable_table_delete_resp();
-                resp.set_msg_id(deleted_id.id);
-                resp.set_entity_id(table_id);
-                ProtoServerResp<proto::Response> resp2;
-                resp2.data = std::move(resp);
-                resp2.client_id = deleted_id.client_id;
-                proto_resp.emplace_back(std::move(resp2));
-
-                notify_hosted_tables_update(proto_resp);
-            }
-            // const auto table_id =
-            break;
-        }
-        case proto::Request::kViewRemoveOnUpdateReq: {
-            auto sub_id = req.view_remove_on_update_req().id();
-            m_resources.remove_view_on_update_sub(
-                req.entity_id(), sub_id, client_id
-            );
-
-            proto::Response resp;
-            resp.mutable_view_remove_on_update_resp();
-            push_resp(std::move(resp));
-            break;
-        }
         case proto::Request::kViewExpressionSchemaReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
 
             proto::Response resp;
             auto* view_expr_schema =
@@ -3838,7 +3169,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             break;
         }
         case proto::Request::kViewToArrowReq: {
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             const auto& r = req.view_to_arrow_req();
             auto config = view->get_view_config();
             auto num_hidden = calculate_num_hidden(*view, *config);
@@ -3868,7 +3199,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
         }
         case proto::Request::kViewToCsvReq: {
             LOG_DEBUG("Handling ViewToCsvReq");
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             const auto& r = req.view_to_csv_req();
             auto config = view->get_view_config();
             auto num_hidden = calculate_num_hidden(*view, *config);
@@ -3890,22 +3221,9 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             push_resp(std::move(resp));
             break;
         }
-        case proto::Request::kViewOnUpdateReq: {
-            Subscription sub_info;
-            sub_info.id = req.msg_id();
-            sub_info.client_id = client_id;
-            m_resources.create_view_on_update_sub(req.entity_id(), sub_info);
-            if (req.view_on_update_req().has_mode()
-                && req.view_on_update_req().mode()
-                    == proto::ViewOnUpdateReq_Mode::ViewOnUpdateReq_Mode_ROW) {
-                auto view = m_resources.get_view(req.entity_id());
-                view->set_deltas_enabled(true);
-            }
-            break;
-        }
         case proto::Request::kViewGetMinMaxReq: {
             const auto& col = req.view_get_min_max_req().column_name();
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             const auto min_max = view->get_min_max(col);
             proto::Response resp;
             auto* pair = resp.mutable_view_get_min_max_resp();
@@ -3914,9 +3232,211 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
             push_resp(std::move(resp));
             break;
         }
+        default:
+            throw std::runtime_error("Unhandled request type");
+    }
+}
+
+void
+ProtoServer::_handle_write_request(
+    const t_write_guard& guard,
+    std::uint32_t client_id,
+    const Request& req,
+    t_outbox& out
+) {
+    auto push_resp = [&](Response&& resp) {
+        resp.set_msg_id(req.msg_id());
+        resp.set_entity_id(req.entity_id());
+        out.emit(client_id, resp);
+    };
+
+    switch (req.client_req_case()) {
+        case proto::Request::kTableMakePortReq: {
+            auto table = m_resources.read()->get_table(guard, req.entity_id());
+            proto::Response resp;
+            auto* make_port = resp.mutable_table_make_port_resp();
+            make_port->set_port_id(table->make_port());
+
+            push_resp(std::move(resp));
+            break;
+        }
+        case proto::Request::kTableDescribeReq: {
+            auto table = m_resources.read()->get_table(guard, req.entity_id());
+            const auto& cfg = req.table_describe_req().config();
+            proto::Response resp;
+            auto* out = resp.mutable_table_describe_resp();
+
+            const auto& exprs = parse_expression_strings(cfg.expressions());
+            std::vector<std::tuple<
+                std::string,
+                std::string,
+                std::string,
+                std::vector<std::pair<std::string, std::string>>>>
+                legacy_exprs;
+
+            legacy_exprs.reserve(exprs.size());
+            for (const auto& expr : exprs) {
+                legacy_exprs.emplace_back(
+                    expr.expression_alias,
+                    expr.expression,
+                    expr.parse_expression_string,
+                    std::vector<std::pair<std::string, std::string>>{
+                        expr.column_id_map.begin(), expr.column_id_map.end()
+                    }
+                );
+            }
+
+            const auto& res = table->validate_expressions(legacy_exprs);
+            for (const auto& [col, val] : res.get_expression_schema()) {
+                (*out->mutable_expression_schema())[col] =
+                    dtype_to_column_type(str_to_dtype(val));
+            }
+
+            const auto& errors = res.get_expression_errors();
+            if (!errors.empty()) {
+                for (const auto& [col_name, err] : errors) {
+                    proto::ExpressionError proto_err;
+                    *proto_err.mutable_error_message() = err.m_error_message;
+                    proto_err.set_column(err.m_column);
+                    proto_err.set_line(err.m_line);
+                    (*out->mutable_expression_errors())[col_name] =
+                        std::move(proto_err);
+                }
+
+                push_resp(std::move(resp));
+                break;
+            }
+
+            try {
+                auto built = build_view_config(table, cfg);
+                auto* view = out->mutable_view();
+                const auto schema = describe_view_schema(
+                    *built.config, *built.schema, built.sides > 0
+                );
+
+                for (const auto& [name, type_str] : schema) {
+                    (*view->mutable_schema())[name] =
+                        dtype_to_column_type(str_to_dtype(type_str));
+                }
+            } catch (const PerspectiveException& e) {
+                out->set_config_error(e.what());
+            } catch (const std::exception& e) {
+                out->set_config_error(e.what());
+            }
+
+            push_resp(std::move(resp));
+            break;
+        }
+        case proto::Request::kTableMakeViewReq: {
+            auto table = m_resources.read()->get_table(guard, req.entity_id());
+            const auto& r = req.table_make_view_req();
+            auto built = build_view_config(table, r.config());
+            const auto& schema = built.schema;
+            const auto& config = built.config;
+            const std::uint32_t sides = built.sides;
+            const bool is_unit_context = built.is_unit_context;
+
+            std::shared_ptr<ErasedView> erased_view;
+
+            if (is_unit_context) {
+                auto ctx =
+                    make_context<t_ctxunit>(table, schema, config, r.view_id());
+                auto view = std::make_shared<View<t_ctxunit>>(
+                    table, ctx, r.view_id(), "|", config
+                );
+                erased_view = std::make_shared<CtxUnitView>(std::move(view));
+            } else if (sides == 0) {
+                auto ctx =
+                    make_context<t_ctx0>(table, schema, config, r.view_id());
+                auto view = std::make_shared<View<t_ctx0>>(
+                    table, ctx, r.view_id(), "|", config
+                );
+                erased_view = std::make_shared<Ctx0View>(view);
+            } else if (sides == 1) {
+                auto ctx =
+                    make_context<t_ctx1>(table, schema, config, r.view_id());
+                auto view = std::make_shared<View<t_ctx1>>(
+                    table, ctx, r.view_id(), "|", config
+                );
+                erased_view = std::make_shared<Ctx1View>(std::move(view));
+            } else if (sides == 2) {
+                auto ctx =
+                    make_context<t_ctx2>(table, schema, config, r.view_id());
+                auto view = std::make_shared<View<t_ctx2>>(
+                    table, ctx, r.view_id(), "|", config
+                );
+                erased_view = std::make_shared<Ctx2View>(std::move(view));
+            } else {
+                PSP_COMPLAIN_AND_ABORT("Invalid number of sides");
+            }
+
+            m_resources.write()->host_view(
+                guard, client_id, r.view_id(), req.entity_id(), erased_view
+            );
+
+            proto::Response resp;
+            auto* make_view = resp.mutable_table_make_view_resp();
+            make_view->set_view_id(r.view_id());
+            push_resp(std::move(resp));
+            break;
+        }
+        case proto::Request::kViewDeleteReq: {
+            if (m_derived_engine.read()->has_dependents(req.entity_id())) {
+                proto::Response resp;
+                *resp.mutable_server_error()->mutable_message() =
+                    "Cannot delete view: it is the source for a derived table";
+                push_resp(std::move(resp));
+                break;
+            }
+
+            const auto table_id =
+                m_resources.read()->get_table_id_for_view(req.entity_id());
+            const auto view_subs =
+                m_resources.read()->get_view_on_delete_sub(req.entity_id());
+            const auto view = m_resources.write()->delete_view(
+                guard, client_id, req.entity_id()
+            );
+
+            for (const auto& sub : view_subs) {
+                proto::Response resp;
+                resp.mutable_view_on_delete_resp();
+                resp.set_msg_id(sub.id);
+                resp.set_entity_id(req.entity_id());
+                out.emit(sub.client_id, resp);
+            }
+
+            proto::Response resp;
+            resp.mutable_view_delete_resp();
+            push_resp(std::move(resp));
+            const auto deleted_id =
+                m_resources.read()->get_ready_delete(table_id);
+            if (deleted_id) {
+                const auto table = m_resources.write()->delete_table(table_id);
+                const auto table_subs =
+                    m_resources.read()->get_table_on_delete_sub(table_id);
+                for (const auto& sub : table_subs) {
+                    proto::Response resp;
+                    resp.mutable_table_on_delete_resp();
+                    resp.set_msg_id(sub.id);
+                    resp.set_entity_id(table_id);
+                    out.emit(sub.client_id, resp);
+                }
+
+                // Notify the client which initially called delete
+                proto::Response resp;
+                resp.mutable_table_delete_resp();
+                resp.set_msg_id(deleted_id->id);
+                resp.set_entity_id(table_id);
+                out.emit(deleted_id->client_id, resp);
+
+                notify_hosted_tables_update(out);
+            }
+
+            break;
+        }
         case proto::Request::kViewCollapseReq: {
             const auto& r = req.view_collapse_req();
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             auto num_changed = view->collapse(r.row_index());
             proto::Response resp;
             auto* collapse_resp = resp.mutable_view_collapse_resp();
@@ -3926,7 +3446,7 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
         }
         case proto::Request::kViewExpandReq: {
             const auto& r = req.view_expand_req();
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             auto num_changed = view->expand(r.row_index());
             proto::Response resp;
             auto* expand_resp = resp.mutable_view_expand_resp();
@@ -3936,154 +3456,867 @@ ProtoServer::_handle_request(std::uint32_t client_id, Request&& req) {
         }
         case proto::Request::kViewSetDepthReq: {
             const auto& r = req.view_set_depth_req();
-            auto view = m_resources.get_view(req.entity_id());
+            auto view = m_resources.read()->get_view(guard, req.entity_id());
             view->set_depth(r.depth());
             proto::Response resp;
             resp.mutable_view_set_depth_resp();
             push_resp(std::move(resp));
             break;
         }
-        case proto::Request::kServerSystemInfoReq: {
-            proto::Response resp;
-            auto* sys_info = resp.mutable_server_system_info_resp();
-#if defined(PSP_ENABLE_WASM) && !defined(PSP_ENABLE_PYTHON)
-            const auto heap_size = psp_heap_size();
-            sys_info->set_heap_size(heap_size);
-            const auto res = mallinfo();
-            sys_info->set_used_size(*reinterpret_cast<const unsigned int*>(&res.uordblks));
-#elif defined(__linux__) && !defined(PSP_ENABLE_WASM)
-#if (__GLIBC__ > 2) || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33)
-            const auto res = mallinfo2();
-            sys_info->set_heap_size(res.arena);
-            sys_info->set_used_size(res.uordblks);
-#else
-            static const auto mallinfo2 = [](){ 
-                    struct mallinfo2 {
-                        size_t arena;     /* Non-mmapped space allocated (bytes) */
-                        size_t ordblks;   /* Number of free chunks */
-                        size_t smblks;    /* Number of free fastbin blocks */
-                        size_t hblks;     /* Number of mmapped regions */
-                        size_t hblkhd;    /* Space allocated in mmapped regions
-                                                (bytes) */
-                        size_t usmblks;   /* See below */
-                        size_t fsmblks;   /* Space in freed fastbin blocks (bytes) */
-                        size_t uordblks;  /* Total allocated space (bytes) */
-                        size_t fordblks;  /* Total free space (bytes) */
-                        size_t keepcost;  /* Top-most, releasable space (bytes) */
-                    };            
-#ifdef _GNU_SOURCE    
-                    return (mallinfo2(*)())dlsym(RTLD_DEFAULT, "mallinfo2");
-#else
-                    return nullptr;
-#endif
-                }();
-            if (mallinfo2) {
-                const auto res = mallinfo2();
-                sys_info->set_heap_size(res.arena);
-                sys_info->set_used_size(res.uordblks);
-            } else { // Fallback to mallinfo if mallinfo2 is not available
-                const auto res = mallinfo();
-                sys_info->set_heap_size(*reinterpret_cast<const unsigned int*>(&res.arena));
-                sys_info->set_used_size(*reinterpret_cast<const unsigned int*>(&res.uordblks));
+        case proto::Request::kViewOnUpdateReq: {
+            const auto view =
+                m_resources.read()->get_view(guard, req.entity_id());
+            Subscription sub_info;
+            sub_info.id = req.msg_id();
+            sub_info.client_id = client_id;
+            m_resources.write()->create_view_on_update_sub(
+                req.entity_id(), sub_info
+            );
+            if (req.view_on_update_req().has_mode()
+                && req.view_on_update_req().mode()
+                    == proto::ViewOnUpdateReq_Mode::ViewOnUpdateReq_Mode_ROW) {
+                view->set_deltas_enabled(true);
             }
-#endif
-#elif defined(__APPLE__) && !defined(PSP_ENABLE_WASM)
-            rusage out;
-            getrusage(RUSAGE_SELF, &out);
-            sys_info->set_heap_size(out.ru_maxrss);
-#endif
-            sys_info->set_cpu_time(m_cpu_time);
-            sys_info->set_cpu_time_epoch(
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::high_resolution_clock::now()
-                    - m_cpu_time_start.load()
-                )
-                    .count()
+            break;
+        }
+        default:
+            throw std::runtime_error("Unhandled request type");
+    }
+}
+
+void
+ProtoServer::_handle_unchecked_request(
+    const t_write_guard* guard,
+    std::uint32_t client_id,
+    const Request& req,
+    t_outbox& out
+) {
+    auto push_resp = [&](Response&& resp) {
+        resp.set_msg_id(req.msg_id());
+        resp.set_entity_id(req.entity_id());
+        out.emit(client_id, resp);
+    };
+
+    switch (req.client_req_case()) {
+        case proto::Request::kTableOnDeleteReq: {
+            Subscription sub_info;
+            sub_info.id = req.msg_id();
+            sub_info.client_id = client_id;
+            m_resources.write()->create_table_on_delete_sub(
+                req.entity_id(), sub_info
+            );
+            break;
+        }
+        case proto::Request::kViewOnRemoveReq: {
+            if (guard == nullptr) {
+                throw PerspectiveViewNotFoundException();
+            }
+
+            Subscription sub_info;
+            sub_info.id = req.msg_id();
+            sub_info.client_id = client_id;
+            const auto view =
+                m_resources.read()->get_view(*guard, req.entity_id());
+            m_resources.write()->create_view_on_remove_sub(
+                req.entity_id(), sub_info
+            );
+            view->set_removes_enabled(true);
+            const auto resources = m_resources.read();
+            const auto table_id =
+                resources->get_table_id_for_view(req.entity_id());
+            resources->get_table(*guard, table_id)
+                ->get_gnode()
+                ->set_removes_enabled(
+                    resources->table_has_on_remove_subs(table_id)
+                );
+            break;
+        }
+        case proto::Request::kViewRemoveOnRemoveReq: {
+            if (guard == nullptr) {
+                throw PerspectiveViewNotFoundException();
+            }
+
+            const auto sub_id = req.view_remove_on_remove_req().id();
+            const auto& view_id = req.entity_id();
+            const auto view = m_resources.read()->get_view(*guard, view_id);
+            m_resources.write()->remove_view_on_remove_sub(
+                view_id, sub_id, client_id
             );
 
-            m_cpu_time_start = std::chrono::high_resolution_clock::now();
-            m_cpu_time = 0;
+            if (m_resources.read()->get_view_on_remove_sub(view_id).empty()) {
+                view->set_removes_enabled(false);
+            }
+
+            const auto resources = m_resources.read();
+            const auto table_id =
+                resources->get_table_id_for_view(req.entity_id());
+            resources->get_table(*guard, table_id)
+                ->get_gnode()
+                ->set_removes_enabled(
+                    resources->table_has_on_remove_subs(table_id)
+                );
+            proto::Response resp;
+            resp.mutable_view_remove_on_remove_resp();
             push_resp(std::move(resp));
             break;
         }
-        case proto::Request::CLIENT_REQ_NOT_SET: {
-            PSP_COMPLAIN_AND_ABORT("Client request unknown variant")
+        case proto::Request::kTableRemoveDeleteReq: {
+            auto sub_id = req.table_remove_delete_req().id();
+            m_resources.write()->remove_table_on_delete_sub(
+                req.entity_id(), sub_id, client_id
+            );
+            proto::Response resp;
+            resp.mutable_table_remove_delete_resp();
+            push_resp(std::move(resp));
+            break;
+        }
+        case proto::Request::kViewOnDeleteReq: {
+            Subscription sub_info;
+            sub_info.id = req.msg_id();
+            sub_info.client_id = client_id;
+            m_resources.write()->create_view_on_delete_sub(
+                req.entity_id(), sub_info
+            );
+            break;
+        }
+        case proto::Request::kViewRemoveDeleteReq: {
+            auto sub_id = req.view_remove_delete_req().id();
+            m_resources.write()->remove_view_on_delete_sub(
+                req.entity_id(), sub_id, client_id
+            );
+            proto::Response resp;
+            resp.mutable_view_remove_delete_resp();
+            push_resp(std::move(resp));
+            break;
+        }
+        case proto::Request::kTableDeleteReq: {
+            // Prevent deleting a source table that feeds a join table
+            auto dependents =
+                m_join_engine.read()->get_dependent_join_tables(req.entity_id()
+                );
+            const bool is_join =
+                m_join_engine.read()->is_join_table(req.entity_id());
+            if (!dependents.empty() && !is_join) {
+                proto::Response resp;
+                std::stringstream ss;
+                ss << "Cannot delete table: it is a source for join table \""
+                   << dependents[0] << "\"";
+                *resp.mutable_server_error()->mutable_message() = ss.str();
+                push_resp(std::move(resp));
+                break;
+            }
+
+            // If this is a join table being deleted, clean up join metadata
+            if (is_join) {
+                m_join_engine.write()->unregister_join(req.entity_id());
+            }
+
+            m_derived_engine.write()->unregister_table(req.entity_id());
+
+            const auto is_immediate = req.table_delete_req().is_immediate();
+            if (is_immediate
+                || !m_resources.read()->table_has_views(req.entity_id())) {
+                const auto table =
+                    m_resources.write()->delete_table(req.entity_id());
+                const auto subs =
+                    m_resources.read()->get_table_on_delete_sub(req.entity_id()
+                    );
+                for (const auto& sub : subs) {
+                    proto::Response resp;
+                    resp.mutable_table_on_delete_resp();
+                    resp.set_msg_id(sub.id);
+                    resp.set_entity_id(req.entity_id());
+                    out.emit(sub.client_id, resp);
+                }
+
+                proto::Response resp;
+                resp.mutable_table_delete_resp();
+                push_resp(std::move(resp));
+
+                notify_hosted_tables_update(out);
+            } else {
+                m_resources.write()->mark_table_deleted(
+                    req.entity_id(), client_id, req.msg_id()
+                );
+
+                // notify `on_hosted_tables_update` listeners — a lazily
+                // marked table leaves the hosted set NOW (`get_table_ids`
+                // filters it), and a listener releasing its `View`s is
+                notify_hosted_tables_update(out);
+            }
+
+            break;
+        }
+        case proto::Request::kViewRemoveOnUpdateReq: {
+            auto sub_id = req.view_remove_on_update_req().id();
+            m_resources.write()->remove_view_on_update_sub(
+                req.entity_id(), sub_id, client_id
+            );
+
+            proto::Response resp;
+            resp.mutable_view_remove_on_update_resp();
+            push_resp(std::move(resp));
+            break;
+        }
+        default:
+            throw std::runtime_error("Unhandled request type");
+    }
+}
+
+void
+ProtoServer::_handle_ingest_request(
+    std::uint32_t client_id,
+    const Request& req,
+    t_changed_tables& changed,
+    t_outbox& out
+) {
+    const auto& table_id = req.entity_id();
+    proto::Response resp;
+    resp.set_msg_id(req.msg_id());
+    resp.set_entity_id(table_id);
+    const auto group = m_resources.read()->get_table_group(table_id);
+    const t_ingest_guard ingest(group);
+    const auto decoder = m_resources.read()->get_decoder(ingest, table_id);
+    if (m_join_engine.read()->is_join_table(table_id)) {
+        resp.mutable_server_error()->set_message(
+            "Cannot update a read-only join table"
+        );
+        out.emit(client_id, resp);
+        return;
+    }
+
+    if (decoder.is_derived()) {
+        resp.mutable_server_error()->set_message(
+            "Cannot update a read-only derived table"
+        );
+        out.emit(client_id, resp);
+        return;
+    }
+
+    std::unique_ptr<t_data_table> batch;
+    t_uindex port_id = 0;
+    switch (req.client_req_case()) {
+        case proto::Request::kTableUpdateReq: {
+            const auto& r = req.table_update_req();
+            batch = decoder.decode_update(r.data());
+            port_id = r.port_id();
+            resp.mutable_table_update_resp();
+            break;
+        }
+        case proto::Request::kTableReplaceReq: {
+            batch = decoder.decode_replace(req.table_replace_req().data());
+            resp.mutable_table_replace_resp();
+            break;
+        }
+        case proto::Request::kTableRemoveReq: {
+            batch = decoder.decode_remove(req.table_remove_req().data());
+            resp.mutable_table_remove_resp();
+            break;
+        }
+        default:
+            throw std::runtime_error("Unhandled request type");
+    }
+
+    const t_write_guard guard(group);
+    const auto table = m_resources.read()->get_table(guard, table_id);
+    if (req.client_req_case() == proto::Request::kTableReplaceReq) {
+        table->clear();
+    }
+
+    if (batch) {
+        table->commit(*batch, port_id);
+    }
+
+    out.emit(client_id, resp);
+    if (m_update_mode == UPDATE_IMMEDIATELY) {
+        report_errors(out, client_id, 0, "", [&]() {
+            flush(guard, table_id, changed, out);
+        });
+    } else {
+        m_resources.write()->mark_table_dirty(guard, table_id);
+    }
+}
+
+void
+ProtoServer::_handle_make_table_request(
+    std::uint32_t client_id,
+    Request&& req,
+    t_changed_tables& changed,
+    t_outbox& out
+) {
+    const auto msg_id = req.msg_id();
+    const auto entity_id = req.entity_id();
+    auto push_resp = [&](Response&& resp) {
+        resp.set_msg_id(msg_id);
+        resp.set_entity_id(entity_id);
+        out.emit(client_id, resp);
+    };
+
+    auto push_error = [&](const std::string& message) {
+        proto::Response resp;
+        resp.mutable_server_error()->set_message(message);
+        push_resp(std::move(resp));
+    };
+
+    const auto already_exists = "Table \"" + entity_id + "\" already exists";
+    const auto& r = req.make_table_req();
+    if (m_resources.read()->has_table(entity_id)) {
+        push_error(already_exists);
+        return;
+    }
+
+    std::vector<std::string> index;
+    std::uint32_t limit = std::numeric_limits<int>::max();
+    bool has_limit = false;
+    std::string make_error;
+    std::shared_ptr<Table> table;
+    const bool is_from_view =
+        r.data().data_case() == proto::MakeTableData::kFromView;
+    std::optional<proto::TableMetadata> metadata;
+    if (r.options().has_metadata()) {
+        metadata = r.options().metadata();
+    }
+    switch (r.options().make_table_type_case()) {
+        case proto::MakeTableReq_MakeTableOptions::kMakeLimitTable: {
+            limit = r.options().make_limit_table();
+            has_limit = true;
+            break;
+        }
+        case proto::MakeTableReq_MakeTableOptions::kMakeIndexTable: {
+            index.push_back(r.options().make_index_table());
+            break;
+        }
+        case proto::MakeTableReq_MakeTableOptions::
+            kMakeCompositeIndexTable: {
+            const auto& columns =
+                r.options().make_composite_index_table().columns();
+            index.assign(columns.begin(), columns.end());
+            break;
+        }
+        case proto::MakeTableReq_MakeTableOptions::
+            MAKE_TABLE_TYPE_NOT_SET:
+            break;
+    }
+
+    // On-disk backing: native uses a memory-mapped file; WASM uses the
+    // WasmFS/OPFS backend (`storage_impl_wasm.cpp`). The browser JS
+    // bootstrap mounts OPFS at `/perspective` before any table is built.
+    t_backing_store backing_store = r.options().page_to_disk()
+        ? BACKING_STORE_DISK
+        : BACKING_STORE_MEMORY;
+
+    t_flatten_mode flatten;
+    switch (r.options().list_flatten()) {
+        case proto::LIST_FLATTEN_CARTESIAN:
+            flatten.list = LIST_FLATTEN_CARTESIAN;
+            break;
+        case proto::LIST_FLATTEN_STRINGIFY:
+            flatten.list = LIST_FLATTEN_STRINGIFY;
+            break;
+        case proto::LIST_FLATTEN_STRINGIFY_FORMATTED:
+            flatten.list = LIST_FLATTEN_STRINGIFY_FORMATTED;
+            break;
+        case proto::LIST_FLATTEN_ZIP:
+        default:
+            flatten.list = LIST_FLATTEN_ZIP;
+            break;
+    }
+
+    switch (r.options().struct_flatten()) {
+        case proto::STRUCT_FLATTEN_STRINGIFY:
+            flatten.structs = STRUCT_FLATTEN_STRINGIFY;
+            break;
+        case proto::STRUCT_FLATTEN_STRINGIFY_FORMATTED:
+            flatten.structs = STRUCT_FLATTEN_STRINGIFY_FORMATTED;
+            break;
+        case proto::STRUCT_FLATTEN_PIVOT:
+        default:
+            flatten.structs = STRUCT_FLATTEN_PIVOT;
+            break;
+    }
+
+    if (!r.options().has_map_flatten()) {
+        switch (flatten.structs) {
+            case STRUCT_FLATTEN_STRINGIFY:
+                flatten.maps = MAP_FLATTEN_STRINGIFY;
+                break;
+            case STRUCT_FLATTEN_STRINGIFY_FORMATTED:
+                flatten.maps = MAP_FLATTEN_STRINGIFY_FORMATTED;
+                break;
+            case STRUCT_FLATTEN_PIVOT:
+            default:
+                flatten.maps = MAP_FLATTEN_PIVOT;
+                break;
+        }
+    } else {
+        switch (r.options().map_flatten()) {
+            case proto::MAP_FLATTEN_STRINGIFY:
+                flatten.maps = MAP_FLATTEN_STRINGIFY;
+                break;
+            case proto::MAP_FLATTEN_STRINGIFY_FORMATTED:
+                flatten.maps = MAP_FLATTEN_STRINGIFY_FORMATTED;
+                break;
+            case proto::MAP_FLATTEN_PIVOT:
+            default:
+                flatten.maps = MAP_FLATTEN_PIVOT;
+                break;
+        }
+    }
+
+    if (r.options().has_view_schema()
+        && r.data().data_case() != proto::MakeTableData::kFromView) {
+        push_error("`schema` is only valid when making a Table from a View");
+        return;
+    }
+
+    auto group = std::make_shared<t_table_group>();
+    std::optional<t_write_guard> guard;
+    std::shared_ptr<t_derived_source> source;
+    switch (r.data().data_case()) {
+        case proto::MakeTableData::kFromView: {
+            const auto& view_id = r.data().from_view();
+            group = m_resources.read()->find_view_group(view_id);
+            if (!group) {
+                make_error = "View \"" + view_id + "\" does not exist";
+                break;
+            }
+
+            guard.emplace(group);
+            make_error = make_derived_table(
+                *guard,
+                r,
+                !index.empty() || has_limit,
+                backing_store,
+                changed,
+                out,
+                table,
+                source
+            );
+            break;
+        }
+        case proto::MakeTableData::kFromArrow: {
+            std::string data = r.data().from_arrow();
+            { auto _ = std::move(req); }
+
+            table = Table::from_arrow(
+                index,
+                std::move(data),
+                limit,
+                backing_store,
+                flatten
+            );
+            break;
+        }
+        case proto::MakeTableData::kFromCsv: {
+            std::string data = r.data().from_csv();
+            { auto _ = std::move(req); }
+
+            table = Table::from_csv(
+                index,
+                std::move(data),
+                limit,
+                backing_store,
+                flatten
+            );
+            break;
+        }
+        case proto::MakeTableData::kFromCols: {
+            std::string data = r.data().from_cols();
+            { auto _ = std::move(req); }
+
+            table = Table::from_cols(
+                index,
+                std::move(data),
+                limit,
+                backing_store,
+                flatten
+            );
+            break;
+        }
+        case proto::MakeTableData::kFromRows: {
+            std::string data = r.data().from_rows();
+            { auto _ = std::move(req); }
+
+            table = Table::from_rows(
+                index,
+                std::move(data),
+                limit,
+                backing_store,
+                flatten
+            );
+            break;
+        }
+        case proto::MakeTableData::kFromNdjson: {
+            std::string data = r.data().from_ndjson();
+            { auto _ = std::move(req); }
+
+            table = Table::from_ndjson(
+                index,
+                std::move(data),
+                limit,
+                backing_store,
+                flatten
+            );
+            break;
+        }
+        case proto::MakeTableData::kFromSchema: {
+            std::vector<std::string> columns;
+            std::vector<t_dtype> types;
+            const auto& schema = r.data().from_schema().schema();
+            for (const auto& it : schema) {
+                columns.push_back(it.name());
+                types.push_back(column_type_to_dtype(it.type()));
+            }
+
+            t_schema table_schema(columns, types);
+            table = Table::from_schema(
+                index,
+                table_schema,
+                limit,
+                backing_store,
+                flatten
+            );
+            break;
+        }
+        case proto::MakeTableData::DATA_NOT_SET: {
+            PSP_COMPLAIN_AND_ABORT("MakeTableReq malformed");
             break;
         }
     }
 
-    return proto_resp;
+    if (make_error.empty() && metadata) {
+        const auto table_schema = table->get_schema();
+        for (const auto& [name, _] : metadata->columns()) {
+            if (!table_schema.has_column(name)) {
+                std::stringstream ss;
+                ss << "Table \"" << entity_id << "\" has no column \""
+                   << name << "\"";
+                make_error = ss.str();
+                break;
+            }
+        }
+    }
+
+    if (make_error.empty()) {
+        const auto resources = m_resources.write();
+        if (!resources->host_table(entity_id, table, group)) {
+            make_error = already_exists;
+        } else if (metadata) {
+            resources->host_table_metadata(entity_id, std::move(*metadata));
+        } else if (is_from_view) {
+            resources->inherit_column_metadata(
+                entity_id,
+                resources->get_table_id_for_view(r.data().from_view())
+            );
+        }
+    }
+
+    if (!make_error.empty()) {
+        if (source && table) {
+            source->detach();
+        }
+
+        push_error(make_error);
+        return;
+    }
+
+    if (source) {
+        m_derived_engine.write()->register_table(
+            r.data().from_view(), entity_id, source
+        );
+    }
+
+    proto::Response resp;
+    resp.mutable_make_table_resp();
+    push_resp(std::move(resp));
+    notify_hosted_tables_update(out);
 }
 
-std::vector<ProtoServerResp<ProtoServer::Response>>
-ProtoServer::_poll() {
-    std::vector<ProtoServerResp<Response>> resp_envs;
-    auto tables = m_resources.get_dirty_tables();
-    for (auto& [table, table_id] : tables) {
-        _process_table_unchecked(table, table_id, resp_envs);
+void
+ProtoServer::_handle_make_join_table_request(
+    std::uint32_t client_id, const Request& req, t_outbox& out
+) {
+    const auto& entity_id = req.entity_id();
+    const auto& r = req.make_join_table_req();
+    auto push_resp = [&](Response&& resp) {
+        resp.set_msg_id(req.msg_id());
+        resp.set_entity_id(entity_id);
+        out.emit(client_id, resp);
+    };
+
+    auto push_error = [&](const std::string& message) {
+        proto::Response resp;
+        resp.mutable_server_error()->set_message(message);
+        push_resp(std::move(resp));
+    };
+
+    const auto already_exists = "Table \"" + entity_id + "\" already exists";
+    if (m_resources.read()->has_table(entity_id)) {
+        push_error(already_exists);
+        return;
     }
 
-    // Derived children stepped above are dirty too by now; take the full
-    // set before clearing so the join engine sees every changed source.
-    auto changed = m_resources.get_dirty_tables();
-    m_resources.mark_all_tables_clean();
+    auto join = std::make_shared<t_join>();
+    join->def = JoinDef{
+        r.left_table_id(),
+        r.right_table_id(),
+        r.on_column(),
+        r.right_on_column().empty() ? r.on_column() : r.right_on_column(),
+        r.join_type()
+    };
 
-    tsl::hopscotch_set<ServerResources::t_id> dirty_ids;
-    for (auto& [_, table_id] : changed) {
-        dirty_ids.insert(table_id);
+    join->join_group = std::make_shared<t_table_group>();
+    join->left_group =
+        m_resources.read()->find_table_group(join->def.left_table_id);
+    if (!join->left_group) {
+        push_error("Table \"" + join->def.left_table_id + "\" not found");
+        return;
     }
 
-    // Recompute join tables whose sources were dirty, using a worklist
-    // to handle chained joins (join of join) in dependency order.
-    tsl::hopscotch_set<ServerResources::t_id> processed_joins;
-    std::vector<ServerResources::t_id> worklist;
-    for (const auto& table_id : dirty_ids) {
-        auto dependents = m_join_engine.get_dependent_join_tables(table_id);
-        for (auto& join_id : dependents) {
-            if (processed_joins.find(join_id) == processed_joins.end()) {
-                worklist.push_back(join_id);
+    join->right_group =
+        m_resources.read()->find_table_group(join->def.right_table_id);
+    if (!join->right_group) {
+        push_error("Table \"" + join->def.right_table_id + "\" not found");
+        return;
+    }
+
+    const t_ingest_guard ingest(join->join_group);
+    t_join_guard guard(join->left_group, join->right_group, join->join_group);
+    const auto left_table =
+        m_resources.read()->find_table(guard.left(), join->def.left_table_id);
+    if (!left_table) {
+        push_error("Table \"" + join->def.left_table_id + "\" not found");
+        return;
+    }
+
+    const auto right_table =
+        m_resources.read()->find_table(guard.right(), join->def.right_table_id);
+    if (!right_table) {
+        push_error("Table \"" + join->def.right_table_id + "\" not found");
+        return;
+    }
+
+    const auto result =
+        JoinEngine::make_join_table(join->def, *left_table, *right_table);
+    if (!result.ok()) {
+        push_error(result.error);
+        return;
+    }
+
+    JoinEngine::recompute(
+        guard, *join, *left_table, *right_table, *result.table
+    );
+
+    // Process the join table so its gnode state is up to date
+    result.table->get_pool()->_process();
+    bool hosted = false;
+    {
+        const auto resources = m_resources.write();
+        hosted =
+            resources->host_table(entity_id, result.table, join->join_group);
+        if (hosted) {
+            resources->inherit_column_metadata(
+                entity_id, join->def.left_table_id
+            );
+            resources->inherit_column_metadata(
+                entity_id, join->def.right_table_id
+            );
+        }
+    }
+
+    if (!hosted) {
+        push_error(already_exists);
+        return;
+    }
+
+    m_join_engine.write()->register_join(entity_id, join);
+    proto::Response resp;
+    resp.mutable_make_join_table_resp();
+    push_resp(std::move(resp));
+    notify_hosted_tables_update(out);
+}
+
+void
+ProtoServer::_handle_request(
+    std::uint32_t client_id,
+    Request&& req,
+    t_changed_tables& changed,
+    t_outbox& out
+) {
+    const auto& entity_id = req.entity_id();
+    const auto access = access_mode(req.client_req_case());
+    if (m_update_mode == UPDATE_ON_POLL_OR_READ
+        && reads_updates(req.client_req_case())) {
+        const bool is_view =
+            access == ACCESS_VIEW_READ || access == ACCESS_VIEW_WRITE;
+        const auto table_id = is_view
+            ? m_resources.read()->get_table_id_for_view(entity_id)
+            : entity_id;
+        _flush_pending(table_id, changed, out);
+    }
+
+    switch (access) {
+        case ACCESS_REGISTRY: {
+            _handle_registry_request(client_id, req, out);
+            return;
+        }
+        case ACCESS_TABLE_READ: {
+            const auto group = m_resources.read()->get_table_group(entity_id);
+            const t_read_guard guard(group);
+            _handle_read_request(guard, client_id, req, out);
+            return;
+        }
+        case ACCESS_VIEW_READ: {
+            const auto group = m_resources.read()->get_view_group(entity_id);
+            const t_read_guard guard(group);
+            _handle_read_request(guard, client_id, req, out);
+            return;
+        }
+        case ACCESS_TABLE_WRITE: {
+            const auto group = m_resources.read()->get_table_group(entity_id);
+            const t_write_guard guard(group);
+            _handle_write_request(guard, client_id, req, out);
+            return;
+        }
+        case ACCESS_VIEW_WRITE: {
+            const auto group = m_resources.read()->get_view_group(entity_id);
+            const t_write_guard guard(group);
+            _handle_write_request(guard, client_id, req, out);
+            return;
+        }
+        case ACCESS_TABLE_UNCHECKED: {
+            const auto group = m_resources.read()->find_table_group(entity_id);
+            std::optional<t_write_guard> guard;
+            if (group) {
+                guard.emplace(group);
+            }
+
+            _handle_unchecked_request(
+                guard ? &*guard : nullptr, client_id, req, out
+            );
+            return;
+        }
+        case ACCESS_VIEW_UNCHECKED: {
+            const auto group = m_resources.read()->find_view_group(entity_id);
+            std::optional<t_write_guard> guard;
+            if (group) {
+                guard.emplace(group);
+            }
+
+            _handle_unchecked_request(
+                guard ? &*guard : nullptr, client_id, req, out
+            );
+            return;
+        }
+        case ACCESS_TABLE_INGEST:
+            return _handle_ingest_request(client_id, req, changed, out);
+        case ACCESS_MAKE_TABLE:
+            return _handle_make_table_request(
+                client_id, std::move(req), changed, out
+            );
+        case ACCESS_MAKE_JOIN_TABLE: {
+            _handle_make_join_table_request(client_id, req, out);
+            return;
+        }
+    }
+
+    throw std::runtime_error("Unhandled request type");
+}
+
+void
+ProtoServer::flush(
+    const t_write_guard& guard,
+    const ServerResources::t_id& table_id,
+    t_changed_tables& changed,
+    t_outbox& out
+) {
+    const auto table = m_resources.read()->get_table(guard, table_id);
+    _mark_changed(guard, table_id, changed);
+    table->get_pool()->_process([&](auto port_id) {
+        _notify_table(guard, table, table_id, port_id, changed, out);
+    });
+
+    if (m_resources.read()->is_table_dirty(table_id)) {
+        m_resources.write()->mark_table_clean(guard, table_id);
+    }
+}
+
+void
+ProtoServer::_flush_pending(
+    const ServerResources::t_id& table_id,
+    t_changed_tables& changed,
+    t_outbox& out
+) {
+    const auto group = m_resources.read()->get_table_group(table_id);
+    const t_write_guard guard(group);
+    const auto root_id = _root_table_id(guard, table_id);
+    if (m_resources.read()->is_table_dirty(root_id)) {
+        flush(guard, root_id, changed, out);
+    }
+}
+
+void
+ProtoServer::_mark_changed(
+    const t_write_guard& guard,
+    const ServerResources::t_id& table_id,
+    t_changed_tables& changed
+) const {
+    changed.insert(table_id);
+    m_join_engine.read()->invalidate_right_index(guard, table_id);
+}
+
+void
+ProtoServer::step_joins(t_changed_tables&& changed, t_outbox& out) {
+    std::deque<ServerResources::t_id> queue;
+    auto enqueue = [&](const t_changed_tables& tables) {
+        const auto joins = m_join_engine.read();
+        for (const auto& table_id : tables.ids()) {
+            for (auto& join_id : joins->get_dependent_join_tables(table_id)) {
+                if (std::find(queue.begin(), queue.end(), join_id)
+                    == queue.end()) {
+                    queue.push_back(std::move(join_id));
+                }
             }
         }
-    }
+    };
 
-    while (!worklist.empty()) {
-        auto join_id = worklist.back();
-        worklist.pop_back();
-        if (!processed_joins.insert(join_id).second) {
-            continue;
-        }
-
-        const auto& def = m_join_engine.get_join_def(join_id);
-        bool left_changed = dirty_ids.contains(def.left_table_id);
-        bool right_changed = dirty_ids.contains(def.right_table_id);
-        auto left_table = m_resources.get_table(def.left_table_id);
-        auto right_table = m_resources.get_table(def.right_table_id);
-        auto join_table = m_resources.get_table(join_id);
-        m_join_engine.recompute(
-            join_id,
-            left_table,
-            right_table,
-            join_table,
-            left_changed,
-            right_changed
-        );
-
-        _process_table_unchecked(join_table, join_id, resp_envs);
-        m_resources.mark_table_clean(join_id);
-
-        // The recomputed join table is itself "dirty" for chained joins.
-        dirty_ids.insert(join_id);
-
-        // Check for chained joins (join tables that depend on this join)
-        auto chained = m_join_engine.get_dependent_join_tables(join_id);
-        for (auto& chained_id : chained) {
-            if (processed_joins.find(chained_id) == processed_joins.end()) {
-                worklist.push_back(chained_id);
-            }
+    enqueue(changed);
+    while (!queue.empty()) {
+        const auto join_id = std::move(queue.front());
+        queue.pop_front();
+        const auto join = m_join_engine.read()->get_join(join_id);
+        if (join) {
+            t_changed_tables next;
+            _step_join(join_id, *join, next, out);
+            enqueue(next);
         }
     }
+}
 
-    return resp_envs;
+void
+ProtoServer::_step_join(
+    const ServerResources::t_id& join_id,
+    t_join& join,
+    t_changed_tables& changed,
+    t_outbox& out
+) {
+    t_join_guard guard(join.left_group, join.right_group, join.join_group);
+    if (m_join_engine.read()->get_join(join_id).get() != &join) {
+        return;
+    }
+
+    const auto left_table =
+        m_resources.read()->find_table(guard.left(), join.def.left_table_id);
+    const auto right_table =
+        m_resources.read()->find_table(guard.right(), join.def.right_table_id);
+    const auto join_table =
+        m_resources.read()->find_table(guard.join(), join_id);
+    if (!left_table || !right_table || !join_table) {
+        return;
+    }
+
+    JoinEngine::recompute(guard, join, *left_table, *right_table, *join_table);
+    flush(guard.join(), join_id, changed, out);
 }
 
 static std::shared_ptr<std::string>
@@ -4103,10 +4336,12 @@ removed_keys_to_arrow(
 
 void
 ProtoServer::_notify_table(
-    std::shared_ptr<Table>& table,
+    const t_write_guard& guard,
+    const std::shared_ptr<Table>& table,
     const ServerResources::t_id& table_id,
     t_uindex port_id,
-    std::vector<ProtoServerResp<ProtoServer::Response>>& outs
+    t_changed_tables& changed,
+    t_outbox& out
 ) {
     const auto removed = table->get_gnode()->get_removed_pkeys();
     const bool has_removes =
@@ -4114,30 +4349,24 @@ ProtoServer::_notify_table(
     std::shared_ptr<std::string> removed_indices;
 
     // record changes per port.
-    auto view_ids = m_resources.get_view_ids(table_id);
+    const auto view_ids = m_resources.read()->get_view_ids(table_id);
     for (const auto& view_id : view_ids) {
-        if (!m_resources.has_view(view_id)) {
-            continue;
-        }
-
-        auto view = m_resources.get_view(view_id);
-        auto remove_subs = m_resources.get_view_on_remove_sub(view_id);
+        const auto view = m_resources.read()->get_view(guard, view_id);
+        const auto remove_subs =
+            m_resources.read()->get_view_on_remove_sub(view_id);
         if (!remove_subs.empty()) {
             const bool flat = view->sides() == 0;
             auto emit = [&](const std::shared_ptr<std::string>& indices,
                             proto::ViewOnRemoveResp::Cause cause) {
-                for (auto& subscription : remove_subs) {
-                    Response out;
-                    out.set_msg_id(subscription.id);
-                    out.set_entity_id(view_id);
-                    auto* r = out.mutable_view_on_remove_resp();
+                for (const auto& subscription : remove_subs) {
+                    Response resp;
+                    resp.set_msg_id(subscription.id);
+                    resp.set_entity_id(view_id);
+                    auto* r = resp.mutable_view_on_remove_resp();
                     r->set_port_id(port_id);
                     r->set_cause(cause);
                     *r->mutable_indices() = *indices;
-                    ProtoServerResp<proto::Response> resp2;
-                    resp2.data = std::move(out);
-                    resp2.client_id = subscription.client_id;
-                    outs.emplace_back(std::move(resp2));
+                    out.emit(subscription.client_id, resp);
                 }
             };
 
@@ -4159,74 +4388,72 @@ ProtoServer::_notify_table(
             }
         }
 
-        auto subscriptions = m_resources.get_view_on_update_sub(view_id);
-        for (auto& subscription : subscriptions) {
-            Response out;
-            out.set_msg_id(subscription.id);
-            out.set_entity_id(view_id);
-            auto* r = out.mutable_view_on_update_resp();
+        const auto subscriptions =
+            m_resources.read()->get_view_on_update_sub(view_id);
+        for (const auto& subscription : subscriptions) {
+            Response resp;
+            resp.set_msg_id(subscription.id);
+            resp.set_entity_id(view_id);
+            auto* r = resp.mutable_view_on_update_resp();
             r->set_port_id(port_id);
             r->set_reset(table->get_gnode()->get_was_reset());
             if (view->get_deltas_enabled()) {
                 *r->mutable_delta() = *view->get_row_delta_as_arrow();
             }
 
-            ProtoServerResp<proto::Response> resp2;
-            resp2.data = std::move(out);
-            resp2.client_id = subscription.client_id;
-            outs.emplace_back(std::move(resp2));
+            out.emit(subscription.client_id, resp);
         }
     }
 
     for (const auto& view_id : view_ids) {
-        for (auto& [child_id, source] :
-             m_derived_engine.get_dependents(view_id)) {
-            bool notify = !m_resources.get_view_ids(child_id).empty();
+        const auto dependents =
+            m_derived_engine.read()->get_dependents(view_id);
+        for (const auto& [child_id, source] : dependents) {
+            const bool notify = m_resources.read()->table_has_views(child_id);
             if (source->step(notify)) {
-                m_resources.mark_table_dirty(child_id);
-                auto child = source->child();
-                _notify_table(child, child_id, 0, outs);
+                _mark_changed(guard, child_id, changed);
+                _notify_table(
+                    guard, source->child(), child_id, 0, changed, out
+                );
             }
         }
     }
 }
 
 void
-ProtoServer::notify_hosted_tables_update(
-    std::vector<ProtoServerResp<ProtoServer::Response>>& outs
-) {
+ProtoServer::notify_hosted_tables_update(t_outbox& out) const {
+    const auto resources = m_resources.read();
     std::optional<proto::GetHostedTablesResp> listing;
     for (const auto& subscription :
-         m_resources.get_on_hosted_tables_update_sub()) {
-        Response out;
-        out.set_msg_id(subscription.id);
+         resources->get_on_hosted_tables_update_sub()) {
+        Response resp;
+        resp.set_msg_id(subscription.id);
         if (subscription.metadata) {
             if (!listing) {
                 listing.emplace();
-                m_resources.fill_hosted_tables(&*listing, true);
+                resources->fill_hosted_tables(&*listing, true);
             }
 
-            *out.mutable_get_hosted_tables_resp() = *listing;
+            *resp.mutable_get_hosted_tables_resp() = *listing;
         }
 
-        ProtoServerResp<ProtoServer::Response> resp;
-        resp.data = std::move(out);
-        resp.client_id = subscription.client_id;
-        outs.emplace_back(std::move(resp));
+        out.emit(subscription.client_id, resp);
     }
 }
 
 std::string
 ProtoServer::make_derived_table(
+    const t_write_guard& guard,
     const proto::MakeTableReq& req,
-    const ServerResources::t_id& table_id,
     bool has_identity_options,
     t_backing_store backing_store,
-    std::vector<ProtoServerResp<ProtoServer::Response>>& outs,
-    std::shared_ptr<Table>& table
+    t_changed_tables& changed,
+    t_outbox& out,
+    std::shared_ptr<Table>& table,
+    std::shared_ptr<t_derived_source>& source
 ) {
     const auto& view_id = req.data().from_view();
-    if (!m_resources.has_view(view_id)) {
+    if (!m_resources.read()->has_view(view_id)) {
         return "View \"" + view_id + "\" does not exist";
     }
 
@@ -4234,19 +4461,15 @@ ProtoServer::make_derived_table(
         return "`index` and `limit` cannot be set on a Table made from a View";
     }
 
-    auto parent_id = m_resources.get_table_id_for_view(view_id);
-    auto parent = m_resources.get_table(parent_id);
-    auto root_id = _root_table_id(parent_id);
-    auto root = m_resources.get_table(root_id);
-    _process_table(root, root_id, outs);
+    const auto parent_id = m_resources.read()->get_table_id_for_view(view_id);
+    const auto parent = m_resources.read()->get_table(guard, parent_id);
+    const auto root_id = _root_table_id(guard, parent_id);
+    if (m_resources.read()->is_table_dirty(root_id)) {
+        flush(guard, root_id, changed, out);
+    }
 
-#ifdef PSP_PARALLEL_FOR
-    std::lock_guard<std::mutex> process_guard(
-        root->get_pool()->get_process_lock()
-    );
-#endif
-
-    auto source = m_resources.get_view(view_id)->make_derived_source(parent);
+    const auto view = m_resources.read()->get_view(guard, view_id);
+    source = view->make_derived_source(parent);
     t_schema schema = source->infer_schema();
     if (req.options().has_view_schema()) {
         std::vector<std::string> names;
@@ -4287,53 +4510,20 @@ ProtoServer::make_derived_table(
         backing_store
     );
 
-#ifdef PSP_PARALLEL_FOR
-    table->get_pool()->adopt_lock(*parent->get_pool());
-#endif
     source->attach(table);
-    m_derived_engine.register_table(view_id, table_id, source);
     return "";
 }
 
 ServerResources::t_id
-ProtoServer::_root_table_id(const ServerResources::t_id& table_id) {
+ProtoServer::_root_table_id(
+    const t_write_guard& guard, const ServerResources::t_id& table_id
+) const {
     ServerResources::t_id id = table_id;
-    while (auto view_id = m_derived_engine.parent_view_of(id)) {
-        id = m_resources.get_table_id_for_view(*view_id);
+    while (auto view_id = m_derived_engine.read()->parent_view_of(id)) {
+        id = m_resources.read()->get_table_id_for_view(*view_id);
     }
 
     return id;
-}
-
-void
-ProtoServer::_process_table_unchecked(
-    std::shared_ptr<Table>& table,
-    const ServerResources::t_id& table_id,
-    std::vector<ProtoServerResp<ProtoServer::Response>>& outs
-) {
-    auto table_ = table;
-#ifdef PSP_PARALLEL_FOR
-    std::lock_guard<std::mutex> process_guard(
-        table->get_pool()->get_process_lock()
-    );
-#endif
-    table->get_pool()->_process([this, &table_, &table_id, &outs](auto port_id) {
-        _notify_table(table_, table_id, port_id, outs);
-    });
-}
-
-void
-ProtoServer::_process_table(
-    std::shared_ptr<Table>& table,
-    const ServerResources::t_id& table_id,
-    std::vector<ProtoServerResp<ProtoServer::Response>>& outs
-) {
-    if (!m_resources.is_table_dirty(table_id)) {
-        return;
-    }
-
-    _process_table_unchecked(table, table_id, outs);
-    m_resources.mark_table_clean(table_id);
 }
 
 } // namespace perspective::server

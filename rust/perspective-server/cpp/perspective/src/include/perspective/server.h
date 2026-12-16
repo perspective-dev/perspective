@@ -14,12 +14,15 @@
 
 #include "perspective/base.h"
 #include "perspective/exports.h"
+#include "perspective/guarded.h"
 #include "perspective/join_engine.h"
 #include "perspective/derived_source.h"
 #include "perspective/raw_types.h"
 #include "perspective/schema.h"
+#include "perspective/table_group.h"
 #include "perspective/view.h"
 #include "perspective/view_config.h"
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -542,10 +545,6 @@ namespace server {
     };
 
     /**
-     * @brief ServerResources is a container for all the resources that the
-     * server requires.
-     */
-    /**
      * @brief The `Table`s derived from `View`s, and the sources feeding them.
      */
     class PERSPECTIVE_EXPORT DerivedTableEngine {
@@ -579,46 +578,124 @@ namespace server {
 
         std::multimap<t_id, t_id> m_view_to_tables;
         tsl::hopscotch_map<t_id, t_entry> m_tables;
-
-#ifdef PSP_PARALLEL_FOR
-        mutable std::shared_mutex m_lock;
-#endif
     };
 
+    /**
+     * @brief Decodes updates to a `Table`, which needs only its group's
+     * `t_ingest_guard`.
+     */
+    class PERSPECTIVE_EXPORT t_decoder {
+    public:
+        explicit t_decoder(std::shared_ptr<Table> table) :
+            m_table(std::move(table)) {}
+
+        bool is_derived() const;
+        std::unique_ptr<t_data_table>
+        decode_update(const proto::MakeTableData& data) const;
+        std::unique_ptr<t_data_table>
+        decode_replace(const proto::MakeTableData& data) const;
+        std::unique_ptr<t_data_table>
+        decode_remove(const proto::MakeTableData& data) const;
+
+    private:
+        std::shared_ptr<Table> m_table;
+    };
+
+    /**
+     * @brief ServerResources is a container for all the resources that the
+     * server requires, resolving each one only for a guard on its group.
+     */
     class PERSPECTIVE_EXPORT ServerResources {
     public:
         using t_id = std::string;
 
         /**
-         * @brief Store a table that will be fully managed by the server.
+         * @brief Store a table that will be fully managed by the server,
+         * returning whether `id` was free.
          *
          * @param table The table to store.
+         * @param group The group whose locks guard `table`.
          */
-        void host_table(const t_id& id, std::shared_ptr<Table> table);
+        [[nodiscard]]
+        bool host_table(
+            const t_id& id,
+            std::shared_ptr<Table> table,
+            const t_table_group_ptr& group
+        );
         void host_view(
+            const t_write_guard& guard,
             const std::uint32_t& client_id,
             const t_id& id,
             const t_id& table_id,
             std::shared_ptr<ErasedView> view
         );
 
-        std::shared_ptr<Table> get_table(const t_id& id);
-        std::shared_ptr<Table> get_table_for_view(const t_id& view_id);
-        t_id get_table_id_for_view(const t_id& view_id);
-        std::vector<t_id> get_view_ids(const t_id& table_id);
-        bool has_view(const t_id& id);
-        bool has_table(const t_id& id);
-        std::shared_ptr<ErasedView> get_view(const t_id& id);
-        std::vector<t_id> get_table_ids();
+        /**
+         * @brief The group guarding a table or view, which never changes.
+         */
+        t_table_group_ptr get_table_group(const t_id& id) const;
+        t_table_group_ptr get_view_group(const t_id& view_id) const;
 
-        void delete_view(const std::uint32_t& client_id, const t_id& id);
-        void delete_table(const t_id& id);
+        /**
+         * @brief The group guarding a table or view, or null if there is none.
+         */
+        t_table_group_ptr find_table_group(const t_id& id) const;
+        t_table_group_ptr find_view_group(const t_id& view_id) const;
+
+        std::shared_ptr<const Table>
+        get_table(const t_group_guard& guard, const t_id& id) const;
+        std::shared_ptr<Table>
+        get_table(const t_write_guard& guard, const t_id& id) const;
+
+        /**
+         * @brief The table `id` if it is hosted in `guard`'s group, or null.
+         */
+        std::shared_ptr<const Table>
+        find_table(const t_group_guard& guard, const t_id& id) const;
+        std::shared_ptr<Table>
+        find_table(const t_write_guard& guard, const t_id& id) const;
+
+        /**
+         * @brief The decoding half of table `id`.
+         */
+        t_decoder
+        get_decoder(const t_ingest_guard& guard, const t_id& id) const;
+
+        std::shared_ptr<const Table>
+        get_table_for_view(const t_group_guard& guard, const t_id& view_id)
+            const;
+        t_id get_table_id_for_view(const t_id& view_id) const;
+        std::vector<t_id> get_view_ids(const t_id& table_id) const;
+        bool has_view(const t_id& id) const;
+        bool has_table(const t_id& id) const;
+        std::shared_ptr<const ErasedView>
+        get_view(const t_group_guard& guard, const t_id& id) const;
+        std::shared_ptr<ErasedView>
+        get_view(const t_write_guard& guard, const t_id& id) const;
+        std::vector<t_id> get_table_ids() const;
+
+        /**
+         * @brief Forget a view and its subscriptions, returning it so that it
+         * is destroyed while `guard` is held but this container is not.
+         */
+        [[nodiscard]]
+        std::shared_ptr<ErasedView> delete_view(
+            const t_write_guard& guard,
+            const std::uint32_t& client_id,
+            const t_id& id
+        );
+
+        /**
+         * @brief Forget a table, returning it so that it is destroyed while
+         * this container is not held.
+         */
+        std::shared_ptr<Table> delete_table(const t_id& id);
 
         /**
          * @brief The metadata a table was created with, if any.
          */
         std::optional<proto::TableMetadata>
-        get_table_metadata(const t_id& table_id);
+        get_table_metadata(const t_id& table_id) const;
 
         /**
          * @brief Record a table's metadata, without empty descriptions.
@@ -637,68 +714,84 @@ namespace server {
          * @brief Fill `resp` with every hosted table, with its metadata when
          * `metadata` is set.
          */
-        void fill_hosted_tables(proto::GetHostedTablesResp* resp, bool metadata);
+        void fill_hosted_tables(proto::GetHostedTablesResp* resp, bool metadata)
+            const;
 
         // `on_update()`
         void create_view_on_update_sub(const t_id& view_id, Subscription sub);
-        std::vector<Subscription> get_view_on_update_sub(const t_id& view_id);
+        std::vector<Subscription> get_view_on_update_sub(const t_id& view_id
+        ) const;
         void remove_view_on_update_sub(
             const t_id& view_id, std::uint32_t sub_id, std::uint32_t client_id
         );
-        void drop_view_on_update_sub(const t_id& view_id);
 
         // `Table::on_delete()`
         void create_table_on_delete_sub(const t_id& table_id, Subscription sub);
-        std::vector<Subscription> get_table_on_delete_sub(const t_id& table_id);
+        std::vector<Subscription> get_table_on_delete_sub(const t_id& table_id
+        ) const;
         void remove_table_on_delete_sub(
             const t_id& table_id, std::uint32_t sub_id, std::uint32_t client_id
         );
 
         // `View::on_remove()`
         void create_view_on_remove_sub(const t_id& view_id, Subscription sub);
-        std::vector<Subscription> get_view_on_remove_sub(const t_id& view_id);
+        std::vector<Subscription> get_view_on_remove_sub(const t_id& view_id
+        ) const;
         void remove_view_on_remove_sub(
             const t_id& view_id, std::uint32_t sub_id, std::uint32_t client_id
         );
-        void drop_view_on_remove_sub(const t_id& view_id);
-        bool table_has_on_remove_subs(const t_id& table_id);
+        bool table_has_on_remove_subs(const t_id& table_id) const;
 
         // `View::on_delete()`
         void create_view_on_delete_sub(const t_id& view_id, Subscription sub);
-        std::vector<Subscription> get_view_on_delete_sub(const t_id& view_id);
+        std::vector<Subscription> get_view_on_delete_sub(const t_id& view_id
+        ) const;
         void remove_view_on_delete_sub(
             const t_id& view_id, std::uint32_t sub_id, std::uint32_t client_id
         );
-        void drop_view_on_delete_sub(const t_id& view_id);
 
         // `on_hosted_tables_update()`
         void create_on_hosted_tables_update_sub(Subscription sub);
-        std::vector<Subscription> get_on_hosted_tables_update_sub();
+        std::vector<Subscription> get_on_hosted_tables_update_sub() const;
         void remove_on_hosted_tables_update_sub(
             std::uint32_t sub_id, std::uint32_t client_id
         );
 
-        void mark_table_dirty(const t_id& id);
-        void mark_table_clean(const t_id& id);
-        void mark_all_tables_clean();
+        /**
+         * @brief Record that a table has committed updates which `poll()` has
+         * yet to process.
+         */
+        void mark_table_dirty(const t_write_guard& guard, const t_id& id);
+        void mark_table_clean(const t_write_guard& guard, const t_id& id);
+        bool is_table_dirty(const t_id& id) const;
+        std::vector<std::pair<t_id, t_table_group_ptr>>
+        get_dirty_tables() const;
 
-        std::vector<std::pair<std::shared_ptr<Table>, const std::string>>
-        get_dirty_tables();
-        bool is_table_dirty(const t_id& id);
-        void drop_client(std::uint32_t);
+        std::vector<t_id> get_client_view_ids(std::uint32_t client_id) const;
+        void drop_client_subs(std::uint32_t client_id);
 
-        std::uint32_t get_table_view_count(const t_id& table_id);
+        bool table_has_views(const t_id& table_id) const;
         void mark_table_deleted(
             const t_id& table_id, std::uint32_t client_id, std::uint32_t msg_id
         );
-        bool is_table_deleted(const t_id& table_id);
-        Subscription get_table_deleted_client(const t_id& table_id);
+
+        /**
+         * @brief The pending request to delete a table, once its last view is
+         * gone.
+         */
+        std::optional<Subscription> get_ready_delete(const t_id& table_id
+        ) const;
 
     protected:
+        struct t_hosted_table {
+            std::shared_ptr<Table> m_table;
+            t_table_group_ptr m_group;
+        };
+
         tsl::hopscotch_map<t_id, t_id> m_view_to_table;
         std::multimap<t_id, t_id> m_table_to_view;
         tsl::hopscotch_map<std::uint32_t, std::vector<t_id>> m_client_to_view;
-        tsl::hopscotch_map<t_id, std::shared_ptr<Table>> m_tables;
+        tsl::hopscotch_map<t_id, t_hosted_table> m_tables;
         tsl::hopscotch_map<t_id, std::shared_ptr<ErasedView>> m_views;
         tsl::hopscotch_map<t_id, proto::TableMetadata> m_table_metadata;
 
@@ -718,16 +811,78 @@ namespace server {
 
         tsl::hopscotch_set<t_id> m_dirty_tables;
         tsl::hopscotch_map<t_id, Subscription> m_deleted_tables;
-
-#ifdef PSP_PARALLEL_FOR
-        std::shared_mutex m_write_lock;
-#endif
     };
 
     template <typename A>
     struct PERSPECTIVE_EXPORT ProtoServerResp {
         A data;
         std::uint32_t client_id;
+    };
+
+    /**
+     * @brief Takes a serialized response for a client, returning whether it
+     * did, and must neither block nor call back into the server.
+     */
+    struct t_response_sink {
+        using t_enqueue =
+            bool (*)(void*, std::uint32_t, const char*, std::size_t);
+
+        t_enqueue m_enqueue = nullptr;
+        void* m_context = nullptr;
+    };
+
+    /**
+     * @brief Sends one call's responses, to the sink at once if it takes them,
+     * or else in a batch when the call returns.
+     */
+    class PERSPECTIVE_EXPORT t_outbox {
+    public:
+        explicit t_outbox(const t_response_sink& sink) : m_sink(sink) {}
+
+        void emit(std::uint32_t client_id, const proto::Response& resp);
+        std::vector<ProtoServerResp<std::string>> take();
+
+    private:
+        t_response_sink m_sink;
+        std::vector<ProtoServerResp<std::string>> m_batch;
+    };
+
+    /**
+     * @brief The tables changed by a call, which owes their joins a step once
+     * it has released every guard.
+     */
+    class t_changed_tables {
+    public:
+        t_changed_tables() = default;
+        t_changed_tables(t_changed_tables&&) = default;
+        t_changed_tables& operator=(t_changed_tables&&) = default;
+        t_changed_tables(const t_changed_tables&) = delete;
+        t_changed_tables& operator=(const t_changed_tables&) = delete;
+
+        void insert(const ServerResources::t_id& id);
+
+        const std::vector<ServerResources::t_id>&
+        ids() const {
+            return m_ids;
+        }
+
+    private:
+        std::vector<ServerResources::t_id> m_ids;
+    };
+
+    /**
+     * @brief When a `ProtoServer` applies the updates it has accepted.
+     */
+    enum t_update_mode : std::uint32_t {
+        /**
+         * In `poll()`, or before the next request which reads their table, so
+         * that updates made between polls are applied as one.
+         */
+        UPDATE_ON_POLL_OR_READ = 0,
+        /** Only in `poll()`. */
+        UPDATE_ON_POLL = 1,
+        /** Before the request which made them returns. */
+        UPDATE_IMMEDIATELY = 2
     };
 
     class PERSPECTIVE_EXPORT ProtoServer {
@@ -740,8 +895,8 @@ namespace server {
          * server's `version`, `server_name` and `server_metadata`, merged into
          * every `GetFeaturesResp`.
          */
-        ProtoServer(bool realtime_mode, const std::string& identity) :
-            m_realtime_mode(realtime_mode) {
+        ProtoServer(t_update_mode update_mode, const std::string& identity) :
+            m_update_mode(update_mode) {
             m_identity.ParseFromString(identity);
         }
         std::uint32_t new_session();
@@ -754,14 +909,78 @@ namespace server {
         const char* residency_victim_fname(std::size_t i);
         void residency_commit();
 
+        /**
+         * @brief Set where responses are sent, before the first request.
+         */
+        void set_response_sink(const t_response_sink& sink);
+
     private:
-        void handle_process_table(
-            const Request& req,
-            std::vector<ProtoServerResp<ProtoServer::Response>>& proto_resp
+        /**
+         * @brief Run `f`, emitting an error response for `client_id` if it
+         * throws.
+         */
+        template <typename F>
+        static void report_errors(
+            t_outbox& out,
+            std::uint32_t client_id,
+            std::uint32_t msg_id,
+            const std::string& entity_id,
+            F&& f
         );
 
-        std::vector<ProtoServerResp<Response>>
-        _handle_request(std::uint32_t client_id, Request&& req);
+        void _handle_request(
+            std::uint32_t client_id,
+            Request&& req,
+            t_changed_tables& changed,
+            t_outbox& out
+        );
+
+        void _handle_registry_request(
+            std::uint32_t client_id, const Request& req, t_outbox& out
+        );
+
+        void _handle_read_request(
+            const t_read_guard& guard,
+            std::uint32_t client_id,
+            const Request& req,
+            t_outbox& out
+        );
+
+        void _handle_write_request(
+            const t_write_guard& guard,
+            std::uint32_t client_id,
+            const Request& req,
+            t_outbox& out
+        );
+
+        /**
+         * @brief Handle a request whose table or view may already be deleted,
+         * in which case `guard` is null.
+         */
+        void _handle_unchecked_request(
+            const t_write_guard* guard,
+            std::uint32_t client_id,
+            const Request& req,
+            t_outbox& out
+        );
+
+        void _handle_ingest_request(
+            std::uint32_t client_id,
+            const Request& req,
+            t_changed_tables& changed,
+            t_outbox& out
+        );
+
+        void _handle_make_table_request(
+            std::uint32_t client_id,
+            Request&& req,
+            t_changed_tables& changed,
+            t_outbox& out
+        );
+
+        void _handle_make_join_table_request(
+            std::uint32_t client_id, const Request& req, t_outbox& out
+        );
 
         /**
          * @brief A parsed `proto::ViewConfig`, shared by `TableMakeViewReq`
@@ -774,72 +993,101 @@ namespace server {
             bool is_unit_context;
         };
 
-        BuiltViewConfig build_view_config(
+        static BuiltViewConfig build_view_config(
             const std::shared_ptr<Table>& table, const proto::ViewConfig& cfg
         );
 
-        std::vector<ProtoServerResp<Response>> _poll();
-
-        void _process_table(
-            std::shared_ptr<Table>& table,
+        /**
+         * @brief Process a table's committed updates and notify its views,
+         * adding it and every derived table it steps to `changed`.
+         */
+        void flush(
+            const t_write_guard& guard,
             const ServerResources::t_id& table_id,
-            std::vector<ProtoServerResp<Response>>& outs
+            t_changed_tables& changed,
+            t_outbox& out
         );
+
+        /**
+         * @brief Process the updates which `table_id` is still owed, if any.
+         */
+        void _flush_pending(
+            const ServerResources::t_id& table_id,
+            t_changed_tables& changed,
+            t_outbox& out
+        );
+
+        /**
+         * @brief Recompute every join downstream of `changed`, which must not
+         * be called while holding any guard.
+         */
+        void step_joins(t_changed_tables&& changed, t_outbox& out);
+
+        void _step_join(
+            const ServerResources::t_id& join_id,
+            t_join& join,
+            t_changed_tables& changed,
+            t_outbox& out
+        );
+
+        void _mark_changed(
+            const t_write_guard& guard,
+            const ServerResources::t_id& table_id,
+            t_changed_tables& changed
+        ) const;
 
         /**
          * @brief Emit the `on_update` and `on_remove` responses owed by the
          * views of a table that just stepped, then step its derived tables.
          */
         void _notify_table(
-            std::shared_ptr<Table>& table,
+            const t_write_guard& guard,
+            const std::shared_ptr<Table>& table,
             const ServerResources::t_id& table_id,
             t_uindex port_id,
-            std::vector<ProtoServerResp<Response>>& outs
+            t_changed_tables& changed,
+            t_outbox& out
         );
 
         /**
          * @brief The id of the non-derived table at the root of `table_id`'s
          * chain of derived tables.
          */
-        ServerResources::t_id
-        _root_table_id(const ServerResources::t_id& table_id);
+        ServerResources::t_id _root_table_id(
+            const t_write_guard& guard, const ServerResources::t_id& table_id
+        ) const;
 
         /**
          * @brief Push a notification to every `on_hosted_tables_update`
          * subscription.
          */
-        void notify_hosted_tables_update(std::vector<ProtoServerResp<Response>>& outs
-        );
+        void notify_hosted_tables_update(t_outbox& out) const;
 
         /**
          * @brief Create the read-only `Table` for a `from_view` request,
          * returning an error message on failure.
          */
         std::string make_derived_table(
+            const t_write_guard& guard,
             const proto::MakeTableReq& req,
-            const ServerResources::t_id& table_id,
             bool has_identity_options,
             t_backing_store backing_store,
-            std::vector<ProtoServerResp<Response>>& outs,
-            std::shared_ptr<Table>& table
-        );
-
-        void _process_table_unchecked(
+            t_changed_tables& changed,
+            t_outbox& out,
             std::shared_ptr<Table>& table,
-            const ServerResources::t_id& table_id,
-            std::vector<ProtoServerResp<Response>>& outs
+            std::shared_ptr<t_derived_source>& source
         );
 
-        static std::uint32_t m_client_id;
-        bool m_realtime_mode;
+        static std::atomic<std::uint32_t> m_client_id;
+        t_update_mode m_update_mode;
         proto::GetFeaturesResp m_identity;
         std::atomic<std::chrono::high_resolution_clock::time_point>
             m_cpu_time_start;
         std::atomic<long long> m_cpu_time;
-        ServerResources m_resources;
-        JoinEngine m_join_engine;
-        DerivedTableEngine m_derived_engine;
-        t_computed_expression_parser m_computed_expression_parser;
+        t_response_sink m_sink;
+        t_guarded<ServerResources> m_resources;
+        t_guarded<JoinEngine> m_join_engine;
+        t_guarded<DerivedTableEngine> m_derived_engine;
     };
 
 } // namespace server
