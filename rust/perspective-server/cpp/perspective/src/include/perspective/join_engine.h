@@ -17,6 +17,7 @@
 #include "perspective/scalar.h"
 #include "perspective/schema.h"
 #include "perspective/table.h"
+#include "perspective/table_group.h"
 #include <map>
 #include <memory>
 #include <string>
@@ -50,51 +51,65 @@ struct JoinCache {
     bool valid = false;
 };
 
+/**
+ * @brief A join table's definition, the groups `t_join_guard` locks to
+ * recompute it, and its cached right-side index.
+ */
+struct t_join {
+    JoinDef def;
+    t_table_group_ptr left_group;
+    t_table_group_ptr right_group;
+    t_table_group_ptr join_group;
+    JoinCache cache;
+};
+
 class PERSPECTIVE_EXPORT JoinEngine {
 public:
     using t_id = std::string;
 
-    void register_join(
-        const t_id& join_table_id,
-        const t_id& left_table_id,
-        const t_id& right_table_id,
-        const std::string& on_column,
-        const std::string& right_on_column,
-        proto::JoinType join_type
-    );
-
+    void register_join(const t_id& join_table_id, std::shared_ptr<t_join> join);
     void unregister_join(const t_id& join_table_id);
     bool is_join_table(const t_id& id) const;
     std::vector<t_id> get_dependent_join_tables(const t_id& source_table_id
     ) const;
-    const JoinDef& get_join_def(const t_id& join_table_id) const;
 
-    MakeJoinResult make_join_table(
-        const std::string& on_column,
-        const std::string& right_on_column,
-        proto::JoinType join_type,
-        const std::shared_ptr<Table>& left_table,
-        const std::shared_ptr<Table>& right_table
+    /**
+     * @brief The join hosted as `join_table_id`, or null.
+     */
+    std::shared_ptr<t_join> get_join(const t_id& join_table_id) const;
+
+    /**
+     * @brief Drop the cached index of each join with `source_table_id` on its
+     * right, which `guard` proves no recompute is reading.
+     */
+    void invalidate_right_index(
+        const t_write_guard& guard, const t_id& source_table_id
+    ) const;
+
+    static MakeJoinResult make_join_table(
+        const JoinDef& def, const Table& left_table, const Table& right_table
     );
 
-    void recompute(
-        const t_id& join_table_id,
-        const std::shared_ptr<Table>& left_table,
-        const std::shared_ptr<Table>& right_table,
-        const std::shared_ptr<Table>& join_table,
-        bool left_changed = true,
-        bool right_changed = true
+    /**
+     * @brief Replace `join_table`'s rows from its sources' current state,
+     * while `guard` locks all three.
+     */
+    static void recompute(
+        const t_join_guard& guard,
+        t_join& join,
+        const Table& left_table,
+        const Table& right_table,
+        Table& join_table
     );
 
 private:
-    void build_right_index(
+    static void build_right_index(
         JoinCache& cache,
-        const std::shared_ptr<Table>& right_table,
+        const Table& right_table,
         const std::string& on_column
     );
 
-    tsl::hopscotch_map<t_id, JoinDef> m_join_defs;
-    tsl::hopscotch_map<t_id, JoinCache> m_caches;
+    tsl::hopscotch_map<t_id, std::shared_ptr<t_join>> m_joins;
     std::multimap<t_id, t_id> m_table_to_join_tables;
 };
 

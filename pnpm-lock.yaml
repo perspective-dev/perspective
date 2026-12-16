@@ -1192,6 +1192,15 @@ importers:
       perspective-5-10-0:
         specifier: npm:@perspective-dev/client@5.10.0
         version: '@perspective-dev/client@5.10.0(@clickhouse/client-web@1.25.0)(@duckdb/duckdb-wasm@1.32.0)'
+      perspective-5-11-0:
+        specifier: npm:@perspective-dev/client@5.11.0
+        version: '@perspective-dev/client@5.11.0(@clickhouse/client-web@1.25.0)(@duckdb/duckdb-wasm@1.32.0)'
+      perspective-5-12-0:
+        specifier: npm:@perspective-dev/client@5.12.0
+        version: '@perspective-dev/client@5.12.0(@clickhouse/client-web@1.25.0)(@duckdb/duckdb-wasm@1.32.0)'
+      perspective-5-13-0:
+        specifier: npm:@perspective-dev/client@5.13.0
+        version: '@perspective-dev/client@5.13.0(@clickhouse/client-web@1.25.0)(@duckdb/duckdb-wasm@1.32.0)'
       perspective-5-2-0:
         specifier: npm:@perspective-dev/client@5.2.0
         version: '@perspective-dev/client@5.2.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)'
@@ -2040,6 +2049,42 @@ packages:
       '@duckdb/duckdb-wasm':
         optional: true
 
+  '@perspective-dev/client@5.11.0':
+    resolution: {integrity: sha512-nwOoWj+w2272J0io1MlVdz7AyXh8U5I+w78z/zMxYjssjRBbgR0nyh5Tkqeaq0gFVy6xwJqNcee5shRBao6FCg==}
+    engines: {node: '>=22.12 <27'}
+    peerDependencies:
+      '@clickhouse/client-web': ^1.12.0
+      '@duckdb/duckdb-wasm': ^1.30.0
+    peerDependenciesMeta:
+      '@clickhouse/client-web':
+        optional: true
+      '@duckdb/duckdb-wasm':
+        optional: true
+
+  '@perspective-dev/client@5.12.0':
+    resolution: {integrity: sha512-C6nL/c4ZOK3Cg3jArxkxpRALJzLgithRBA9xHcvneDIM9ZHII6wFOh21WPngUWMwGfyR1NIBZLbohJBzdJQ1jA==}
+    engines: {node: '>=22.12 <27'}
+    peerDependencies:
+      '@clickhouse/client-web': ^1.12.0
+      '@duckdb/duckdb-wasm': ^1.30.0
+    peerDependenciesMeta:
+      '@clickhouse/client-web':
+        optional: true
+      '@duckdb/duckdb-wasm':
+        optional: true
+
+  '@perspective-dev/client@5.13.0':
+    resolution: {integrity: sha512-NCdnZjS+xyOJtljkpoDVrRMW1c0XynpIoBRqxCBLyrH4XG64guz+MvotGOmO2LZg2jUuPeblzcyCKuLDfkbEJA==}
+    engines: {node: '>=22.12 <27'}
+    peerDependencies:
+      '@clickhouse/client-web': ^1.12.0
+      '@duckdb/duckdb-wasm': ^1.30.0
+    peerDependenciesMeta:
+      '@clickhouse/client-web':
+        optional: true
+      '@duckdb/duckdb-wasm':
+        optional: true
+
   '@perspective-dev/client@5.2.0':
     resolution: {integrity: sha512-zkJmJFwdw0wMREoJt8gUJyCsflzi7s7Yc8ZtUCOLE9XB6fdyxJmDB99cxO3Q+hno/57kLsz8VNoz8XSm6PZNrg==}
 
@@ -2117,6 +2162,15 @@ packages:
 
   '@perspective-dev/server@5.10.0':
     resolution: {integrity: sha512-B58SndoZJRdOSEekLeFSYaixgIHErcnmFixeBeRnP4tXXrAwBe5D8Oyy+HAeyvkwwEWFbh6O+68Qmzfe4rEHFA==}
+
+  '@perspective-dev/server@5.11.0':
+    resolution: {integrity: sha512-OQXCPxIoCd668HSw6SRdbfZ8RygPAxlno4YE4fP8YqL++LOjMEA8bSyQryzh+VrO1JYWIb3N5bGfsRxjzZ3mEg==}
+
+  '@perspective-dev/server@5.12.0':
+    resolution: {integrity: sha512-0FILTeRSxRTMt+DuYhVwQXgxajeNRJYXoHTS7bDvY2rWoKmw8CQpjvR3yBAjgGgmlkkV3nIvUgSHHafXQgsjrg==}
+
+  '@perspective-dev/server@5.13.0':
+    resolution: {integrity: sha512-u+VF/PbFELB2AwT1IX/XATMWRmKXUYEwVt4+KX96XYXYOSMap/Z2y3c9jGK1uZvkNjD9Frjdeg8vy446GBg3NQ==}
 
   '@perspective-dev/server@5.2.0':
     resolution: {integrity: sha512-WRBiokT2/BYM8Ipe7Dg1/2UYNb01Vsox79KBfFVI800VmwdId0GdqI95zufN5ZoFffeBfri1sr3S3AShBRFXKA==}
@@ -5944,6 +5998,42 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@perspective-dev/client@5.11.0(@clickhouse/client-web@1.25.0)(@duckdb/duckdb-wasm@1.32.0)':
+    dependencies:
+      '@perspective-dev/server': 5.11.0
+      stoppable: 1.1.0
+      ws: 8.23.1
+    optionalDependencies:
+      '@clickhouse/client-web': 1.25.0
+      '@duckdb/duckdb-wasm': 1.32.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@perspective-dev/client@5.12.0(@clickhouse/client-web@1.25.0)(@duckdb/duckdb-wasm@1.32.0)':
+    dependencies:
+      '@perspective-dev/server': 5.12.0
+      stoppable: 1.1.0
+      ws: 8.23.1
+    optionalDependencies:
+      '@clickhouse/client-web': 1.25.0
+      '@duckdb/duckdb-wasm': 1.32.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@perspective-dev/client@5.13.0(@clickhouse/client-web@1.25.0)(@duckdb/duckdb-wasm@1.32.0)':
+    dependencies:
+      '@perspective-dev/server': 5.13.0
+      stoppable: 1.1.0
+      ws: 8.23.1
+    optionalDependencies:
+      '@clickhouse/client-web': 1.25.0
+      '@duckdb/duckdb-wasm': 1.32.0
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
   '@perspective-dev/client@5.2.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
       '@perspective-dev/server': 5.2.0
@@ -6057,6 +6147,12 @@ snapshots:
   '@perspective-dev/server@5.1.0': {}
 
   '@perspective-dev/server@5.10.0': {}
+
+  '@perspective-dev/server@5.11.0': {}
+
+  '@perspective-dev/server@5.12.0': {}
+
+  '@perspective-dev/server@5.13.0': {}
 
   '@perspective-dev/server@5.2.0': {}
 

@@ -81,7 +81,13 @@ impl Server {
         options: perspective_client::ServerInitOptions,
     ) -> Self {
         let identity = prost::Message::encode_to_vec(&options.features_template());
-        let server = Arc::new(ffi::Server::new(on_poll_request.is_some(), &identity));
+        let update_mode = if on_poll_request.is_some() {
+            ffi::UpdateMode::OnPoll
+        } else {
+            ffi::UpdateMode::Immediately
+        };
+
+        let server = Arc::new(ffi::Server::new(update_mode, &identity));
         let callbacks = Arc::default();
         Self {
             server,
@@ -113,6 +119,27 @@ impl Server {
         LocalSession {
             id,
             server,
+            closed: false,
+        }
+    }
+
+    /// Create a [`Session`] whose responses are passed to `queue` in the order
+    /// the [`Server`] produced them, even when other sessions' requests run
+    /// concurrently.
+    ///
+    /// # Arguments
+    ///
+    /// - `queue` - Called while the [`Server`] is locked, so it must only hand
+    ///   off the message, and must neither block nor call the [`Server`].
+    pub fn new_session_with_queue<F>(&self, queue: F) -> LocalSession
+    where
+        F: Fn(&[u8]) + Send + Sync + 'static,
+    {
+        let id = self.server.new_session();
+        self.server.set_response_queue(id, Arc::new(queue));
+        LocalSession {
+            id,
+            server: self.clone(),
             closed: false,
         }
     }

@@ -20,8 +20,7 @@
 
 namespace perspective {
 
-bool g_residency_active = false;
-std::uint64_t g_residency_tick = 0;
+std::atomic<std::uint64_t> g_residency_tick = 0;
 
 t_residency_manager&
 t_residency_manager::inst() {
@@ -39,6 +38,12 @@ void
 t_residency_manager::unregister_store(t_lstore* store) {
     std::lock_guard<std::mutex> lk(m_mutex);
     m_stores.erase(store);
+    std::replace(
+        m_pending.begin(),
+        m_pending.end(),
+        store,
+        static_cast<t_lstore*>(nullptr)
+    );
 }
 
 // Default residency budget (bytes) for WASM when `PSP_MEMORY_BUDGET` is unset.
@@ -52,54 +57,44 @@ t_residency_manager::unregister_store(t_lstore* store) {
 #define PSP_WASM_MEMORY_BUDGET (1024ull * 1024ull * 1024ull) // 1 GiB
 #endif
 
-void
-t_residency_manager::refresh_config() {
-    std::size_t budget = 0;
+std::size_t
+t_residency_manager::configured_budget() {
     const char* budget_env = std::getenv("PSP_MEMORY_BUDGET");
     if (budget_env != nullptr) {
-        budget = static_cast<std::size_t>(std::strtoull(budget_env, nullptr, 10));
+        return static_cast<std::size_t>(
+            std::strtoull(budget_env, nullptr, 10)
+        );
     }
+
 #ifdef PSP_ENABLE_WASM
-    else {
-        budget = static_cast<std::size_t>(PSP_WASM_MEMORY_BUDGET);
-    }
+    return static_cast<std::size_t>(PSP_WASM_MEMORY_BUDGET);
+#else
+    return 0;
 #endif
-
-    bool was_active = g_residency_active;
-    m_budget = budget;
-    g_residency_active = budget > 0;
-
-    // If residency was just disabled, restore every evicted store so the lazy
-    // `ensure_resident()` hook (
-    // now a no-op) never sees a null `m_base`.
-    if (was_active && !g_residency_active) {
-        for (auto* store : m_stores) {
-            store->restore();
-        }
-    }
 }
 
-std::size_t
-t_residency_manager::resident_bytes() {
-    std::lock_guard<std::mutex> lk(m_mutex);
-    std::size_t total = 0;
-    for (auto* store : m_stores) {
-        if (store->is_resident()) {
-            total += store->capacity();
-        }
-    }
+void
+t_residency_manager::note_resident(std::int64_t delta) {
+    m_resident_bytes += delta;
+}
 
-    return total;
+t_request_scope
+t_residency_manager::enter_request() {
+#ifdef PSP_PARALLEL_FOR
+    return t_request_scope(m_gate);
+#else
+    return t_request_scope();
+#endif
 }
 
 std::size_t
 t_residency_manager::prepare() {
-    refresh_config();
+    m_budget = configured_budget();
     std::lock_guard<std::mutex> lk(m_mutex);
     m_pending.clear();
     m_pending_fnames.clear();
 
-    if (!g_residency_active) {
+    if (m_budget == 0) {
         return 0;
     }
 
@@ -155,8 +150,10 @@ t_residency_manager::commit() {
     {
         std::lock_guard<std::mutex> lk(m_mutex);
         for (auto* store : m_pending) {
-            store->evict();
-            ++m_evictions;
+            if (store != nullptr) {
+                store->evict();
+                ++m_evictions;
+            }
         }
 
         n = m_pending.size();
@@ -171,7 +168,19 @@ t_residency_manager::commit() {
 
 void
 t_residency_manager::safepoint() {
-    std::lock_guard<std::mutex> lk(m_safepoint_mutex);
+    const auto budget = configured_budget();
+    if (budget == 0) {
+        return;
+    }
+
+    if (m_resident_bytes.load() <= static_cast<std::int64_t>(budget)) {
+        g_residency_tick = ++m_tick;
+        return;
+    }
+
+#ifdef PSP_PARALLEL_FOR
+    std::unique_lock<std::shared_mutex> gate(m_gate);
+#endif
     prepare();
     commit();
 }

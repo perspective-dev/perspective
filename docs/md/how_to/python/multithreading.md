@@ -1,9 +1,19 @@
 # Multi-threading
 
-Perspective's API is thread-safe, so methods may be called from different
-threads without additional consideration for safety/exclusivity/correctness. All
-`perspective.Client` and `perspective.Server` API methods release the GIL, which
-can be exploited for parallelism.
+Perspective's API is thread-safe, so methods may be called from different threads without additional consideration for safety/exclusivity/correctness. All `perspective.Client` and `perspective.Server` API methods release the GIL, which can be exploited for parallelism.
+
+Each `Table` in a `perspective.Server` has its own reader/writer lock, shared with any `Table` made from one of its `View`s:
+
+- Reads, such as `View.to_arrow` and `Table.size`, run in parallel with each other, and with any work on other `Table`s.
+- `Table.update`, `Table.remove` and `Table.replace` decode their input while reads continue, then block that `Table`'s reads while the change is applied to it and its `View`s. A `Table` applies one update at a time.
+- `Table.view`, `View.delete` and other calls which change a `Table`'s `View`s also block its reads while they run.
+- A join `Table` is recomputed after each update to one of its sources, which blocks updates to both sources but not reads of them.
+
+Once `Table.update` returns, the update is visible to every reader of that `Table`, unless the `Server` was given [`on_poll_request`](#on_poll_request). It is also visible through join `Table`s when `Table.update` was called on an in-process `Client`; over a WebSocket, a join may update just after the call returns.
+
+### Callback order
+
+`View.on_update` callbacks run on whichever thread made the update. When several threads update the same `Table`, two callbacks for the same `View` may run at the same time or out of order. Clients connected through one of the [server handlers](#server-handlers) receive their messages in order.
 
 Interally, `perspective.Server` also dispatches to a thread pool for some
 operations, enabling better parallelism and overall better query performance.

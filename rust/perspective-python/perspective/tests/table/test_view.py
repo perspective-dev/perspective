@@ -2547,6 +2547,12 @@ class TestView(object):
 
     # expand/collapse
 
+    def test_on_update_of_a_deleted_view_is_an_error(self):
+        view = Table({"a": [1]}).view()
+        view.delete()
+        with raises(Exception, match="View not found"):
+            view.on_update(lambda *args: None)
+
     def test_view_collapse_one(self):
         data = [{"a": 1, "b": 2}, {"a": 3, "b": 4}]
         tbl = Table(data)

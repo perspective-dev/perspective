@@ -259,7 +259,7 @@ public:
 
     std::uint64_t
     residency_tick() const {
-        return m_residency_tick;
+        return m_residency_tick.load(std::memory_order_relaxed);
     }
 
     // Lazily restore an evicted store on access. Called at the top of every
@@ -271,10 +271,14 @@ public:
     inline void
     ensure_resident() {
         if (m_backing_store == BACKING_STORE_DISK) {
-            if (m_base == nullptr) {
+            if (m_resident_bytes.load(std::memory_order_acquire) == 0) {
                 restore();
             }
-            m_residency_tick = g_residency_tick;
+
+            m_residency_tick.store(
+                g_residency_tick.load(std::memory_order_relaxed),
+                std::memory_order_relaxed
+            );
         }
     }
 
@@ -293,6 +297,7 @@ private:
     t_handle create_file();
     // NOLINTNEXTLINE
     void* create_mapping();
+    void set_resident_bytes(t_uindex bytes);
     void resize_mapping(t_uindex cap_new);
     void destroy_mapping();
 
@@ -315,7 +320,13 @@ private:
     double m_resize_factor;
     t_uindex m_version;
     bool m_from_recipe;
-    std::uint64_t m_residency_tick = 0;
+    std::atomic<std::uint64_t> m_residency_tick = 0;
+
+    /**
+     * @brief The mapped size of a `BACKING_STORE_DISK` store, which publishes
+     * `m_base` to other readers when it is restored.
+     */
+    std::atomic<t_uindex> m_resident_bytes = 0;
 
 #ifdef PSP_MPROTECT
     // size of padding + size of fields above

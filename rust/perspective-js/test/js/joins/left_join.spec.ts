@@ -48,6 +48,27 @@ import perspective from "../perspective_client.ts";
             await left.delete();
         });
 
+        test("a join is current after its source is read during an update", async function () {
+            const left = await perspective.table([{ id: 1, x: 1 }], {
+                index: "id",
+            });
+
+            const right = await perspective.table([{ id: 1, y: "a" }]);
+            const joined = await perspective.join(left, right, "id", {
+                join_type: "left",
+            });
+
+            const view = await joined.view();
+            const update = left.update([{ id: 1, x: 2 }]);
+            const size = left.size();
+            await Promise.all([update, size]);
+            expect(await view.to_json()).toEqual([{ id: 1, x: 2, y: "a" }]);
+            await view.delete();
+            await joined.delete();
+            await right.delete();
+            await left.delete();
+        });
+
         test("left join includes unmatched left rows with nulls", async function () {
             const left = await perspective.table([
                 { id: 1, x: 10 },

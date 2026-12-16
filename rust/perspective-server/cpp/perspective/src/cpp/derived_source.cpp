@@ -283,9 +283,6 @@ t_derived_source::attach(const std::shared_ptr<Table>& child) {
 
 bool
 t_derived_source::step(bool notify) {
-#ifdef PSP_PARALLEL_FOR
-    PSP_WRITE_LOCK(*m_child->get_pool()->get_lock());
-#endif
     bool full = take_replaced() || !m_attached;
     auto gnode = m_child->get_gnode();
     if (full && m_attached) {

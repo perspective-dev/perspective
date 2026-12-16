@@ -79,13 +79,8 @@ impl PyConnectionQueue {
 
         self.sender.close_channel();
     }
-}
 
-impl SessionHandler for PyConnectionQueue {
-    async fn send_response<'a>(
-        &'a mut self,
-        msg: &'a [u8],
-    ) -> Result<(), perspective_server::ServerError> {
+    fn push(&self, msg: &[u8]) {
         let queued = self.state.queued.fetch_add(msg.len(), Ordering::AcqRel) + msg.len();
         if queued > self.state.max_queued && queued != msg.len() {
             self.fail(format!(
@@ -95,8 +90,6 @@ impl SessionHandler for PyConnectionQueue {
         } else {
             let _ = self.sender.unbounded_send(msg.to_vec());
         }
-
-        Ok(())
     }
 }
 
@@ -160,8 +153,9 @@ impl PySession {
             state: state.clone(),
         };
 
+        let responses = connection.clone();
         let session = Arc::new(std::sync::RwLock::new(Some(
-            server.new_session(connection.clone()).block_on(),
+            server.new_session_with_queue(move |msg| responses.push(msg)),
         )));
 
         let queue = SessionQueue {

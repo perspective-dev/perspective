@@ -2426,20 +2426,20 @@ vlookup::operator()(t_parameter_list parameters) {
     return rval;
 }
 
-// Set up random number generator
-std::default_random_engine random::RANDOM_ENGINE = std::default_random_engine();
-std::uniform_real_distribution<double> random::DISTRIBUTION =
-    std::uniform_real_distribution<double>(0, 1);
-
 random::random() : exprtk::igeneric_function<t_tscalar>("Z") {}
 
 random::~random() = default;
 
 t_tscalar
 random::operator()(t_parameter_list parameters) {
+    static thread_local std::default_random_engine engine;
+    static thread_local std::uniform_real_distribution<double> distribution(
+        0, 1
+    );
+
     t_tscalar rval;
     rval.clear();
-    rval.set(random::DISTRIBUTION(random::RANDOM_ENGINE));
+    rval.set(distribution(engine));
     return rval;
 }
 } // namespace perspective::computed_function

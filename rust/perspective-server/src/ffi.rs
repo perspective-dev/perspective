@@ -10,6 +10,55 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::sync::{Arc, RwLock};
+
+/// When a [`Server`] applies the updates it has accepted.
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub enum UpdateMode {
+    /// Only in [`Server::poll`].
+    OnPoll = 1,
+    /// Before the request which made them returns.
+    Immediately = 2,
+}
+
+/// Takes ownership of a copy of a response, and must neither block nor call
+/// back into the [`Server`].
+pub type ResponseQueue = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
+type ResponseQueues = RwLock<HashMap<u32, ResponseQueue>>;
+
+type EnqueueResponse = extern "C" fn(*mut c_void, u32, *const u8, usize) -> bool;
+
+extern "C" fn enqueue_response(
+    queues: *mut c_void,
+    client_id: u32,
+    data: *const u8,
+    len: usize,
+) -> bool {
+    let queues = unsafe { &*(queues as *const ResponseQueues) };
+    let queue = queues
+        .read()
+        .unwrap_or_else(|x| x.into_inner())
+        .get(&client_id)
+        .cloned();
+
+    match queue {
+        Some(queue) => {
+            queue(if len == 0 {
+                &[]
+            } else {
+                unsafe { std::slice::from_raw_parts(data, len) }
+            });
+
+            true
+        },
+        None => false,
+    }
+}
+
 #[repr(C, packed)]
 pub struct CppResponse {
     data_ptr: usize,
@@ -27,10 +76,11 @@ unsafe extern "C" {
     fn psp_alloc(size: usize) -> *mut u8;
     fn psp_free(ptr: *const u8);
     fn psp_new_server(
-        realtime_mode: bool,
+        update_mode: UpdateMode,
         identity_ptr: *const u8,
         identity_len: usize,
     ) -> *const u8;
+    fn psp_set_response_sink(server: *const u8, enqueue: EnqueueResponse, queues: *mut c_void);
     fn psp_new_session(server: *const u8) -> u32;
     fn psp_delete_server(server: *const u8);
     fn psp_handle_request(
@@ -129,35 +179,55 @@ impl Drop for Request {
     }
 }
 
-pub struct Server(*const u8);
+pub struct Server {
+    server: *const u8,
+    queues: Arc<ResponseQueues>,
+}
 
 impl Server {
     /// `identity` is a serialized `GetFeaturesResp` of this server's
     /// handshake fields.
-    pub fn new(realtime_mode: bool, identity: &[u8]) -> Self {
-        Server(unsafe { psp_new_server(realtime_mode, identity.as_ptr(), identity.len()) })
+    pub fn new(update_mode: UpdateMode, identity: &[u8]) -> Self {
+        let queues = Arc::<ResponseQueues>::default();
+        let server = unsafe { psp_new_server(update_mode, identity.as_ptr(), identity.len()) };
+        let context = Arc::as_ptr(&queues) as *mut c_void;
+        unsafe { psp_set_response_sink(server, enqueue_response, context) };
+        Server { server, queues }
     }
 
     pub fn new_session(&self) -> u32 {
-        unsafe { psp_new_session(self.0) }
+        unsafe { psp_new_session(self.server) }
+    }
+
+    /// Send `session_id`'s responses to `queue` as they are produced, instead
+    /// of returning them in a [`ResponseBatch`].
+    pub fn set_response_queue(&self, session_id: u32, queue: ResponseQueue) {
+        self.queues
+            .write()
+            .unwrap_or_else(|x| x.into_inner())
+            .insert(session_id, queue);
     }
 
     pub fn handle_request(&self, client_id: u32, request: &Request) -> ResponseBatch {
-        unsafe { psp_handle_request(self.0, client_id, request.0, request.1) }
+        unsafe { psp_handle_request(self.server, client_id, request.0, request.1) }
     }
 
     pub fn poll(&self) -> ResponseBatch {
-        unsafe { psp_poll(self.0) }
+        unsafe { psp_poll(self.server) }
     }
 
     pub fn close_session(&self, session_id: u32) {
-        unsafe { psp_close_session(self.0, session_id) }
+        unsafe { psp_close_session(self.server, session_id) }
+        self.queues
+            .write()
+            .unwrap_or_else(|x| x.into_inner())
+            .remove(&session_id);
     }
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
-        unsafe { psp_delete_server(self.0) }
+        unsafe { psp_delete_server(self.server) }
     }
 }
 

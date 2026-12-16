@@ -451,11 +451,6 @@ namespace computed_function {
         ~random();
 
         t_tscalar operator()(t_parameter_list parameters);
-
-        // faster unit lookups, since we are calling this lookup in a tight
-        // loop.
-        static std::default_random_engine RANDOM_ENGINE;
-        static std::uniform_real_distribution<double> DISTRIBUTION;
     };
 
 } // end namespace computed_function

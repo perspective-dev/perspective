@@ -184,28 +184,21 @@ copy_join_key_fallback(
 
 void
 JoinEngine::register_join(
-    const t_id& join_table_id,
-    const t_id& left_table_id,
-    const t_id& right_table_id,
-    const std::string& on_column,
-    const std::string& right_on_column,
-    proto::JoinType join_type
+    const t_id& join_table_id, std::shared_ptr<t_join> join
 ) {
-    auto effective_right_on = right_on_column.empty() ? on_column : right_on_column;
-    JoinDef def{left_table_id, right_table_id, on_column, effective_right_on, join_type};
-    m_join_defs.emplace(join_table_id, def);
-    m_table_to_join_tables.emplace(left_table_id, join_table_id);
-    m_table_to_join_tables.emplace(right_table_id, join_table_id);
+    m_table_to_join_tables.emplace(join->def.left_table_id, join_table_id);
+    m_table_to_join_tables.emplace(join->def.right_table_id, join_table_id);
+    m_joins.emplace(join_table_id, std::move(join));
 }
 
 void
 JoinEngine::unregister_join(const t_id& join_table_id) {
-    auto it = m_join_defs.find(join_table_id);
-    if (it == m_join_defs.end()) {
+    auto it = m_joins.find(join_table_id);
+    if (it == m_joins.end()) {
         return;
     }
 
-    auto& def = it->second;
+    const auto& def = it->second->def;
 
     for (const auto& source_id : {def.left_table_id, def.right_table_id}) {
         auto range = m_table_to_join_tables.equal_range(source_id);
@@ -218,13 +211,12 @@ JoinEngine::unregister_join(const t_id& join_table_id) {
         }
     }
 
-    m_join_defs.erase(it);
-    m_caches.erase(join_table_id);
+    m_joins.erase(it);
 }
 
 bool
 JoinEngine::is_join_table(const t_id& id) const {
-    return m_join_defs.contains(id);
+    return m_joins.contains(id);
 }
 
 std::vector<JoinEngine::t_id>
@@ -238,22 +230,33 @@ JoinEngine::get_dependent_join_tables(const t_id& source_table_id) const {
     return result;
 }
 
-const JoinDef&
-JoinEngine::get_join_def(const t_id& join_table_id) const {
-    return m_join_defs.at(join_table_id);
+std::shared_ptr<t_join>
+JoinEngine::get_join(const t_id& join_table_id) const {
+    auto it = m_joins.find(join_table_id);
+    return it == m_joins.end() ? nullptr : it->second;
+}
+
+void
+JoinEngine::invalidate_right_index(
+    const t_write_guard& guard, const t_id& source_table_id
+) const {
+    for (const auto& join_id : get_dependent_join_tables(source_table_id)) {
+        auto join = get_join(join_id);
+        if (join->def.right_table_id == source_table_id
+            && join->right_group == guard.group()) {
+            join->cache.valid = false;
+        }
+    }
 }
 
 MakeJoinResult
 JoinEngine::make_join_table(
-    const std::string& on_column,
-    const std::string& right_on_column,
-    proto::JoinType join_type,
-    const std::shared_ptr<Table>& left_table,
-    const std::shared_ptr<Table>& right_table
+    const JoinDef& def, const Table& left_table, const Table& right_table
 ) {
-    auto effective_right_on = right_on_column.empty() ? on_column : right_on_column;
-    auto left_schema = left_table->get_schema();
-    auto right_schema = right_table->get_schema();
+    const auto& on_column = def.on_column;
+    const auto& effective_right_on = def.right_on_column;
+    auto left_schema = left_table.get_schema();
+    auto right_schema = right_table.get_schema();
     if (!left_schema.has_column(on_column)) {
         std::stringstream ss;
         ss << "Column \"" << on_column << "\" not found in left table";
@@ -305,12 +308,10 @@ JoinEngine::make_join_table(
 
 void
 JoinEngine::build_right_index(
-    JoinCache& cache,
-    const std::shared_ptr<Table>& right_table,
-    const std::string& on_column
+    JoinCache& cache, const Table& right_table, const std::string& on_column
 ) {
-    auto right_data = right_table->get_gnode()->get_table_sptr();
-    const auto& right_pkey_map = right_table->get_gnode()->get_pkey_map();
+    auto right_data = right_table.get_gnode()->get_table_sptr();
+    const auto& right_pkey_map = right_table.get_gnode()->get_pkey_map();
     auto right_key_col = right_data->get_column(on_column);
     cache.right_entries.assign(right_pkey_map.begin(), right_pkey_map.end());
     std::sort(
@@ -333,24 +334,21 @@ JoinEngine::build_right_index(
 
 void
 JoinEngine::recompute(
-    const t_id& join_table_id,
-    const std::shared_ptr<Table>& left_table,
-    const std::shared_ptr<Table>& right_table,
-    const std::shared_ptr<Table>& join_table,
-    bool left_changed,
-    bool right_changed
+    const t_join_guard& guard,
+    t_join& join,
+    const Table& left_table,
+    const Table& right_table,
+    Table& join_table
 ) {
-    const auto& def = m_join_defs.at(join_table_id);
-    auto& cache = m_caches[join_table_id];
-    auto left_data = left_table->get_gnode()->get_table_sptr();
-    auto right_data = right_table->get_gnode()->get_table_sptr();
-    const auto& left_pkey_map = left_table->get_gnode()->get_pkey_map();
+    const auto& def = join.def;
+    auto& cache = join.cache;
+    auto left_data = left_table.get_gnode()->get_table_sptr();
+    auto right_data = right_table.get_gnode()->get_table_sptr();
+    const auto& left_pkey_map = left_table.get_gnode()->get_pkey_map();
     auto left_key_col = left_data->get_column(def.on_column);
     auto right_key_col = right_data->get_column(def.right_on_column);
 
-    // Rebuild right-side index only when the right table has changed,
-    // or on the first recompute when no cache exists yet.
-    if (right_changed || !cache.valid) {
+    if (!cache.valid) {
         build_right_index(cache, right_table, def.right_on_column);
     }
 
@@ -408,12 +406,12 @@ JoinEngine::recompute(
     }
 
     t_uindex num_matched = matched_rows.size();
-    auto join_schema = join_table->get_schema();
+    auto join_schema = join_table.get_schema();
     t_data_table joined_data(join_schema);
     joined_data.init();
     joined_data.extend(num_matched);
-    auto left_schema = left_table->get_schema();
-    auto right_schema = right_table->get_schema();
+    auto left_schema = left_table.get_schema();
+    auto right_schema = right_table.get_schema();
     for (const auto& col_name : join_schema.columns()) {
         auto dst_col = joined_data.get_column(col_name);
         bool is_join_col = (col_name == def.on_column);
@@ -444,8 +442,8 @@ JoinEngine::recompute(
         okey_col->set_nth<std::int32_t>(i, static_cast<std::int32_t>(i), STATUS_VALID);
     }
 
-    join_table->clear();
-    join_table->init(joined_data, num_matched, t_op::OP_INSERT, 0);
+    join_table.clear();
+    join_table.init(joined_data, num_matched, t_op::OP_INSERT, 0);
 }
 
 } // namespace perspective::server
