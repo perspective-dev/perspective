@@ -24,7 +24,12 @@ use yew::prelude::*;
 /// while iterating tokens after parsing.
 pub struct Cursor<'a> {
     row: u32,
+
+    /// The UTF-8 offset into the row, as ExprTK reports errors.
     col: u32,
+
+    /// The UTF-16 offset into the expression, as a `<textarea>` reports its
+    /// caret.
     index: u32,
 
     /// Error text
@@ -38,6 +43,11 @@ pub struct Cursor<'a> {
 
     /// Auto complete text
     pub auto: Option<String>,
+}
+
+/// The length of `text` in the units of a `<textarea>` selection.
+pub fn utf16_len(text: &str) -> u32 {
+    text.encode_utf16().count() as u32
 }
 
 impl<'a> Cursor<'a> {
@@ -66,8 +76,8 @@ impl<'a> Cursor<'a> {
     }
 
     /// Is the cursor currently overlapping an  autocomplete-able token?
-    pub const fn is_autocomplete(&self, position: u32) -> bool {
-        position > self.index && position <= self.index + self.txt.len() as u32
+    pub fn is_autocomplete(&self, position: u32) -> bool {
+        position > self.index && position <= self.index + utf16_len(self.txt)
     }
 
     /// TODO this is alot of type backage for what could just be `num_rows()`.
@@ -75,10 +85,10 @@ impl<'a> Cursor<'a> {
         (0..self.row).map(f)
     }
 
-    /// Increment the counter column by `size` characters.
-    pub fn increment_column(&mut self, size: u32) {
-        self.col += size;
-        self.index += size;
+    /// Increment the counter column past `text`, which has no line breaks.
+    pub fn increment_column(&mut self, text: &str) {
+        self.col += text.len() as u32;
+        self.index += utf16_len(text);
     }
 
     /// Increment to the next line, typewriter-style.

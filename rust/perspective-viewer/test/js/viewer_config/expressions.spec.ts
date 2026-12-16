@@ -117,6 +117,77 @@ test.describe("Expressions", () => {
         });
     }
 
+    test.describe("typing in the editor", () => {
+        async function typeExpression(page, expr: string) {
+            await page.evaluate(openSidebarAndScrollToBottom);
+            await page.locator("perspective-viewer #add-expression").click();
+            const textarea = page.locator(
+                "perspective-viewer #editor-container textarea",
+            );
+
+            await textarea.focus();
+            await textarea.clear();
+            await textarea.pressSequentially(expr);
+            return { textarea, dropdown: page.locator("perspective-dropdown") };
+        }
+
+        test("clicking a suggestion replaces the typed prefix", async ({
+            page,
+        }) => {
+            const { textarea, dropdown } = await typeExpression(page, "1 + sq");
+            await dropdown.getByText("sqrt", { exact: true }).click();
+            await expect(textarea).toHaveValue("1 + sqrt(x)");
+            await expect(dropdown).toHaveCount(0);
+            await page.keyboard.type('"Sales"');
+            await expect(textarea).toHaveValue('1 + sqrt("Sales")');
+        });
+
+        test("arrow keys and Enter choose a suggestion", async ({ page }) => {
+            const { textarea, dropdown } = await typeExpression(page, "co");
+            await expect(dropdown.locator(".selected")).toContainText("cos");
+            await page.keyboard.press("ArrowDown");
+            await expect(dropdown.locator(".selected")).toContainText("cosh");
+            await page.keyboard.press("Enter");
+            await expect(textarea).toHaveValue("cosh(x)");
+            await expect(dropdown).toHaveCount(0);
+        });
+
+        test("suggestions open after non-ASCII text", async ({ page }) => {
+            const { textarea, dropdown } = await typeExpression(
+                page,
+                "'Größe😀' + sq",
+            );
+
+            await expect(dropdown.locator(".selected")).toContainText("sqrt");
+            await page.keyboard.press("Enter");
+            await expect(textarea).toHaveValue("'Größe😀' + sqrt(x)");
+        });
+
+        test("Tab inserts at the caret inside non-ASCII text", async ({
+            page,
+        }) => {
+            const { textarea } = await typeExpression(page, "'Größe'");
+            await textarea.evaluate((x: HTMLTextAreaElement) =>
+                x.setSelectionRange(4, 4),
+            );
+
+            await page.keyboard.press("Tab");
+            await expect(textarea).toHaveValue("'Grö\tße'");
+            await page.keyboard.type("1");
+            await expect(textarea).toHaveValue("'Grö\t1ße'");
+        });
+
+        test("Escape closes the suggestions and keeps the text", async ({
+            page,
+        }) => {
+            const { textarea, dropdown } = await typeExpression(page, "sq");
+            await expect(dropdown).toHaveCount(1);
+            await page.keyboard.press("Escape");
+            await expect(dropdown).toHaveCount(0);
+            await expect(textarea).toHaveValue("sq");
+        });
+    });
+
     test("editor > opens on add-column button click", async ({ page }) => {
         await page.evaluate(openSidebarAndScrollToBottom);
 

@@ -190,9 +190,9 @@ test.describe("Drag and Drop", () => {
             const view = new PageView(page);
             await view.restore({ settings: true, columns: ["Sales"] });
             await page.evaluate(() => {
-                (window as any).__DRAG_TYPES__ = [];
+                (window as any).__DRAG_TYPES__ = null;
                 document.addEventListener(
-                    "dragover",
+                    "dragenter",
                     (event) => {
                         (window as any).__DRAG_TYPES__ = [
                             ...event.dataTransfer!.types,
@@ -212,7 +212,7 @@ test.describe("Drag and Drop", () => {
                 () => (window as any).__DRAG_TYPES__,
             );
 
-            expect(types).toContain("application/x-perspective-column");
+            expect(types).toEqual(["application/x-perspective-column"]);
         });
     });
 });

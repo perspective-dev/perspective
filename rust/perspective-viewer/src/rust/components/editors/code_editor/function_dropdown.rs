@@ -27,7 +27,6 @@ use crate::utils::*;
 struct FunctionDropDownState {
     values: Vec<CompletionItemSuggestion>,
     selected: usize,
-    on_select: Option<Callback<CompletionItemSuggestion>>,
     target: Option<HtmlElement>,
 }
 
@@ -46,26 +45,49 @@ impl PartialEq for FunctionDropDownElement {
 impl ImplicitClone for FunctionDropDownElement {}
 
 impl FunctionDropDownElement {
-    pub fn autocomplete(
-        &self,
-        input: String,
-        target: HtmlElement,
-        callback: Callback<CompletionItemSuggestion>,
-    ) -> ApiResult<()> {
+    pub fn autocomplete(&self, input: String, target: HtmlElement) -> ApiResult<()> {
         let values = filter_values(&input);
         if values.is_empty() {
             self.hide()?;
         } else {
             let mut s = self.state.borrow_mut();
+            if s.target.is_none() || s.values != values {
+                s.selected = 0;
+            }
+
             s.values = values;
-            s.selected = 0;
-            s.on_select = Some(callback);
             s.target = Some(target);
             drop(s);
             self.notify.emit(());
         }
 
         Ok(())
+    }
+
+    /// The highlighted suggestion, if the list is open.
+    pub fn selected(&self) -> Option<CompletionItemSuggestion> {
+        let state = self.state.borrow();
+        state.target.as_ref()?;
+        state.values.get(state.selected).copied()
+    }
+
+    pub fn item_down(&self) {
+        self.step(1);
+    }
+
+    pub fn item_up(&self) {
+        self.step(-1);
+    }
+
+    fn step(&self, delta: isize) {
+        let mut state = self.state.borrow_mut();
+        let len = state.values.len() as isize;
+        if len > 0 {
+            state.selected = (state.selected as isize + delta).rem_euclid(len) as usize;
+        }
+
+        drop(state);
+        self.notify.emit(());
     }
 
     pub fn hide(&self) -> ApiResult<()> {
@@ -78,6 +100,7 @@ impl FunctionDropDownElement {
 #[derive(Properties, PartialEq)]
 pub struct FunctionDropDownPortalProps {
     pub element: FunctionDropDownElement,
+    pub on_select: Callback<CompletionItemSuggestion>,
 }
 
 pub struct FunctionDropDownPortal {
@@ -115,7 +138,7 @@ impl Component for FunctionDropDownPortal {
         if target.is_some() {
             let values = state.values.clone();
             let selected = state.selected;
-            let on_select = state.on_select.clone();
+            let on_select = ctx.props().on_select.clone();
             drop(state);
 
             html! {
@@ -139,7 +162,7 @@ impl Component for FunctionDropDownPortal {
 struct FunctionDropDownViewProps {
     values: Vec<CompletionItemSuggestion>,
     selected: usize,
-    on_select: Option<Callback<CompletionItemSuggestion>>,
+    on_select: Callback<CompletionItemSuggestion>,
 }
 
 #[function_component]
@@ -150,9 +173,12 @@ fn FunctionDropDownView(props: &FunctionDropDownViewProps) -> Html {
                     .iter()
                     .enumerate()
                     .map(|(idx, value)| {
-                        let click = props.on_select.as_ref().unwrap().reform({
+                        let click = props.on_select.reform({
                             let value = *value;
-                            move |_: MouseEvent| value
+                            move |event: MouseEvent| {
+                                event.prevent_default();
+                                value
+                            }
                         });
 
                         html! {
