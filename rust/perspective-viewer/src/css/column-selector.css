@@ -810,6 +810,7 @@
         padding: var(--column_type--padding, 0px 0px 0px 0px);
         color: var(--psp-inactive--color);
         cursor: pointer;
+        -webkit-user-select: none;
         user-select: none;
     }
 

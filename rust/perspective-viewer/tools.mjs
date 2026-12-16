@@ -545,29 +545,36 @@ function withoutNulls(value) {
     return value;
 }
 
+const INLINE_URL_MIME = {
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".woff2": "font/woff2",
+};
+
+const PACKAGE_URL = /^@[\w.-]+\/[\w.-]+\//;
+
 export function inlineUrlVisitor(fromFile) {
     const dir = path.dirname(fromFile);
+    const _require = createRequire(path.resolve(fromFile));
     return composeVisitors([
         {
             Url(url) {
                 const ext = path.extname(url.url).toLowerCase();
-                if (![".svg", ".png", ".gif"].includes(ext)) {
+                if (!(ext in INLINE_URL_MIME)) {
                     return;
                 }
 
-                const resolved = path.resolve(dir, url.url);
+                const resolved = PACKAGE_URL.test(url.url)
+                    ? _require.resolve(url.url)
+                    : path.resolve(dir, url.url);
+
                 if (!fs.existsSync(resolved)) {
                     return;
                 }
 
                 const content = fs.readFileSync(resolved);
-                const mime =
-                    ext === ".svg"
-                        ? "image/svg+xml"
-                        : ext === ".png"
-                          ? "image/png"
-                          : "image/gif";
-
+                const mime = INLINE_URL_MIME[ext];
                 const new_content = content
                     .toString("base64")
                     .split("\n")
@@ -627,7 +634,7 @@ const CEM_ELEMENTS = [
                 name: "theme",
                 type: { text: "string" },
                 description:
-                    "The active theme, as a `--psp-theme-name` value declared by a loaded stylesheet; read when the first panel is created and reflected when the user picks a theme.",
+                    "The workspace theme, as a `--psp-theme-name` value declared by a loaded stylesheet: it styles the element's own interface, and new panels start with it.",
             },
         ],
         slots: [

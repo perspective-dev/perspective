@@ -451,6 +451,7 @@
         .ws-client-description {
             contain: inline-size;
             overflow-wrap: anywhere;
+            -webkit-user-select: text;
             user-select: text;
             padding: 0 8px 6px 24px;
             font-size: 0.9em;

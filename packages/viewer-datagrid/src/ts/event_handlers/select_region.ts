@@ -368,6 +368,11 @@ const SELECTION_PREDICATES: Record<string, CellPredicate> = {
     SELECT_COLUMN: (m, a) => a.x0 <= m.x && m.x <= a.x1,
 };
 
+/** Whether a drag in `mode` selects the cells it covers. */
+export function is_drag_select_mode(mode: EditMode): boolean {
+    return isSelectionMode(mode) && !isSingleClickMode(mode);
+}
+
 function isSelectionMode(mode: EditMode): boolean {
     return (
         mode === "SELECT_REGION" ||

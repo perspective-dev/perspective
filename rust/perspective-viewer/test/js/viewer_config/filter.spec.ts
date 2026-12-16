@@ -419,4 +419,39 @@ test.describe("Completion dropdown placement", () => {
         expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
         expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     });
+
+    test("a filter dropdown follows its input when the page scrolls", async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer") as any;
+            viewer.style.position = "absolute";
+            viewer.style.height = "600px";
+            document.body.style.height = "3000px";
+            await viewer.restore({
+                plugin: "Debug",
+                settings: true,
+                filter: [["State", "==", ""]],
+            });
+
+            await viewer.flush();
+        });
+
+        const input = page.locator(
+            "perspective-viewer #filter input[type=search]",
+        );
+
+        await input.click();
+        const dropdown = page.locator("perspective-dropdown");
+        await expect(dropdown.locator("span").first()).toBeVisible();
+        const offset = async () =>
+            (await dropdown.boundingBox())!.y - (await input.boundingBox())!.y;
+
+        const before = await offset();
+        await page.evaluate(() => window.scrollTo(0, 30));
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(30);
+        await expect
+            .poll(async () => Math.abs((await offset()) - before))
+            .toBeLessThanOrEqual(1);
+    });
 });

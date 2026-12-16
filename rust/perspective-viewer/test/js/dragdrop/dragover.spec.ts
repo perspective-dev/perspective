@@ -185,5 +185,34 @@ test.describe("Drag and Drop", () => {
             const contents = await getSettingsPanelContents(page);
             await compareContentsToSnapshot(contents);
         });
+
+        test("a column drag carries data", async ({ page }) => {
+            const view = new PageView(page);
+            await view.restore({ settings: true, columns: ["Sales"] });
+            await page.evaluate(() => {
+                (window as any).__DRAG_TYPES__ = null;
+                document.addEventListener(
+                    "dragenter",
+                    (event) => {
+                        (window as any).__DRAG_TYPES__ = [
+                            ...event.dataTransfer!.types,
+                        ];
+                    },
+                    true,
+                );
+            });
+
+            await shadowDragOver(
+                page,
+                view.container.locator(INACTIVE_DRAG).first(),
+                view.container.locator("#group_by"),
+            );
+
+            const types = await page.evaluate(
+                () => (window as any).__DRAG_TYPES__,
+            );
+
+            expect(types).toEqual(["application/x-perspective-column"]);
+        });
     });
 });

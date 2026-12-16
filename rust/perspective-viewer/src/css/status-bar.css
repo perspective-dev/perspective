@@ -19,6 +19,12 @@
 }
 
 :host {
+    @media (hover: none) {
+        #status_bar.settings-closed.floating.floating {
+            opacity: 1;
+        }
+    }
+
     #status_bar.settings-closed {
         box-shadow: none;
         padding-right: 10px;
@@ -134,6 +140,7 @@
         span {
             white-space: nowrap;
             margin: 0px 14px;
+            -webkit-user-select: none;
             user-select: none;
 
             &:hover {

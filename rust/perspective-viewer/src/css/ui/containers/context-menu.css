@@ -28,6 +28,7 @@
     border-radius: 0 0 var(--psp-control--border-radius, 2px)
         var(--psp-control--border-radius, 2px);
     outline: none;
+    -webkit-user-select: none;
     user-select: none;
     font-size: 12px;
     box-shadow: var(--psp-dropdown--box-shadow);

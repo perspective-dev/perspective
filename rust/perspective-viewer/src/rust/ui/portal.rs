@@ -85,7 +85,8 @@ pub struct PortalModal {
     /// present only while the modal is open.
     _dismiss: Option<DismissHandlers>,
 
-    /// The scroll, wheel and resize listeners that close any open modal.
+    /// The scroll, wheel and resize listeners that close or move any open
+    /// modal.
     _viewport: Option<ViewportHandlers>,
 }
 
@@ -97,8 +98,9 @@ struct DismissHandlers {
     blur: Closure<dyn FnMut(FocusEvent)>,
 }
 
-/// The closures that close an open modal when its surroundings scroll or the
-/// window resizes, and the viewer shadow root the second scroll listener is on.
+/// The closures that close or move an open modal when its surroundings scroll
+/// or the window resizes, and the viewer shadow root the second scroll listener
+/// is on.
 struct ViewportHandlers {
     scroll: Closure<dyn FnMut(Event)>,
     wheel: Closure<dyn FnMut(Event)>,
@@ -186,23 +188,29 @@ impl PortalModal {
         let target = ctx.props().target.clone();
         ctx.props().on_close.reform(move |_| {
             if let Some(target) = &target {
-                target.class_list().remove_1("modal-target").unwrap();
+                let _ = target.class_list().remove_1("modal-target");
             }
         })
     }
 
-    /// Close on a window resize, on a user-scrollable element other than the
-    /// modal or its invoker scrolling, and on a wheel outside the modal.
+    /// Close on a wheel outside the modal, and on a window resize or an outside
+    /// scroll unless the modal completes a focused input, which it follows.
     fn setup_viewport_handlers(&mut self, ctx: &Context<Self>, target: &HtmlElement) {
         let on_close = Self::close_callback(ctx);
+        let on_shift = if ctx.props().own_focus {
+            on_close.clone()
+        } else {
+            ctx.link().callback(|()| PortalModalMsg::Reposition)
+        };
+
         let scroll = Closure::wrap(Box::new({
-            clone!(on_close, self.host, target);
+            clone!(on_shift, self.host, target);
             move |event: Event| {
                 if !is_same_node(&event, &host)
                     && !is_same_node(&event, &target)
                     && is_user_scroll(&event)
                 {
-                    on_close.emit(());
+                    on_shift.emit(());
                 }
             }
         }) as Box<dyn FnMut(Event)>);
@@ -217,7 +225,7 @@ impl PortalModal {
         }) as Box<dyn FnMut(Event)>);
 
         let resize = Closure::wrap(Box::new(move |_: Event| {
-            on_close.emit(());
+            on_shift.emit(());
         }) as Box<dyn FnMut(Event)>);
 
         let window = global::window();
@@ -466,9 +474,9 @@ impl Component for PortalModal {
                 self.position_against_target(target);
                 self.attach(ctx, target);
                 self.setup_viewport_handlers(ctx, target);
-                target.class_list().add_1("modal-target").unwrap();
+                let _ = target.class_list().add_1("modal-target");
                 if ctx.props().own_focus {
-                    self.host.set_attribute("tabindex", "0").unwrap();
+                    let _ = self.host.set_attribute("tabindex", "0");
                     self.setup_dismiss_handlers(ctx, target);
                     let _ = self.host.focus();
                 }
@@ -489,9 +497,10 @@ impl Component for PortalModal {
 
     fn destroy(&mut self, ctx: &Context<Self>) {
         if let Some(target) = &ctx.props().target {
-            target.class_list().remove_1("modal-target").unwrap();
-            let event = CustomEvent::new("-perspective-close-expression").unwrap();
-            let _ = target.dispatch_event(&event);
+            let _ = target.class_list().remove_1("modal-target");
+            if let Ok(event) = CustomEvent::new("-perspective-close-expression") {
+                let _ = target.dispatch_event(&event);
+            }
         }
 
         self.detach();

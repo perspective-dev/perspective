@@ -23,6 +23,7 @@
         var(--psp-control--border-radius, 2px);
     outline: none;
     box-shadow: var(--psp-dropdown--box-shadow);
+    -webkit-user-select: none;
     user-select: none;
     padding: 8px;
 

@@ -395,6 +395,7 @@
             font-weight: var(--psp-label--font-weight, inherit);
             letter-spacing: var(--psp-label--letter-spacing, inherit);
             text-transform: var(--psp-label--text-transform, inherit);
+            -webkit-user-select: none;
             user-select: none;
             padding: 0;
             align-self: center;

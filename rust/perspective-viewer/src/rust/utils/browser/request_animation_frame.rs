@@ -26,7 +26,10 @@ pub async fn await_queue_microtask() -> ApiResult<()> {
     }
 
     let (sender, receiver) = channel::<()>();
-    let jsfun = Closure::once_into_js(move || sender.send(()).unwrap());
+    let jsfun = Closure::once_into_js(move || {
+        let _ = sender.send(());
+    });
+
     js_sys::global()
         .dyn_into::<QMWindow>()
         .unwrap()
@@ -39,7 +42,10 @@ pub async fn await_queue_microtask() -> ApiResult<()> {
 /// animation frame.
 pub async fn request_animation_frame() {
     let (sender, receiver) = channel::<()>();
-    let jsfun = Closure::once_into_js(move || sender.send(()).unwrap());
+    let jsfun = Closure::once_into_js(move || {
+        let _ = sender.send(());
+    });
+
     global::window()
         .request_animation_frame(jsfun.unchecked_ref())
         .unwrap();

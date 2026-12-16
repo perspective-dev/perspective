@@ -26,6 +26,29 @@ import type { FontFaceDescriptor } from "../transport/protocol.ts";
  */
 const FONT_LOADS = new Map<string, Promise<void>>();
 
+const EMBEDDED_FONT = /url\(\s*["']?data:[^,"')]*;base64,([^"')\s]+)/;
+
+/**
+ * The decoded bytes of the first base64 `data:` URL in a CSS `src` value,
+ * or `null` when it embeds none. Edge 159 crashes the renderer process
+ * (`STATUS_BREAKPOINT`) parsing a `data:` URL font source in a `Worker`,
+ * so embedded fonts reach `FontFace` as bytes instead.
+ */
+function embeddedFontBytes(src: string): Uint8Array<ArrayBuffer> | null {
+    const match = EMBEDDED_FONT.exec(src);
+    if (!match) {
+        return null;
+    }
+
+    const binary = atob(match[1]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+
+    return bytes;
+}
+
 export async function loadFontDeduped(d: FontFaceDescriptor): Promise<void> {
     const key = [
         d.family,
@@ -76,7 +99,8 @@ export async function loadFontDeduped(d: FontFaceDescriptor): Promise<void> {
             //     (descriptors as any).display = d.display;
             // }
 
-            const face = new FontFace(d.family, d.src, descriptors);
+            const source = embeddedFontBytes(d.src) ?? d.src;
+            const face = new FontFace(d.family, source, descriptors);
             await face.load();
             (self as any).fonts.add(face);
         } catch (err) {

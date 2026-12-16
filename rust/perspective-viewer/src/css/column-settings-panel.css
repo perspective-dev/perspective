@@ -133,6 +133,7 @@
     .column-description {
         contain: inline-size;
         overflow-wrap: anywhere;
+        -webkit-user-select: text;
         user-select: text;
         padding: 7px 0px 12px 8px;
     }

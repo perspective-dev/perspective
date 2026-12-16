@@ -215,3 +215,35 @@ test.describe("Settings pane chrome", () => {
         expect(errors).toEqual([]);
     });
 });
+
+test.describe("Settings pane chrome, touch", () => {
+    test.use({ hasTouch: true });
+
+    test("a touch on the divider leaves the viewer responsive", async ({
+        page,
+    }) => {
+        const errors: string[] = [];
+        page.on("pageerror", (err) => errors.push(err.message));
+        await setSettings(page, true);
+        const divider = (await page
+            .locator("#app_panel > .split-panel-divider")
+            .boundingBox())!;
+
+        await page.touchscreen.tap(
+            divider.x + divider.width / 2,
+            divider.y + divider.height / 2,
+        );
+
+        const close = (await page
+            .locator("#settings_close_button")
+            .boundingBox())!;
+
+        await page.touchscreen.tap(
+            close.x + close.width / 2,
+            close.y + close.height / 2,
+        );
+
+        await expect(chrome(page).dividers).toHaveCount(0);
+        expect(errors).toEqual([]);
+    });
+});

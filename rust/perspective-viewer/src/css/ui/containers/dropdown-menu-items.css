@@ -197,3 +197,21 @@
     font-weight: var(--psp-label--font-weight, inherit);
     letter-spacing: var(--psp-label--letter-spacing, inherit);
 }
+
+@media (hover: none) {
+    .theme-menu-item.pinned.pinned::before,
+    .theme-menu-item.pinned.pinned .dropdown-menu-label {
+        visibility: visible;
+    }
+
+    .theme-menu-item.pinned.pinned::after {
+        content: var(--psp-label--reset-button--content, var(--psp-missing));
+        position: static;
+        margin-left: auto;
+        font-size: 0.75em;
+        text-transform: var(--psp-label--text-transform, uppercase);
+        font-family: var(--psp-label--font-family, inherit);
+        font-weight: var(--psp-label--font-weight, inherit);
+        letter-spacing: var(--psp-label--letter-spacing, inherit);
+    }
+}

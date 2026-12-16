@@ -37,6 +37,10 @@ use crate::ui::{
 };
 use crate::utils::{CssKind, NamedValue, assign_palette_names, *};
 
+/// The `DataTransfer` type written by every column drag, which iOS requires
+/// before it will begin a drag session.
+const COLUMN_DRAG_TYPE: &str = "application/x-perspective-column";
+
 #[derive(Clone, Debug)]
 struct DragFrom {
     column: String,
@@ -330,9 +334,9 @@ impl Presentation {
     }
 
     pub fn set_settings_attribute(&self, opt: bool) {
-        self.viewer_elem
-            .toggle_attribute_with_force("settings", opt)
-            .unwrap();
+        let _ = self
+            .viewer_elem
+            .toggle_attribute_with_force("settings", opt);
 
         crate::utils::stamp_plugin_host_state_all(&self.viewer_elem);
     }
@@ -744,6 +748,7 @@ impl Presentation {
         self.register_source_dragend(event)?;
         if let Some(dt) = event.data_transfer() {
             dt.set_drop_effect("move");
+            let _ = dt.set_data(COLUMN_DRAG_TYPE, "column");
         }
 
         let elem: HtmlElement = original

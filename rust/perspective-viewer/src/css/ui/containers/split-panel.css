@@ -68,6 +68,7 @@
             transition: background-color var(--psp--transition-duration, 0.2s)
                 var(--psp--easing, ease-out);
             z-index: var(--settings-panel-z-index);
+            touch-action: none;
 
             &:hover {
                 background-color: rgba(0, 0, 0, 0.05);

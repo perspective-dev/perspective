@@ -171,6 +171,7 @@
     display: inline-flex;
     justify-content: center;
     align-items: center;
+    -webkit-user-select: none;
     user-select: none;
     padding: 0 5px;
     border: var(--psp--border-width, 1px) solid transparent;
@@ -184,6 +185,7 @@
     letter-spacing: var(--psp-label--letter-spacing, inherit);
     text-transform: var(--psp-label--text-transform, inherit);
     height: 22px;
+    -webkit-user-select: none;
     user-select: none;
     white-space: nowrap;
     width: 33px;

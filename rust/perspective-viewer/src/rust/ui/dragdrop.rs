@@ -102,7 +102,7 @@ pub fn dragleave_helper(callback: impl Fn() + 'static, drag_ref: NodeRef) -> Cal
                     )
                 }
 
-                let current_target = drag_ref.cast::<HtmlElement>().unwrap();
+                let current_target = drag_ref.cast::<HtmlElement>().into_apierror()?;
                 match related_target {
                     Some(ref related) => {
                         if !current_target.contains(Some(related))
@@ -170,7 +170,7 @@ impl DragTargetState {
                     for record in records.iter() {
                         let record: IntersectionObserverEntry = record.unchecked_into();
                         if !record.is_intersecting() {
-                            shadow_root.append_child(&target).unwrap();
+                            let _ = shadow_root.append_child(&target);
                             return;
                         }
                     }

@@ -118,7 +118,10 @@ impl Component for FilterColumn {
     fn update(&mut self, ctx: &Context<Self>, msg: FilterColumnMsg) -> bool {
         match msg {
             FilterColumnMsg::FilterInput(column, input) => {
-                let target = self.input_ref.cast::<HtmlInputElement>().unwrap();
+                let Some(target) = self.input_ref.cast::<HtmlInputElement>() else {
+                    return false;
+                };
+
                 let input = if ctx.props().get_current_filter_type() == Some(ColumnType::Boolean) {
                     if target.checked() {
                         "true".to_owned()

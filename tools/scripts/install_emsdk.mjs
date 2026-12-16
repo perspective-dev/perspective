@@ -76,17 +76,46 @@ function repo_check() {
     return fs.existsSync(path.join(base(), "emsdk_env.sh"));
 }
 
+/// True when every step below has already completed for the pinned version:
+/// the toolchain is installed, activated, and has its `tsc` shim. Checked
+/// against the artifacts themselves so a partial install is always redone.
+function version_check() {
+    const root = path.join(base(), "upstream", "emscripten");
+    const marker = path.join(root, "emscripten-version.txt");
+    const modules = path.join(root, "node_modules");
+    const shim = os.type() == "Windows_NT" ? "tsc.cmd" : "tsc";
+    return (
+        fs.existsSync(path.join(base(), ".emscripten")) &&
+        fs.existsSync(marker) &&
+        fs.readFileSync(marker, "utf8").trim().replace(/"/g, "") ===
+            emscripten &&
+        fs.existsSync(path.join(modules, ".bin", shim)) &&
+        fs.existsSync(
+            path.join(modules, ".psp-tsc/node_modules/typescript/bin/tsc"),
+        )
+    );
+}
+
 if (!process.env.PSP_SKIP_EMSDK_INSTALL) {
-    // if a stale toolchain is still activated in the shell, these vars break
-    // emsdk install in a confusing way.  ensure they are unset
-    for (let ev of ["EMSDK", "EMSDK_NODE", "EMSDK_PYTHON", "SSL_CERT_FILE"]) {
-        delete process.env[ev];
-    }
+    if (version_check()) {
+        console.log(`-- Emscripten ${emscripten} already installed`);
+    } else {
+        // if a stale toolchain is still activated in the shell, these vars
+        // break emsdk install in a confusing way.  ensure they are unset
+        for (let ev of [
+            "EMSDK",
+            "EMSDK_NODE",
+            "EMSDK_PYTHON",
+            "SSL_CERT_FILE",
+        ]) {
+            delete process.env[ev];
+        }
 
-    if (!repo_check()) {
-        emsdk_checkout();
-    }
+        if (!repo_check()) {
+            emsdk_checkout();
+        }
 
-    toolchain_install();
-    emscripten_tsc_install();
+        toolchain_install();
+        emscripten_tsc_install();
+    }
 }

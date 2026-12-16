@@ -90,7 +90,7 @@ impl PerspectiveViewer {
         match (update, resolve) {
             (Some(SettingsUpdate::Missing), None) => false,
             (Some(SettingsUpdate::Missing), Some(resolve)) => {
-                resolve.send(Ok(JsValue::UNDEFINED)).unwrap();
+                let _ = resolve.send(Ok(JsValue::UNDEFINED));
                 false
             },
             (Some(SettingsUpdate::SetDefault), resolve) => {
@@ -182,7 +182,7 @@ impl PerspectiveViewer {
         match force {
             Some(force) if is_open == force => {
                 if let Some(sender) = sender {
-                    sender.send(Ok(JsValue::UNDEFINED)).unwrap();
+                    let _ = sender.send(Ok(JsValue::UNDEFINED));
                 }
             },
             Some(_) | None => {

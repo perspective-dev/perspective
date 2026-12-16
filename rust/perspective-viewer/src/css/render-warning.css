@@ -23,6 +23,7 @@
         justify-content: flex-start;
         padding: 0.5rem;
         z-index: 10000;
+        -webkit-user-select: none;
         user-select: none;
         left: 48px;
         padding-left: 24px;

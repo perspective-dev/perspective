@@ -125,12 +125,10 @@ impl MovingWindowRenderTimer {
 impl Drop for RenderTimerType {
     fn drop(&mut self) {
         if let Self::Moving(closure, _) = self {
-            global::document()
-                .remove_event_listener_with_callback(
-                    "visibilitychange",
-                    closure.as_ref().unchecked_ref(),
-                )
-                .unwrap();
+            let _ = global::document().remove_event_listener_with_callback(
+                "visibilitychange",
+                closure.as_ref().unchecked_ref(),
+            );
         }
     }
 }
