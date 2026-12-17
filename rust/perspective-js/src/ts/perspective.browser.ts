@@ -16,8 +16,8 @@ export type * from "./virtual_server.ts";
 import * as psp_virtual from "./virtual_server.ts";
 import * as wasm_module from "../../dist/wasm/perspective-js.js";
 import * as api from "./wasm/browser.ts";
-import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
-import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
+import type { ClientInitOptions } from "../../dist/types/ClientInitOptions.d.ts";
+import type { ServerInitOptions } from "../../dist/types/ServerInitOptions.d.ts";
 import { host_supports_memory64 } from "./wasm/features.ts";
 import type { MigrateKind, MigrateResult, Validator } from "./wasm/migrate.ts";
 import {

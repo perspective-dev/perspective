@@ -116,7 +116,7 @@ const DOCS_DTS_FILES = [
         "DatetimeNumericPart",
         "DatetimeMonthPart",
         "FractionalSecondDigits",
-    ].map((x) => ({ file: `./dist/ts-rs/${x}.d.ts`, prefix: "Column Format" })),
+    ].map((x) => ({ file: `./dist/types/${x}.d.ts`, prefix: "Column Format" })),
     ...[
         "WorkspaceConfigUpdate",
         "Layout",
@@ -124,7 +124,7 @@ const DOCS_DTS_FILES = [
         "TabLayout",
         "Orientation",
         "DerivedTableConfig",
-    ].map((x) => ({ file: `./dist/ts-rs/${x}.d.ts`, prefix: "Workspace" })),
+    ].map((x) => ({ file: `./dist/types/${x}.d.ts`, prefix: "Workspace" })),
 ];
 
 const DOCS_MERGE_UNDER = 500;
@@ -410,7 +410,7 @@ async function buildToolSchemas(missing) {
 /// (`{schemas, chunks}`). Returns summary stats.
 ///
 /// Every input is required: a missing file or scoped declaration (e.g. a
-/// ts-rs type renamed in Rust but not here) fails the build rather than
+/// generated type renamed in Rust but not here) fails the build rather than
 /// silently dropping that API from the corpus.
 export async function buildDocsCorpus() {
     const chunks = [];
@@ -926,7 +926,7 @@ function cemKnownTypes() {
                   .map((x) => x.slice(0, -".d.ts".length))
             : [];
 
-    for (const name of stems("../perspective-js/dist/ts-rs")) {
+    for (const name of stems("../perspective-js/dist/types")) {
         known.set(name, "@perspective-dev/client");
     }
 
@@ -943,7 +943,7 @@ function cemKnownTypes() {
         }
     }
 
-    for (const name of stems("./dist/ts-rs")) {
+    for (const name of stems("./dist/types")) {
         known.set(name, "@perspective-dev/viewer");
     }
 

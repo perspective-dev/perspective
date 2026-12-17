@@ -12,9 +12,8 @@
 
 use perspective_client::config::{GroupRollupMode, SplitRollupMode};
 use serde::Deserialize;
-use ts_rs::TS;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, TS)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ColumnSelectMode {
     #[default]
@@ -42,7 +41,7 @@ impl ColumnSelectMode {
 /// `registerPlugin` time) and caches it for the lifetime of the
 /// application. The result must be stable; do not mutate any field
 /// after registration.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, TS)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct PluginStaticConfig {
     /// The unique key for this plugin. Used as the `plugin` field in a
     /// `ViewerConfig` and as the display name key in the
@@ -51,24 +50,18 @@ pub struct PluginStaticConfig {
 
     /// Category in the plugin picker menu.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub category: Option<String>,
 
     /// Soft limit on the number of columns the plugin will render.
     /// Triggers the "Rendering N of M" warning when the view exceeds
     /// this value (until dismissed).
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub max_columns: Option<usize>,
 
     /// Soft limit on the number of cells (rows × columns) the plugin
     /// will render. Triggers the "Rendering N of M" warning when the view
     /// exceeds this value (until dismissed).
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub max_cells: Option<usize>,
 
     /// Column add/remove behavior. `"select"` exclusively selects the
@@ -76,53 +69,39 @@ pub struct PluginStaticConfig {
     /// column on or off based on its current state, leaving other
     /// columns alone.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub select_mode: ColumnSelectMode,
 
     /// Minimum number of columns the plugin requires to render. Mostly
     /// affects drag/drop and column-remove button behavior. `undefined`
     /// is treated identically to `1`.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub min_config_columns: Option<usize>,
 
     /// Named column slots. Named columns have replace/swap behavior in
     /// drag/drop rather than insert. The length must be at least
     /// `min_config_columns`.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub config_column_names: Vec<String>,
 
     /// The aggregate each named column slot suggests for a column placed in
     /// it, parallel to [`Self::config_column_names`].
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub config_column_aggregates: Option<Vec<Option<String>>>,
 
     /// Group-rollup modes the plugin accepts, in preference order.
     /// The first entry that matches a feature flag becomes the default.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub group_rollup_modes: Option<Vec<GroupRollupMode>>,
 
     /// Split-rollup modes the plugin accepts, in preference order.
     /// The first entry that matches a feature flag becomes the default.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub split_rollup_modes: Option<Vec<SplitRollupMode>>,
 
     /// Plugin load priority. Higher numbers win; ties resolve in
     /// registration order. The highest-priority plugin is loaded by
     /// default unless `restore({ plugin })` overrides it.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub priority: Option<i32>,
 
     /// Whether this plugin opts into per-column style controls in the
@@ -131,8 +110,6 @@ pub struct PluginStaticConfig {
     /// the per-column field set. When `false` or omitted, no StyleTab
     /// is shown.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub can_render_column_styles: bool,
 
     /// What `group_by` MEANS visually for this plugin, e.g. `"X Axis"`
@@ -147,15 +124,11 @@ pub struct PluginStaticConfig {
     /// the settings UI's field labels, and the agent's `list_plugins`
     /// contract — read one source instead of restating the mapping.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub group_by_role: Option<String>,
 
     /// What `split_by` MEANS visually for this plugin, e.g. `"Series"`.
     /// See [`Self::group_by_role`].
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub split_by_role: Option<String>,
 
     /// `true` when this plugin CONNECTS its points in row order, so the
@@ -166,16 +139,12 @@ pub struct PluginStaticConfig {
     /// pre-ordered table needs no `sort`, and the point plugins
     /// (scatter, density) do not care at all.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub connects_row_order: bool,
 
     /// `true` when this plugin's `render()` resolves to text rather than an
     /// image, which makes the copy and export menus offer `.txt` in place of
     /// `.png`.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub renders_text: bool,
 }
 

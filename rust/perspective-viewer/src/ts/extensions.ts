@@ -16,10 +16,10 @@ import type {
     PerspectiveViewerElement,
 } from "../../dist/wasm/perspective-viewer.js";
 import type React from "react";
-import type { ViewerConfigUpdate } from "../../dist/ts-rs/ViewerConfigUpdate.d.ts";
+import type { ViewerConfigUpdate } from "../../dist/types/ViewerConfigUpdate.d.ts";
 import type { ColumnType, ViewWindow, Filter } from "@perspective-dev/client";
-import type { ConfigDefaultsOptions } from "../../dist/ts-rs/ConfigDefaultsOptions.d.ts";
-import type { ColumnConfigDefaultsOptions } from "../../dist/ts-rs/ColumnConfigDefaultsOptions.d.ts";
+import type { ConfigDefaultsOptions } from "../../dist/types/ConfigDefaultsOptions.d.ts";
+import type { ColumnConfigDefaultsOptions } from "../../dist/types/ColumnConfigDefaultsOptions.d.ts";
 import type { PerspectiveSelectDetail } from "./select-detail.ts";
 import type { PluginUtils } from "./plugin_utils/index.ts";
 
@@ -33,10 +33,10 @@ export type {
     PerspectiveHitTest,
     PerspectiveViewFrame,
 } from "../../dist/wasm/perspective-viewer.js";
-export type { CommandLocation } from "../../dist/ts-rs/CommandLocation.d.ts";
-export type { CommandSchemaOptions } from "../../dist/ts-rs/CommandSchemaOptions.d.ts";
-export type { PerspectiveHit } from "../../dist/ts-rs/PerspectiveHit.d.ts";
-export type { PerspectiveHitRef } from "../../dist/ts-rs/PerspectiveHitRef.d.ts";
+export type { CommandLocation } from "../../dist/types/CommandLocation.d.ts";
+export type { CommandSchemaOptions } from "../../dist/types/CommandSchemaOptions.d.ts";
+export type { PerspectiveHit } from "../../dist/types/PerspectiveHit.d.ts";
+export type { PerspectiveHitRef } from "../../dist/types/PerspectiveHitRef.d.ts";
 
 // DOM extensions
 

@@ -23,11 +23,9 @@ use crate::config::{Filter, ViewConfig};
 /// the config of that `View`; generic over the `table` slot, which is a name
 /// in the workspace `derived_tables` map and a recursive [`TableRef`] when
 /// inlined in a single-panel config.
-#[derive(
-    Clone, Debug, PartialEq, schemars::JsonSchema, serde::Deserialize, serde::Serialize, ts_rs::TS,
-)]
-#[schemars(inline)]
-pub struct DerivedTableConfig<T: ts_rs::TS = String> {
+#[derive(Clone, Debug, PartialEq, schemars::JsonSchema, serde::Deserialize, serde::Serialize)]
+#[schemars(inline, rename = "DerivedTableConfig")]
+pub struct DerivedTableConfig<T = String> {
     /// The `Table` this derivation reads, which may itself be another
     /// derived `Table`.
     pub table: T,
@@ -35,7 +33,6 @@ pub struct DerivedTableConfig<T: ts_rs::TS = String> {
     /// The name of the `Client` hosting `table`, present only when another
     /// loaded `Client` hosts a `Table` of the same name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub client: Option<String>,
 
     /// The source `View`'s config.
@@ -44,7 +41,6 @@ pub struct DerivedTableConfig<T: ts_rs::TS = String> {
 
     /// Rejects keys no field above consumed.
     #[serde(flatten, skip_serializing)]
-    #[ts(skip)]
     #[schemars(skip)]
     pub unknown: UnknownKeys,
 }
@@ -60,61 +56,6 @@ pub enum TableRef {
 
     /// An inline derived-table definition.
     Derived(Box<DerivedTableConfig<TableRef>>),
-}
-
-/// Hand-written because the derived decl's recursion sits in a generic alias
-/// instantiation (`DerivedTableConfig<TableRef>`), which TypeScript expands
-/// eagerly and rejects as circular; recursion is legal only deferred through
-/// an object-literal node.
-impl ts_rs::TS for TableRef {
-    type OptionInnerType = Self;
-    type WithoutGenerics = Self;
-
-    fn docs() -> Option<String> {
-        Some(
-            "/**\n * What may occupy a `table` position in a single-panel config: a hosted\n * \
-             `Table`'s name, or an inline derived-table definition recursing through\n * its own \
-             `table` field until a concrete name.\n */\n"
-                .to_owned(),
-        )
-    }
-
-    fn name() -> String {
-        "TableRef".to_owned()
-    }
-
-    fn decl() -> String {
-        format!(
-            "type TableRef = string | (Omit<{}, \"table\"> & {{ table: TableRef }});",
-            <DerivedTableConfig as ts_rs::TS>::ident()
-        )
-    }
-
-    fn decl_concrete() -> String {
-        <Self as ts_rs::TS>::decl()
-    }
-
-    fn inline() -> String {
-        format!(
-            "string | (Omit<{}, \"table\"> & {{ table: TableRef }})",
-            <DerivedTableConfig as ts_rs::TS>::ident()
-        )
-    }
-
-    fn inline_flattened() -> String {
-        panic!("`TableRef` cannot be flattened")
-    }
-
-    fn visit_dependencies(visitor: &mut impl ts_rs::TypeVisitor)
-    where
-        Self: 'static,
-    {
-        visitor.visit::<DerivedTableConfig>();
-    }
-
-    fn output_path() -> Option<std::path::PathBuf> {
-        Some(std::path::PathBuf::from("TableRef.ts"))
-    }
 }
 
 impl Default for TableRef {
@@ -188,21 +129,19 @@ impl<'de> serde::Deserialize<'de> for TableRef {
 ///   omitted when the sidebar is closed.
 ///
 /// [`ViewerConfig`]: super::ViewerConfig
-#[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize, ts_rs::TS)]
+#[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 pub struct WorkspaceConfig {
     /// The `@perspective-dev/viewer` version that wrote this workspace.
     pub version: String,
 
     /// The panel targeted by the open settings sidebar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub active: Option<String>,
 
     /// The theme name of the element's own interface, which a panel with no
     /// `theme` of its own also takes; omitted when it is the first registered
     /// theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub theme: Option<String>,
 
     /// The panel arrangement, `{}` when there are no panels.
@@ -217,16 +156,12 @@ pub struct WorkspaceConfig {
     /// Named derived `Table`s, each a `View` of its `table` promoted to a
     /// `Table`. A `BTreeMap` for the same determinism reason as `panels`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub derived_tables: BTreeMap<String, DerivedTableConfig>,
 
     /// The element-level global (master/detail cross-) filters. A transient
     /// overlay on every detail panel's view — persisted here, never in a
     /// per-panel entry. Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub global_filters: Vec<Filter>,
 
     /// The MASTER (filter-source) panels' ids, referencing `panels` keys.
@@ -234,21 +169,17 @@ pub struct WorkspaceConfig {
     /// which master contributed which clause does not — restored
     /// `global_filters` are one unattributed bucket. Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub masters: Vec<String>,
 
     /// Named color-scale definitions shared by every panel: CSS custom
     /// property name (`--psp-user--<kind>-<name>`) → canonical CSS
     /// value.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub palette: BTreeMap<String, String>,
 
     /// Rejects keys no field above consumed.
     #[serde(flatten, skip_serializing)]
-    #[ts(skip)]
+    #[schemars(skip)]
     pub unknown: UnknownKeys,
 }
 
@@ -257,81 +188,62 @@ pub struct WorkspaceConfig {
 /// or `undefined` key is unchanged, `null` resets and a value replaces.
 ///
 /// [`ViewerConfigUpdate`]: super::ViewerConfigUpdate
-#[derive(schemars::JsonSchema, serde::Deserialize, ts_rs::TS)]
+#[derive(schemars::JsonSchema, serde::Deserialize)]
 #[schemars(deny_unknown_fields)]
 pub struct WorkspaceConfigUpdate {
     /// The `@perspective-dev/viewer` version a saved workspace was written
     /// by, named in the error when such a workspace is rejected; `null` is
     /// ignored with a warning.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub version: OptionalUpdate<String>,
 
     /// The panel to activate with the settings sidebar open, by `panels` key
     /// or existing panel id; `null` closes the sidebar.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub active: OptionalUpdate<String>,
 
     /// The theme name of the element's own interface (status bar, settings
     /// panels, menus), which a panel with no `theme` of its own also takes;
     /// `null` selects the first registered theme.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub theme: OptionalUpdate<String>,
 
     /// The layout tree to stage, naming `panels` keys (or, without `panels`,
     /// existing panel ids) at most once; a panel it omits is dropped, and
     /// `{}` or `null` places none.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub layout: OptionalUpdate<WorkspaceLayout>,
 
     /// The complete replacement panel set, each [`ViewerConfigInitial`] entry
     /// creating a new panel (`{}` or `null` empties the element); absent keeps
     /// the existing panels.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub panels: OptionalUpdate<BTreeMap<String, ViewerConfigInitial>>,
 
     /// The complete replacement set of derived `Table`s, in any order (they
     /// are built parent-first); absent keeps the current ones, `{}` or `null`
     /// deletes them all.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub derived_tables: OptionalUpdate<BTreeMap<String, DerivedTableConfig>>,
 
     /// The element-level cross-filter set applied to every detail panel as
     /// one unattributed bucket, replacing the current set; `null` clears it.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub global_filters: OptionalUpdate<Vec<Filter>>,
 
     /// The master (filter-source) panels by `panels` key or existing panel
     /// id, unknown ids dropped with a warning; `null` demotes every panel.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub masters: OptionalUpdate<Vec<String>>,
 
     /// Named color-scale definitions applied to the host (see
     /// [`WorkspaceConfig::palette`]), replacing the previous palette; `null`
     /// clears it.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub palette: OptionalUpdate<BTreeMap<String, String>>,
 
     /// Rejects keys no field above consumed.
     #[serde(flatten)]
-    #[ts(skip)]
     #[schemars(skip)]
     pub unknown: UnknownKeys,
 }

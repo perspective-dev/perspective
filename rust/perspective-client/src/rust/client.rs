@@ -20,7 +20,6 @@ use futures::Future;
 use futures::future::{BoxFuture, LocalBoxFuture, join_all};
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::config::GroupRollupMode;
 use crate::handshake::{Begin, ClientInitOptions, ClientMetadata, Handshake, PendingHandshake};
@@ -41,7 +40,8 @@ use crate::view::{OnRemoveData, OnUpdateData, View, ViewWindow};
 use crate::{OnUpdateMode, OnUpdateOptions, asyncfn, clone};
 
 /// Metadata about the engine runtime (such as total heap utilization).
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "SystemInfo")]
 pub struct SystemInfo<T = u64> {
     /// Total available bytes for allocation on the [`Server`].
     pub heap_size: T,

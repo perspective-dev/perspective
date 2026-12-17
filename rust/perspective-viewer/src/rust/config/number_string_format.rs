@@ -14,14 +14,13 @@ mod enums;
 pub use enums::*;
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumIter};
-use ts_rs::TS;
 
 /// The `style` family of a numeric column's `number_format` — serialized
 /// FLATTENED into [`CustomNumberFormatConfig`]'s object, discriminated by
 /// the `style` key (`"decimal"` default, `"currency"` + `currency`/
 /// `currencyDisplay`/`currencySign`, `"percent"`, `"unit"` + `unit`/
 /// `unitDisplay`), mirroring `Intl.NumberFormat` options.
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, TS)]
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", tag = "style")]
 pub enum NumberFormatStyle {
     #[default]
@@ -31,7 +30,18 @@ pub enum NumberFormatStyle {
     Unit(UnitNumberFormatStyle),
 }
 
-#[derive(Default, Serialize, Deserialize, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Default,
+    Serialize,
+    Deserialize,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum CurrencyDisplay {
     Code,
@@ -41,7 +51,18 @@ pub enum CurrencyDisplay {
     Name,
 }
 
-#[derive(Default, Serialize, Deserialize, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Default,
+    Serialize,
+    Deserialize,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum CurrencySign {
     #[default]
@@ -49,7 +70,7 @@ pub enum CurrencySign {
     Accounting,
 }
 
-#[derive(Default, Serialize, Deserialize, Debug, PartialEq, Clone, TS)]
+#[derive(Default, Serialize, Deserialize, Debug, PartialEq, Clone, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CurrencyNumberFormatStyle {
     #[serde(default)]
@@ -62,7 +83,18 @@ pub struct CurrencyNumberFormatStyle {
     pub currency_sign: Option<CurrencySign>,
 }
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Default,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum UnitDisplay {
     #[default]
@@ -71,7 +103,7 @@ pub enum UnitDisplay {
     Long,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, TS)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UnitNumberFormatStyle {
     #[serde(default)]
@@ -81,7 +113,18 @@ pub struct UnitNumberFormatStyle {
     pub unit_display: Option<UnitDisplay>,
 }
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Default,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum RoundingPriority {
     #[default]
@@ -90,7 +133,18 @@ pub enum RoundingPriority {
     LessPrecision,
 }
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Default,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum RoundingMode {
     Ceil,
@@ -105,7 +159,7 @@ pub enum RoundingMode {
     HalfEven,
 }
 
-#[derive(Default, Debug, PartialEq, Clone, TS)]
+#[derive(Default, Debug, PartialEq, Clone, schemars::JsonSchema)]
 pub enum RoundingIncrement {
     #[default]
     Auto,
@@ -124,7 +178,18 @@ pub const ROUNDING_INCREMENTS: [f64; 15] = [
     1., 2., 5., 10., 20., 25., 50., 100., 200., 250., 500., 1000., 2000., 2500., 5000.,
 ];
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Default,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum TrailingZeroDisplay {
     #[default]
@@ -137,7 +202,7 @@ pub enum TrailingZeroDisplay {
 /// discriminated by the `notation` key (`"standard"` default,
 /// `"scientific"`, `"engineering"`, `"compact"` + `compactDisplay`),
 /// mirroring `Intl.NumberFormat` options.
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, TS)]
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", tag = "notation")]
 pub enum Notation {
     #[default]
@@ -147,7 +212,18 @@ pub enum Notation {
     Compact(CompactDisplay),
 }
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Default,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase", tag = "compactDisplay")]
 pub enum CompactDisplay {
     #[default]
@@ -155,7 +231,18 @@ pub enum CompactDisplay {
     Long,
 }
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Default,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum UseGrouping {
     Always,
@@ -168,7 +255,18 @@ pub enum UseGrouping {
     False(bool),
 }
 
-#[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone, Copy, EnumIter, Display, TS)]
+#[derive(
+    Serialize,
+    Deserialize,
+    Default,
+    Debug,
+    PartialEq,
+    Clone,
+    Copy,
+    EnumIter,
+    Display,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum SignDisplay {
     #[default]
@@ -183,15 +281,15 @@ pub enum SignDisplay {
 /// `Intl.NumberFormat`-shaped options, written by the Style tab's number
 /// format editor and read by `plugin_utils.formatter()`. The `style` and
 /// `notation` families ([`NumberFormatStyle`] / [`Notation`]) are serde-
-/// FLATTENED into this object but `#[ts(skip)]`'d (ts-rs cannot flatten
-/// `Option<enum>`) — the package's `NumberFormatConfig` re-composes the
+/// FLATTENED into this object but `#[schemars(skip)]`'d from the generated
+/// type — the package's `NumberFormatConfig` re-composes the
 /// full wire type as `CustomNumberFormatConfig & Partial<NumberFormatStyle>
 /// & Partial<Notation>` (see `plugin_utils/native.ts`).
-#[derive(Serialize, Deserialize, Debug, Default, PartialEq, Clone, TS)]
+#[derive(Serialize, Deserialize, Debug, Default, PartialEq, Clone, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomNumberFormatConfig {
     #[serde(flatten)]
-    #[ts(skip)]
+    #[schemars(skip)]
     pub _style: Option<NumberFormatStyle>,
 
     // see Digit Options
@@ -199,27 +297,21 @@ pub struct CustomNumberFormatConfig {
     // these min/max props can all be specified but it results in possible
     // conflicts may consider making them distinct options
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub minimum_integer_digits: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub minimum_fraction_digits: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub maximum_fraction_digits: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub minimum_significant_digits: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub maximum_significant_digits: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub rounding_priority: Option<RoundingPriority>,
 
     // specific values https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat/NumberFormat#roundingincrement
@@ -227,19 +319,16 @@ pub struct CustomNumberFormatConfig {
     // Cannot be mixed with sigfig rounding. (Does this mean max/min sigfig must
     // be unset?)
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub rounding_increment: Option<f64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub rounding_mode: Option<RoundingMode>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub trailing_zero_display: Option<TrailingZeroDisplay>,
 
     #[serde(flatten)]
-    #[ts(skip)]
+    #[schemars(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub _notation: Option<Notation>,
 
@@ -248,11 +337,9 @@ pub struct CustomNumberFormatConfig {
     /// the former hand-written TS `useGrouping?: boolean` was wrong for
     /// the string cases.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub use_grouping: Option<UseGrouping>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub sign_display: Option<SignDisplay>,
 }
 

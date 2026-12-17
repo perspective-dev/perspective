@@ -25,10 +25,6 @@ bench = false
 version = "4.2.0"
 artifact = ["bin"]
 
-[dependencies.ts-rs]
-version = "11.0.1"
-features = ["serde-json-impl", "no-serde-warnings"]
-
 [dependencies.schemars]
 version = "1.2.3"
 features = ["preserve_order"]
@@ -45,3 +41,6 @@ path = "../perspective-js"
 
 [dependencies.perspective-viewer]
 path = "../perspective-viewer"
+
+[dependencies.perspective-typegen]
+path = "../typegen"

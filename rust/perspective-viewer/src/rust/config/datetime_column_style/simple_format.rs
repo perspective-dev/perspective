@@ -15,10 +15,20 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use strum::EnumIter;
-use ts_rs::TS;
 
 /// A `dateStyle` or `timeStyle` preset.
-#[derive(Clone, Copy, Debug, Default, Deserialize, EnumIter, Eq, PartialEq, Serialize, TS)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Deserialize,
+    EnumIter,
+    Eq,
+    PartialEq,
+    Serialize,
+    schemars::JsonSchema,
+)]
 pub enum SimpleDatetimeFormat {
     #[serde(rename = "full")]
     Full,

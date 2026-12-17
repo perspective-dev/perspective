@@ -24,6 +24,7 @@ members = [
     "rust/lint",
     "rust/metadata",
     "rust/bundle",
+    "rust/typegen",
     "rust/perspective",
     "rust/perspective-client",
     "rust/perspective-js",

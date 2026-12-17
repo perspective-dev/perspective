@@ -15,7 +15,6 @@ use std::fmt::Display;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::assert_table_api;
 use crate::client::{Client, Features};
@@ -35,7 +34,7 @@ pub type Schema = HashMap<String, ColumnType>;
 ///
 /// When serialized, these values are `"csv"`, `"json"`, `"columns"`, `"arrow"`
 /// and `"ndjson"`.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum TableReadFormat {
     #[serde(rename = "csv")]
     Csv,
@@ -71,7 +70,7 @@ impl TableReadFormat {
 ///
 /// When serialized, a single column is a `string` and a composite key is an
 /// array of `string`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum TableIndex {
     Column(String),
@@ -129,14 +128,12 @@ impl From<Vec<String>> for TableIndex {
 
 /// Options which impact the behavior of [`Client::table`], as well as
 /// subsequent calls to [`Table::update`].
-#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TableInitOptions {
     #[serde(default)]
-    #[ts(optional)]
     pub name: Option<String>,
 
     #[serde(default)]
-    #[ts(optional)]
     pub format: Option<TableReadFormat>,
 
     /// This [`Table`] should use the column, or columns, named by the `index`
@@ -145,21 +142,18 @@ pub struct TableInitOptions {
     /// on `index` column value equality. A list of columns keys rows by the
     /// combination of their values, in list order.
     #[serde(default)]
-    #[ts(optional)]
     pub index: Option<TableIndex>,
 
     /// This [`Table`] should be limited to `limit` rows, after which the
     /// _earliest_ rows will be overwritten (where _earliest_ is defined as
     /// relative to insertion order).
     #[serde(default)]
-    #[ts(optional)]
     pub limit: Option<u32>,
 
     /// Back this [`Table`]'s canonical data with the on-disk storage backend
     /// instead of memory. On native targets this is a memory-mapped file; on
     /// WASM it is OPFS (Worker only). Defaults to in-memory.
     #[serde(default)]
-    #[ts(optional)]
     pub page_to_disk: Option<bool>,
 
     /// How Arrow `LIST` and JSON `Array` columns are ingested. `zip` (the
@@ -171,7 +165,6 @@ pub struct TableInitOptions {
     /// under `formatted`. `STRUCT` and `MAP` columns are governed by
     /// `struct_flatten` and `map_flatten`.
     #[serde(default)]
-    #[ts(optional)]
     pub list_flatten: Option<crate::proto::ListFlatten>,
 
     /// How Arrow `STRUCT` columns and JSON objects are ingested. `pivot` (the
@@ -180,7 +173,6 @@ pub struct TableInitOptions {
     /// datetimes as epoch milliseconds; `stringify_formatted` writes them as
     /// the text `to_json` emits under `formatted`.
     #[serde(default)]
-    #[ts(optional)]
     pub struct_flatten: Option<crate::proto::StructFlatten>,
 
     /// How Arrow `MAP` columns are ingested. `pivot` hoists each distinct key
@@ -189,13 +181,11 @@ pub struct TableInitOptions {
     /// `struct_flatten`. When unset, follows `struct_flatten`. JSON objects
     /// always follow `struct_flatten`.
     #[serde(default)]
-    #[ts(optional)]
     pub map_flatten: Option<crate::proto::MapFlatten>,
 
     /// The columns of a [`Table`] made from a [`View`], in place of the ones
     /// inferred from it.
     #[serde(default)]
-    #[ts(optional)]
     pub schema: Option<IndexMap<String, ColumnType>>,
 
     /// Markdown descriptions of this [`Table`] and its columns, fixed for the
@@ -203,7 +193,6 @@ pub struct TableInitOptions {
     /// [`Table`] made from a [`View`] inherits the descriptions of its source's
     /// same-named columns.
     #[serde(default)]
-    #[ts(optional)]
     pub metadata: Option<TableMetadata>,
 }
 
@@ -316,29 +305,26 @@ pub(crate) fn normalize_metadata(metadata: TableMetadata) -> Option<TableMetadat
 }
 
 /// Options for [`Client::join`].
-#[derive(Clone, Debug, Default, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct JoinOptions {
     #[serde(default)]
-    #[ts(optional)]
     pub join_type: Option<crate::proto::JoinType>,
 
     #[serde(default)]
-    #[ts(optional)]
     pub name: Option<String>,
 
     #[serde(default)]
-    #[ts(optional)]
     pub right_on: Option<String>,
 }
 
 /// Options for [`Table::delete`].
-#[derive(Clone, Debug, Default, Deserialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct DeleteOptions {
     pub lazy: bool,
 }
 
 /// Options for [`Table::update`].
-#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct UpdateOptions {
     pub port_id: Option<u32>,
     pub format: Option<TableReadFormat>,

@@ -18,7 +18,6 @@ use perspective_client::config::viewer::{
 };
 use perspective_js::utils::*;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 use wasm_bindgen::prelude::*;
 
 /// The `@perspective-dev/viewer` package version, stamped on every saved
@@ -86,7 +85,7 @@ pub trait EncodeConfig {
     fn encode(&self) -> ApiResult<JsValue>;
 }
 
-impl<V: TS + Serialize, T: TS + Serialize> EncodeConfig for ViewerConfig<V, T> {
+impl<V: Serialize, T: Serialize> EncodeConfig for ViewerConfig<V, T> {
     fn encode(&self) -> ApiResult<JsValue> {
         Ok(JsValue::from_serde_ext(self)?)
     }

@@ -14,10 +14,11 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use strum::EnumIter;
-use ts_rs::TS;
 
 /// A date or time part's numeric form.
-#[derive(Clone, Copy, Debug, Deserialize, EnumIter, Eq, PartialEq, Serialize, TS)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, EnumIter, Eq, PartialEq, Serialize, schemars::JsonSchema,
+)]
 pub enum DatetimeNumericPart {
     #[serde(rename = "numeric")]
     Numeric,
@@ -36,7 +37,9 @@ impl Display for DatetimeNumericPart {
 }
 
 /// The month's numeric or named form.
-#[derive(Clone, Copy, Debug, Deserialize, EnumIter, Eq, PartialEq, Serialize, TS)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, EnumIter, Eq, PartialEq, Serialize, schemars::JsonSchema,
+)]
 pub enum DatetimeMonthPart {
     #[serde(rename = "numeric")]
     Numeric,
@@ -67,7 +70,9 @@ impl Display for DatetimeMonthPart {
 }
 
 /// The weekday's named form.
-#[derive(Clone, Copy, Debug, Deserialize, EnumIter, Eq, PartialEq, Serialize, TS)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, EnumIter, Eq, PartialEq, Serialize, schemars::JsonSchema,
+)]
 pub enum DatetimeTextPart {
     #[serde(rename = "long")]
     Long,
@@ -90,9 +95,18 @@ impl Display for DatetimeTextPart {
 }
 
 /// The number of sub-second digits shown, from 1 to 3.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, TS)]
-#[ts(type = "1 | 2 | 3")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FractionalSecondDigits(u8);
+
+impl schemars::JsonSchema for FractionalSecondDigits {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "FractionalSecondDigits".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({"type": "integer", "enum": [1, 2, 3]})
+    }
+}
 
 impl FractionalSecondDigits {
     /// The digit count, or `None` outside 1 to 3.

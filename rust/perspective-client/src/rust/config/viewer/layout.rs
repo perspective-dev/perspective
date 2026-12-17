@@ -16,9 +16,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 /// The direction a [`SplitLayout`] divides its space in: `horizontal` places
 /// children side by side as columns, `vertical` stacks them as rows.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Orientation {
     /// Children side by side, as columns.
@@ -30,7 +28,7 @@ pub enum Orientation {
 
 /// A dashboard's panel arrangement: nested splits whose leaves are tab stacks
 /// of panel ids, naming each panel at most once.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type")]
 pub enum Layout {
     /// Space divided among children, side-by-side or stacked.
@@ -43,7 +41,7 @@ pub enum Layout {
 }
 
 /// A row or column of child layouts, nested to form a grid.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SplitLayout {
     /// Child layouts, in left-to-right or top-to-bottom order.
     pub children: Vec<Layout>,
@@ -58,20 +56,19 @@ pub struct SplitLayout {
 }
 
 /// A stack of panels shown as tabs, one visible at a time.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema, ts_rs::TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TabLayout {
     /// Panel ids (slot names) in this stack.
     pub tabs: Vec<String>,
 
     /// Index of the selected tab within `tabs`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub selected: Option<usize>,
 }
 
 /// A workspace's `layout` value: a [`Layout`] tree, or `{}` when the
 /// workspace has no panels.
-#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema, ts_rs::TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(untagged)]
 #[schemars(deny_unknown_fields)]
 pub enum WorkspaceLayout {

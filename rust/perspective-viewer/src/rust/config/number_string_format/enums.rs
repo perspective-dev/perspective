@@ -12,12 +12,22 @@
 
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumIter};
-use ts_rs::TS;
 
 // NOTE: These should probably be pulled from a server somewhere.
 
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat/NumberFormat#currency_2
-#[derive(Clone, Copy, Debug, Default, PartialEq, Display, EnumIter, Serialize, Deserialize, TS)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Display,
+    EnumIter,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 pub enum CurrencyCode {
     AED,
     AFN,
@@ -201,7 +211,18 @@ pub enum CurrencyCode {
 }
 
 // https://tc39.es/ecma402/#table-sanctioned-single-unit-identifiers
-#[derive(Clone, Copy, Debug, Default, PartialEq, Display, EnumIter, Serialize, Deserialize, TS)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Display,
+    EnumIter,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 // #[serde(rename_all = "kebab-case")]
 pub enum Unit {
     #[serde(rename = "acre")]

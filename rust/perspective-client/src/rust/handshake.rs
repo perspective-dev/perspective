@@ -16,7 +16,6 @@ use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::Shared;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::client::Features;
 use crate::proto::{GetFeaturesResp, ServerMetadata};
@@ -27,25 +26,22 @@ use crate::version::Version;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Options for [`crate::Client::new`] and [`crate::Client::new_with_callback`].
-#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct ClientInitOptions {
     /// A name unique among this process's live `Client`s, generated when
     /// omitted.
     #[serde(default)]
-    #[ts(optional)]
     pub name: Option<String>,
 
     /// What this `Client` connects to, fixed for its life.
     #[serde(default)]
-    #[ts(optional)]
     pub metadata: Option<ClientMetadata>,
 }
 
 /// The metadata of a `Client`, whose `description` is markdown.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct ClientMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub description: Option<String>,
 }
 
@@ -59,16 +55,14 @@ impl ClientMetadata {
 }
 
 /// Options for constructing a server, whose identity every handshake reports.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct ServerInitOptions {
     /// The server's display name.
     #[serde(default)]
-    #[ts(optional)]
     pub name: Option<String>,
 
     /// What this server hosts, fixed for its life.
     #[serde(default)]
-    #[ts(optional)]
     pub metadata: Option<ServerMetadata>,
 }
 

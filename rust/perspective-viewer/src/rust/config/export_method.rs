@@ -17,7 +17,7 @@ use yew::prelude::*;
 
 use crate::js::*;
 
-#[derive(Clone, Copy, Eq, PartialEq, Deserialize, ts_rs::TS)]
+#[derive(Clone, Copy, Eq, PartialEq, Deserialize, schemars::JsonSchema)]
 pub enum ExportMethod {
     #[serde(rename = "csv")]
     Csv,

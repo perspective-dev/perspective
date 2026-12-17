@@ -81,7 +81,7 @@ rand = { version = ">=0.9,<1" }
 # JSON Schema (draft 2020-12) for the config types, emitted by `rust/metadata`
 # for the viewer agent's tool parameters. `preserve_order` keeps properties in
 # declaration order.
-schemars = { version = "1.2.3", features = ["preserve_order"] }
+schemars = { version = "1.2.3", features = ["indexmap2", "preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_bytes = { version = "0.11" }
 serde_json = { version = "1.0.107", features = ["raw_value", "preserve_order"] }
@@ -93,11 +93,3 @@ version = "0.12.3"
 default-features = false
 features = ["prost-derive", "std"]
 
-[dependencies.ts-rs]
-version = "11.0.1"
-features = [
-    "serde-json-impl",
-    "no-serde-warnings",
-    "import-esm",
-    "indexmap-impl",
-]

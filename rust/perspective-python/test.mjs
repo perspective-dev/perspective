@@ -61,6 +61,7 @@ if (process.env.PSP_PYODIDE) {
         ...process.argv.slice(2),
     ];
 
+    execFileSync("pyright", [], execOpts);
     execFileSync("pytest", ["perspective/tests", ...pytestArgs], execOpts);
     const compatDir = path.join(import.meta.dirname, ".duckdb-compat");
     if (fs.existsSync(compatDir)) {

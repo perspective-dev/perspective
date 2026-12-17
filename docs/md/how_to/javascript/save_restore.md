@@ -44,9 +44,9 @@ await elem.restore(JSON.stringify(json_token));
 Using the JSON format, every facet of a `<perspective-viewer>`'s configuration
 can be manipulated from JavaScript using the `restore()` method. The valid
 structure of properties is described via the
-[`ViewerConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-viewer/src/ts/ts-rs/ViewerConfigUpdate.ts)
+[`ViewerConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-client/src/rust/config/viewer/viewer_config.rs)
 and embedded
-[`ViewConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-js/src/ts/ts-rs/ViewConfigUpdate.ts)
+[`ViewConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-client/src/rust/config/view_config.rs)
 type declarations (both generated from the Rust definitions), and the
 [`View`](../../explanation/view.md) chapter of the documentation which has
 several examples for each `ViewConfig` property.

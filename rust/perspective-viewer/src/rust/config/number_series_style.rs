@@ -12,13 +12,22 @@
 
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumIter};
-use ts_rs::TS;
 
 /// Render glyph for a numeric aggregate in the Y Bar plugin. Serialized as
 /// a lowercase string to match the plugin's runtime lookup (which does a
 /// case-insensitive `chart_type` match against the same literal set).
 #[derive(
-    Clone, Copy, Debug, Default, Deserialize, Display, EnumIter, Eq, PartialEq, Serialize, TS,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Deserialize,
+    Display,
+    EnumIter,
+    Eq,
+    PartialEq,
+    Serialize,
+    schemars::JsonSchema,
 )]
 pub enum ChartType {
     #[default]
@@ -54,7 +63,7 @@ impl ChartType {
 ///
 /// Default `Bar` + `None` stack serializes as an empty object so plugins
 /// that never touch these fields don't pay any JSON overhead.
-#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, TS)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, schemars::JsonSchema)]
 pub struct NumberSeriesStyleConfig {
     #[serde(default)]
     #[serde(skip_serializing_if = "ChartType::is_default")]

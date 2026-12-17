@@ -68,10 +68,6 @@ version = "0.12.3"
 default-features = false
 features = ["prost-derive", "std"]
 
-[dependencies.ts-rs]
-version = "11.0.1"
-features = ["serde-json-impl", "no-serde-warnings", "import-esm"]
-
 [dependencies.wasm-bindgen]
 version = "=0.2.108"
 features = ["enable-interning"]

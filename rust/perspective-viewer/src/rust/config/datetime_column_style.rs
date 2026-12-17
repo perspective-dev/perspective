@@ -16,72 +16,59 @@ mod simple_format;
 pub use part_format::*;
 use serde::{Deserialize, Serialize};
 pub use simple_format::*;
-use ts_rs::TS;
 
 /// A datetime column's `date_format`, a subset of `Intl.DateTimeFormatOptions`
 /// whose display fields inherit as one group and whose `timeZone` and `hour12`
 /// inherit individually.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DatetimeFormat {
     /// An IANA time zone name such as `"America/New_York"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub time_zone: Option<String>,
 
     /// Whether hours use a 12-hour clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub hour12: Option<bool>,
 
     /// The date preset, which excludes every per-part field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub date_style: Option<SimpleDatetimeFormat>,
 
     /// The time preset, which excludes every per-part field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub time_style: Option<SimpleDatetimeFormat>,
 
     /// The weekday's form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub weekday: Option<DatetimeTextPart>,
 
     /// The year's form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub year: Option<DatetimeNumericPart>,
 
     /// The month's form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub month: Option<DatetimeMonthPart>,
 
     /// The day's form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub day: Option<DatetimeNumericPart>,
 
     /// The hour's form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub hour: Option<DatetimeNumericPart>,
 
     /// The minute's form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub minute: Option<DatetimeNumericPart>,
 
     /// The second's form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub second: Option<DatetimeNumericPart>,
 
     /// Sub-second digits shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub fractional_second_digits: Option<FractionalSecondDigits>,
 }
 
@@ -201,10 +188,9 @@ impl DatetimeFormat {
 }
 
 /// The `date_format` key of a datetime column's config entry.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct DatetimeColumnStyleConfig {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, as = "Option<_>")]
     pub date_format: Option<DatetimeFormat>,
 }

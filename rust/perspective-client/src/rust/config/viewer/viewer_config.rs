@@ -16,7 +16,6 @@ use std::ops::Deref;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ts_rs::TS;
 
 use super::{
     ColumnConfigUpdate, OptionalUpdate, PluginConfigUpdate, PluginUpdate, SettingsUpdate, TableRef,
@@ -56,8 +55,9 @@ pub enum ViewerConfigError {
 /// entries *without* a `settings` key (it is element-level state there,
 /// carried by the top-level `active` field instead), while the single-panel
 /// format flattens back to the legacy shape.
-#[derive(Debug, Default, Deserialize, Serialize, PartialEq, TS)]
-pub struct ViewerConfig<V: TS = String, T: TS = TableRef> {
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, schemars::JsonSchema)]
+#[schemars(rename = "ViewerConfig")]
+pub struct ViewerConfig<V = String, T = TableRef> {
     /// Whether the settings sidebar is open.
     pub settings: bool,
 
@@ -74,12 +74,13 @@ pub struct ViewerConfig<V: TS = String, T: TS = TableRef> {
 /// The per-panel state of a [`ViewerConfig`] — everything except the
 /// element-level `settings` flag and `version` stamp. This is the `panels`
 /// entry type of the workspace config format.
-#[derive(Debug, Default, Deserialize, Serialize, PartialEq, TS)]
-pub struct PanelViewerConfig<T: TS = TableRef> {
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, schemars::JsonSchema)]
+#[schemars(rename = "PanelViewerConfig")]
+pub struct PanelViewerConfig<T = TableRef> {
     /// The `@perspective-dev/viewer` version that wrote this entry, which a
     /// saved workspace omits in favor of its own `version`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(skip)]
+    #[schemars(skip)]
     pub version: Option<String>,
 
     /// Per-column styling, keyed by column name. The viewer treats the
@@ -110,7 +111,6 @@ pub struct PanelViewerConfig<T: TS = TableRef> {
     /// The name of the `Client` hosting `table`, present only when another
     /// loaded `Client` hosts a `Table` of the same name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub client: Option<String>,
 
     /// This panel's own theme NAME (e.g. `"Pro Dark"`) — not a CSS value.
@@ -118,7 +118,6 @@ pub struct PanelViewerConfig<T: TS = TableRef> {
     /// `resetThemes()` re-scans. Omitted when the panel follows the workspace
     /// theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub theme: Option<String>,
 
     /// Panel title, shown in its tab. `None` renders the default title.
@@ -130,11 +129,11 @@ pub struct PanelViewerConfig<T: TS = TableRef> {
 
     /// Rejects keys no field above consumed.
     #[serde(flatten, skip_serializing)]
-    #[ts(skip)]
+    #[schemars(skip)]
     pub unknown: UnknownKeys,
 }
 
-impl<V: TS, T: TS> Deref for ViewerConfig<V, T> {
+impl<V, T> Deref for ViewerConfig<V, T> {
     type Target = PanelViewerConfig<T>;
 
     fn deref(&self) -> &Self::Target {
@@ -142,10 +141,10 @@ impl<V: TS, T: TS> Deref for ViewerConfig<V, T> {
     }
 }
 
-impl<T: TS> PanelViewerConfig<T> {
+impl<T> PanelViewerConfig<T> {
     /// The same config with the `table` slot mapped, which is how the
     /// single-panel emitters convert a bound name to its inline form.
-    pub fn map_table<U: TS>(self, f: impl FnOnce(T) -> U) -> PanelViewerConfig<U> {
+    pub fn map_table<U>(self, f: impl FnOnce(T) -> U) -> PanelViewerConfig<U> {
         PanelViewerConfig {
             version: self.version,
             columns_config: self.columns_config,
@@ -161,9 +160,9 @@ impl<T: TS> PanelViewerConfig<T> {
     }
 }
 
-impl<V: TS, T: TS> ViewerConfig<V, T> {
+impl<V, T> ViewerConfig<V, T> {
     /// The same config with the `table` slot mapped.
-    pub fn map_table<U: TS>(self, f: impl FnOnce(T) -> U) -> ViewerConfig<V, U> {
+    pub fn map_table<U>(self, f: impl FnOnce(T) -> U) -> ViewerConfig<V, U> {
         ViewerConfig {
             settings: self.settings,
             version: self.version,
@@ -173,7 +172,7 @@ impl<V: TS, T: TS> ViewerConfig<V, T> {
 }
 
 /// An opaque plugin-defined settings value.
-#[derive(Clone, Debug, TS, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(transparent)]
 pub struct PluginConfig(serde_json::Value);
 
@@ -187,15 +186,13 @@ impl Deref for PluginConfig {
 
 /// The `restore()` argument: a field-wise update of a panel's state, where an
 /// absent or `undefined` key is unchanged, `null` resets and a value replaces.
-#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[schemars(deny_unknown_fields)]
 pub struct ViewerConfigUpdate {
     /// The `@perspective-dev/viewer` version a saved config was written
     /// by, named in the error when such a config is rejected. Omit it — the
     /// viewer stamps the current version on save.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub version: VersionUpdate,
 
     /// Name of the visualization plugin to switch to, from the set
@@ -206,15 +203,11 @@ pub struct ViewerConfigUpdate {
     /// plugin — so read the new plugin's roles before writing `columns`
     /// for it.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub plugin: PluginUpdate,
 
     /// Panel title, shown in its tab. `null` restores the default
     /// title; omitting the field leaves the current one.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub title: TitleUpdate,
 
     /// The `Table` to render: a name as hosted on this panel's `Client`,
@@ -223,30 +216,23 @@ pub struct ViewerConfigUpdate {
     /// an existing panel keeps the rest of the config, so column names
     /// that do not exist in the new table will fail validation.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub table: TableUpdate,
 
     /// The name of the `Client` hosting `table`, which qualifies only a
     /// `table` in the same update.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub client: Option<String>,
 
     /// This panel's own theme NAME (e.g. `"Pro Dark"`) — not a CSS value.
     /// Valid names are the Perspective themes loaded on the page, re-scanned
     /// by `resetThemes()`. `null` makes the panel follow the workspace theme.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub theme: ThemeUpdate,
 
     /// Whether the settings sidebar is OPEN. Purely cosmetic chrome —
     /// it does not affect what the viewer renders, and it is
     /// element-level rather than per-panel.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub settings: SettingsUpdate,
 
     /// Plugin-wide settings (as opposed to the per-column
@@ -255,8 +241,6 @@ pub struct ViewerConfigUpdate {
     /// vary by plugin and by state, so query them with the
     /// `get_style_schema` agent tool rather than guessing.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub plugin_config: PluginConfigUpdate,
 
     /// Per-column styling — formatting, colors, and other per-column
@@ -265,8 +249,6 @@ pub struct ViewerConfigUpdate {
     /// reports the valid keys for a given column under the active
     /// plugin.
     #[serde(default)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub columns_config: ColumnConfigUpdate,
 
     /// The view config update.
@@ -275,7 +257,6 @@ pub struct ViewerConfigUpdate {
 
     /// Rejects keys no field above consumed.
     #[serde(flatten, skip_serializing)]
-    #[ts(skip)]
     #[schemars(skip)]
     pub unknown: UnknownKeys,
 }
@@ -283,7 +264,7 @@ pub struct ViewerConfigUpdate {
 /// The view config keys of a [`ViewerConfigUpdate`], each absent (unchanged),
 /// `null` (reset) or a value (replaced), which the viewer resolves against the
 /// panel's current state into a [`ViewConfigUpdate`].
-#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewerViewConfigUpdate {
     /// A group by _groups_ the dataset by the unique values of each column used
@@ -299,8 +280,6 @@ pub struct ViewerViewConfigUpdate {
     /// the values for each Postal Code, which are grouped by City,
     /// which are in turn grouped by State.
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub group_by: OptionalUpdate<Vec<String>>,
 
     /// A split by _splits_ the dataset by the unique values of each column used
@@ -311,8 +290,6 @@ pub struct ViewerViewConfigUpdate {
     /// by will have a new column for each state. In Perspective, Split By
     /// are represented as an array of string column names to pivot.
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub split_by: OptionalUpdate<Vec<String>>,
 
     /// The `columns` property specifies which columns should be included in the
@@ -321,8 +298,6 @@ pub struct ViewerViewConfigUpdate {
     /// appear to the user. This is represented in Perspective as an array
     /// of string column names.
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub columns: OptionalUpdate<Vec<Option<String>>>,
 
     /// The `filter` property specifies columns on which the query can be
@@ -336,8 +311,6 @@ pub struct ViewerViewConfigUpdate {
     /// of each inner array being a string column name, a string filter
     /// operator, and a filter operand in the type of the column.
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub filter: OptionalUpdate<Vec<Filter>>,
 
     /// The `sort` property specifies columns on which the query should be
@@ -355,8 +328,6 @@ pub struct ViewerViewConfigUpdate {
     /// confused with a window column's `order_by`, which orders rows
     /// WITHIN a window frame and does not reorder the `View`.
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub sort: OptionalUpdate<Vec<Sort>>,
 
     /// The `expressions` property specifies _new_ columns in Perspective that
@@ -365,8 +336,6 @@ pub struct ViewerViewConfigUpdate {
     /// expressions are added using the "New Column" button in the side
     /// panel.
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub expressions: OptionalUpdate<Expressions>,
 
     /// The `windows` property declares ordered, partitioned rolling
@@ -375,8 +344,6 @@ pub struct ViewerViewConfigUpdate {
     /// `expressions`), analogous to SQL window functions. See
     /// [`crate::config::WindowSpec`].
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub windows: OptionalUpdate<Windows>,
 
     /// Aggregates perform a calculation over an entire column, and are
@@ -398,28 +365,18 @@ pub struct ViewerViewConfigUpdate {
     /// aggregate that preserves the type (e.g. `"any"`, `"last"`) when
     /// the original type matters, such as a date used as a chart axis.
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub aggregates: OptionalUpdate<HashMap<String, Aggregate>>,
 
     #[serde(default, skip_serializing)]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub group_by_depth: OptionalUpdate<u32>,
 
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub filter_op: OptionalUpdate<FilterReducer>,
 
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub group_rollup_mode: OptionalUpdate<GroupRollupMode>,
 
     #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
-    #[ts(as = "Option<_>")]
-    #[ts(optional)]
     pub split_rollup_mode: OptionalUpdate<SplitRollupMode>,
 }
 
@@ -470,7 +427,7 @@ impl From<ViewConfigUpdate> for ViewerViewConfigUpdate {
 /// binding would be permanently blank), absent fields mean "default"
 /// rather than "leave unchanged" (so no [`OptionalUpdate`] tri-state), and
 /// there is no `settings` field (element-level, not per-panel).
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[schemars(deny_unknown_fields)]
 pub struct ViewerConfigInitial {
     /// Name of the `Table` the new panel renders, as hosted on the
@@ -481,12 +438,10 @@ pub struct ViewerConfigInitial {
     /// The name of the `Client` hosting `table`, present only when another
     /// loaded `Client` hosts a `Table` of the same name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub client: Option<String>,
 
     /// The `@perspective-dev/viewer` version a saved config was written
     /// by. Omit it when creating a panel.
-    #[ts(optional)]
     pub version: Option<String>,
 
     /// Name of the visualization plugin, from the set registered on the
@@ -495,30 +450,25 @@ pub struct ViewerConfigInitial {
     /// every plugin reads the positions differently, and
     /// `group_by`/`split_by` draw different things per plugin. Absent
     /// uses the default plugin.
-    #[ts(optional)]
     pub plugin: Option<String>,
 
     /// Panel title, shown in its tab. Absent renders the default title.
-    #[ts(optional = nullable)]
     pub title: Option<String>,
 
     /// This panel's own theme NAME (e.g. `"Pro Dark"`) — not a CSS value.
     /// Valid names are the Perspective themes loaded on the page. Absent, the
     /// panel follows the workspace theme.
-    #[ts(optional = nullable)]
     pub theme: Option<String>,
 
     /// Plugin-wide settings (as opposed to the per-column
     /// [`Self::columns_config`]). Opaque to the viewer and defined by
     /// the ACTIVE plugin; query the valid keys with `get_style_schema`
     /// rather than guessing.
-    #[ts(optional)]
     pub plugin_config: Option<serde_json::Map<String, Value>>,
 
     /// Per-column styling — formatting, colors, and other per-column
     /// controls — keyed by column name. Plugin-defined like
     /// [`Self::plugin_config`]; see `get_style_schema`.
-    #[ts(optional)]
     pub columns_config: Option<ColumnConfigMap>,
 
     /// The engine view config update.
@@ -527,7 +477,6 @@ pub struct ViewerConfigInitial {
 
     /// Rejects keys no field above consumed.
     #[serde(flatten, skip_serializing)]
-    #[ts(skip)]
     #[schemars(skip)]
     pub unknown: UnknownKeys,
 }

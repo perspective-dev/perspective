@@ -18,7 +18,6 @@ use std::sync::Arc;
 use futures::Future;
 use prost::bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use self::view_on_update_req::Mode;
 use crate::assert_view_api;
@@ -32,7 +31,7 @@ use crate::typed_array::{TypedArrayColumn, TypedArrayWindow, decode_typed_arrays
 pub use crate::utils::*;
 
 /// Options for [`View::on_update`].
-#[derive(Default, Debug, Deserialize, TS)]
+#[derive(Default, Debug, Deserialize, schemars::JsonSchema)]
 pub struct OnUpdateOptions {
     pub mode: Option<OnUpdateMode>,
 }
@@ -43,7 +42,7 @@ pub struct OnUpdateOptions {
 /// Apache Arrow to the callback provided to [`View::on_update`]. This allows
 /// incremental updates if your callbakc can read this format, but should be
 /// disabled otherwise.
-#[derive(Default, Debug, Deserialize, TS)]
+#[derive(Default, Debug, Deserialize, schemars::JsonSchema)]
 pub enum OnUpdateMode {
     #[default]
     #[serde(rename = "row")]
@@ -62,7 +61,7 @@ impl FromStr for OnUpdateMode {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, TS, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, schemars::JsonSchema)]
 pub struct ColumnWindow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_col: Option<f32>,
@@ -75,41 +74,33 @@ pub struct ColumnWindow {
 ///
 /// Some fields of [`ViewWindow`] are only applicable to specific methods of
 /// [`View`].
-#[derive(Clone, Debug, Default, Deserialize, Serialize, TS, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, schemars::JsonSchema)]
 pub struct ViewWindow {
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_row: Option<f64>,
 
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_col: Option<f64>,
 
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_row: Option<f64>,
 
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_col: Option<f64>,
 
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<bool>,
 
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub index: Option<bool>,
 
     /// Only impacts [`View::to_csv`]
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formatted: Option<bool>,
 
     /// Arrow IPC body compression for [`View::to_arrow`], `"lz4"` or `"zstd"`
     /// (uncompressed when omitted).
-    #[ts(optional)]
-    #[ts(type = "\"lz4\" | \"zstd\"")]
+    #[schemars(extend("x-ts-type" = "\"lz4\" | \"zstd\" | null", "x-py-type" = "Literal[\"lz4\", \"zstd\"] | None"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compression: Option<String>,
 
@@ -117,7 +108,6 @@ pub struct ViewWindow {
     /// `__ROW_PATH_N__` and never qualifies an aggregate, instead of the
     /// human-readable names a key column and its aggregate would otherwise
     /// take.
-    #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine_column_names: Option<bool>,
 }
@@ -149,7 +139,7 @@ impl From<ViewPort> for ViewWindow {
 
 /// Rows updated and port ID corresponding to an update batch, provided to the
 /// callback argument to [`View::on_update`] with the "rows" mode.
-#[derive(TS)]
+#[derive(schemars::JsonSchema)]
 pub struct OnUpdateData(crate::proto::ViewOnUpdateResp);
 
 impl Deref for OnUpdateData {
@@ -162,7 +152,7 @@ impl Deref for OnUpdateData {
 
 /// The rule under which the rows reported by [`View::on_remove`] left the
 /// [`View`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum RemoveCause {
     Key,
@@ -193,10 +183,10 @@ impl From<view_on_remove_resp::Cause> for RemoveCause {
 
 /// The keys of rows which left a [`View`], the port ID and the [`RemoveCause`]
 /// they left under, provided to the callback argument to [`View::on_remove`].
-#[derive(Clone, Debug, Serialize, TS)]
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 pub struct OnRemoveData {
     pub port_id: u32,
-    #[ts(type = "Uint8Array | undefined")]
+    #[schemars(with = "Option<Vec<u8>>", extend("x-ts-type" = "Uint8Array | undefined", "x-py-type" = "bytes | None"))]
     #[serde(with = "serde_bytes")]
     pub indices: Option<Vec<u8>>,
     pub cause: RemoveCause,

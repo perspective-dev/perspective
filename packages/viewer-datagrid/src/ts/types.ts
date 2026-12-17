@@ -480,7 +480,7 @@ export interface ProjectedWidth {
 export interface CellConfigResult {
     row: Record<string, unknown>;
     column_names: string[];
-    config: ViewConfigUpdate;
+    config: Partial<ViewConfig>;
     row_path: Scalar[];
     column_path: Scalar[];
     value?: Scalar;

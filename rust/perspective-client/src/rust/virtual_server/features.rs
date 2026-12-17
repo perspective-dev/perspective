@@ -14,7 +14,6 @@ use std::borrow::Cow;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::config::{GroupRollupMode, SplitRollupMode};
 use crate::proto::get_features_resp::{AggregateArgs, AggregateOptions, ColumnTypeOptions};
@@ -25,116 +24,97 @@ use crate::proto::{ColumnType, GetFeaturesResp, WindowAggregateArgs};
 /// This struct is returned by
 /// [`VirtualServerHandler::get_features`](super::VirtualServerHandler::get_features)
 /// to inform clients about which operations are available.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct Features<'a> {
     /// Whether group-by aggregation is supported.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub group_by: bool,
 
     /// Which `group_by_rollup_mode` options are supported
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub group_rollup_mode: Vec<GroupRollupMode>,
 
     /// Whether split-by (pivot) operations are supported.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub split_by: bool,
 
     /// Which `split_rollup_mode` options are supported. Empty (the default)
     /// means `["flat"]` - a server must opt in to `"rollup"` explicitly, as
     /// it requires emitting subtotal and grand-total column groups.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub split_rollup_mode: Vec<SplitRollupMode>,
 
     /// Available filter operators per column type.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub filter_ops: IndexMap<ColumnType, Vec<Cow<'a, str>>>,
 
     /// Available aggregate functions per column type.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub aggregates: IndexMap<ColumnType, Vec<AggSpec<'a>>>,
 
     /// Whether sorting is supported.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub sort: bool,
 
     /// Whether computed expressions are supported.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub expressions: bool,
 
     /// Available window aggregates per column type.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub window_aggregates: IndexMap<ColumnType, Vec<WindowAggSpec<'a>>>,
 
     /// Whether update callbacks are supported.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub on_update: bool,
 
     /// The data store has no reliable natural row order
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub unordered: bool,
 
     /// Whether a `Table` can be derived from a `View`, which requires
     /// [`VirtualServerHandler::view_make_table`](super::VirtualServerHandler::view_make_table).
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub view_derivations: bool,
 
     /// Whether `View::expand`, `View::collapse` and `View::set_depth` are
     /// supported, which requires the handler's `view_expand`,
     /// `view_collapse` and `view_set_depth`.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub expand_collapse: bool,
 
     /// Whether `Table::update` is supported.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub update: bool,
 
     /// Whether hosted tables report `TableMetadata`, which requires
     /// [`VirtualServerHandler::table_metadata`](super::VirtualServerHandler::table_metadata).
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub metadata: bool,
 }
 
 /// Specification for a window aggregate.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct WindowAggSpec<'a> {
     pub name: Cow<'a, str>,
 
     /// Frame kinds this aggregate accepts (`rows`, `range`, `cumulative`).
     /// Empty means it takes no frame at all.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub frames: Vec<Cow<'a, str>>,
 
     /// Takes a row offset, as `lag` / `lead` / `diff` do.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub offset: bool,
 
     /// Takes a smoothing factor, as `ema` does.
     #[serde(default)]
-    #[ts(optional, as = "Option<_>")]
     pub alpha: bool,
 
     /// The output column type. `None` means the source column's type, which
     /// is what `min` / `max` / `lag` do.
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub result_type: Option<ColumnType>,
 }
 
@@ -155,7 +135,7 @@ impl<'a> From<&'a str> for WindowAggSpec<'a> {
 ///
 /// Aggregates can either take no additional arguments ([`AggSpec::Single`])
 /// or require column type arguments ([`AggSpec::Multiple`]).
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum AggSpec<'a> {
     /// An aggregate function with no additional arguments.

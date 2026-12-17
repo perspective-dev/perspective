@@ -11,7 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type * as perspective_client from "../../dist/wasm/perspective-js.js";
-import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
+import type { ClientInitOptions } from "../../dist/types/ClientInitOptions.d.ts";
 
 function invert_promise<T>(): [(t: T) => void, Promise<T>, (t: any) => void] {
     let sender: ((t: T) => void) | undefined = undefined,

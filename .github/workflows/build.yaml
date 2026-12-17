@@ -118,11 +118,12 @@ jobs:
                       rust/perspective-client/src/
                       rust/perspective-client/docs/
                       rust/perspective-js/src/ts/
-                      rust/perspective-js/dist/ts-rs/
+                      rust/perspective-js/dist/types/
                       rust/perspective-viewer/src/ts/
-                      rust/perspective-viewer/dist/ts-rs/
+                      rust/perspective-viewer/dist/types/
                       rust/target/json_schema/
                       rust/perspective-python/LICENSE_THIRDPARTY_cargo.yml
+                      rust/perspective-python/perspective/types.py
 
     # ,-,---.       .    .   ,-_/              .---.               .
     #  '|___/ . . . |  ,-|   '  | ,-. .  , ,-. \___  ,-. ,-. . ,-. |-

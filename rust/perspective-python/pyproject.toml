@@ -85,7 +85,14 @@ include = [
     { path = "perspective/*libpsp.dll", format = "wheel" },
     { path = "perspective/widget/static/perspective-anywidget.js", format = "wheel" },
     { path = "perspective/widget/static/perspective-anywidget.css", format = "wheel" },
+    { path = "perspective/types.py", format = "wheel" },
 ]
+
+[tool.pyright]
+include = ["perspective/types.py", "perspective/tests/typegen"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.pytest.ini_options]
 python_classes = ["Test", "Describe"]
