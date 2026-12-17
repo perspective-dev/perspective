@@ -22,7 +22,10 @@ use super::{
     ColumnConfigUpdate, OptionalUpdate, PluginConfigUpdate, PluginUpdate, SettingsUpdate, TableRef,
     TableUpdate, ThemeUpdate, TitleUpdate, UnknownKeys, VersionUpdate,
 };
-use crate::config::{ViewConfig, ViewConfigUpdate};
+use crate::config::{
+    Aggregate, Expressions, Filter, FilterReducer, GroupRollupMode, Sort, SplitRollupMode,
+    ViewConfig, ViewConfigUpdate, Windows,
+};
 
 /// Per-column plugin styling keyed by column name, each value opaque to the
 /// viewer and shaped by the active plugin.
@@ -183,7 +186,7 @@ impl Deref for PluginConfig {
 }
 
 /// The `restore()` argument: a field-wise update of a panel's state, where an
-/// absent key is unchanged, `null` resets and a value replaces.
+/// absent or `undefined` key is unchanged, `null` resets and a value replaces.
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[schemars(deny_unknown_fields)]
 pub struct ViewerConfigUpdate {
@@ -266,15 +269,198 @@ pub struct ViewerConfigUpdate {
     #[ts(optional)]
     pub columns_config: ColumnConfigUpdate,
 
-    /// The engine view config update.
+    /// The view config update.
     #[serde(flatten)]
-    pub view_config: ViewConfigUpdate,
+    pub view_config: ViewerViewConfigUpdate,
 
     /// Rejects keys no field above consumed.
     #[serde(flatten, skip_serializing)]
     #[ts(skip)]
     #[schemars(skip)]
     pub unknown: UnknownKeys,
+}
+
+/// The view config keys of a [`ViewerConfigUpdate`], each absent (unchanged),
+/// `null` (reset) or a value (replaced), which the viewer resolves against the
+/// panel's current state into a [`ViewConfigUpdate`].
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ViewerViewConfigUpdate {
+    /// A group by _groups_ the dataset by the unique values of each column used
+    /// as a group by - a close analogue in SQL to the `GROUP BY` statement.
+    /// The underlying dataset is aggregated to show the values belonging to
+    /// each group, and a total row is calculated for each group, showing
+    /// the currently selected aggregated value (e.g. `sum`) of the column.
+    /// Group by are useful for hierarchies, categorizing data and
+    /// attributing values, i.e. showing the number of units sold based on
+    /// State and City. In Perspective, group by are represented as an array
+    /// of string column names to pivot, are applied in the order provided;
+    /// For example, a group by of `["State", "City", "Postal Code"]` shows
+    /// the values for each Postal Code, which are grouped by City,
+    /// which are in turn grouped by State.
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub group_by: OptionalUpdate<Vec<String>>,
+
+    /// A split by _splits_ the dataset by the unique values of each column used
+    /// as a split by. The underlying dataset is not aggregated, and a new
+    /// column is created for each unique value of the split by. Each newly
+    /// created column contains the parts of the dataset that correspond to
+    /// the column header, i.e. a `View` that has `["State"]` as its split
+    /// by will have a new column for each state. In Perspective, Split By
+    /// are represented as an array of string column names to pivot.
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub split_by: OptionalUpdate<Vec<String>>,
+
+    /// The `columns` property specifies which columns should be included in the
+    /// [`crate::View`]'s output. This allows users to show or hide a specific
+    /// subset of columns, as well as control the order in which columns
+    /// appear to the user. This is represented in Perspective as an array
+    /// of string column names.
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub columns: OptionalUpdate<Vec<Option<String>>>,
+
+    /// The `filter` property specifies columns on which the query can be
+    /// filtered, returning rows that pass the specified filter condition.
+    /// This is analogous to the `WHERE` clause in SQL. There is no limit on
+    /// the number of columns where `filter` is applied, but the resulting
+    /// dataset is one that passes all the filter conditions, i.e. the
+    /// filters are joined with an `AND` condition.
+    ///
+    /// Perspective represents `filter` as an array of arrays, with the values
+    /// of each inner array being a string column name, a string filter
+    /// operator, and a filter operand in the type of the column.
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub filter: OptionalUpdate<Vec<Filter>>,
+
+    /// The `sort` property specifies columns on which the query should be
+    /// sorted, analogous to `ORDER BY` in SQL. A column can be sorted
+    /// regardless of its data type, and sorts can be applied in ascending
+    /// or descending order. Perspective represents `sort` as an array of
+    /// arrays, with the values of each inner array being a string column
+    /// name and a string sort direction. When `column-pivots` are applied,
+    /// the additional sort directions `"col asc"` and `"col desc"` will
+    /// determine the order of pivot columns groups.
+    ///
+    /// `sort` is the ONLY thing that orders a `View`'s rows — without it
+    /// they keep the `Table`'s natural (insertion) order, which any
+    /// consumer reading rows sequentially will reflect. Not to be
+    /// confused with a window column's `order_by`, which orders rows
+    /// WITHIN a window frame and does not reorder the `View`.
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub sort: OptionalUpdate<Vec<Sort>>,
+
+    /// The `expressions` property specifies _new_ columns in Perspective that
+    /// are created using existing column values or arbitary scalar values
+    /// defined within the expression. In `<perspective-viewer>`,
+    /// expressions are added using the "New Column" button in the side
+    /// panel.
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub expressions: OptionalUpdate<Expressions>,
+
+    /// The `windows` property declares ordered, partitioned rolling
+    /// computations (moving aggregates, cumulative sums) as _new_ columns
+    /// keyed by output alias (`{"name": {...spec}}`, symmetric with
+    /// `expressions`), analogous to SQL window functions. See
+    /// [`crate::config::WindowSpec`].
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub windows: OptionalUpdate<Windows>,
+
+    /// Aggregates perform a calculation over an entire column, and are
+    /// displayed when one or more [Group By](#group-by) are applied to the
+    /// `View`. Aggregates can be specified by the user, or Perspective will
+    /// use the following sensible default aggregates based on column type:
+    ///
+    /// - "sum" for `integer` and `float` columns
+    /// - "count" for all other columns
+    ///
+    /// Perspective provides a selection of aggregate functions that can be
+    /// applied to columns in the `View` constructor using a dictionary of
+    /// column name to aggregate function name.
+    ///
+    /// An aggregate also determines the column's RESULT TYPE, which need
+    /// not match the input: `"count"` yields an `integer` whatever it
+    /// counts, so a `date` column left on the default `"count"` is an
+    /// `integer` in the resulting `View` — no longer a date. Set an
+    /// aggregate that preserves the type (e.g. `"any"`, `"last"`) when
+    /// the original type matters, such as a date used as a chart axis.
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub aggregates: OptionalUpdate<HashMap<String, Aggregate>>,
+
+    #[serde(default, skip_serializing)]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub group_by_depth: OptionalUpdate<u32>,
+
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub filter_op: OptionalUpdate<FilterReducer>,
+
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub group_rollup_mode: OptionalUpdate<GroupRollupMode>,
+
+    #[serde(default, skip_serializing_if = "OptionalUpdate::is_missing")]
+    #[ts(as = "Option<_>")]
+    #[ts(optional)]
+    pub split_rollup_mode: OptionalUpdate<SplitRollupMode>,
+}
+
+impl ViewerViewConfigUpdate {
+    /// This update as a new panel's [`ViewConfigUpdate`], which has no prior
+    /// state, so `null` and absent both mean default.
+    pub fn into_initial(self) -> ViewConfigUpdate {
+        ViewConfigUpdate {
+            group_by: down(self.group_by),
+            split_by: down(self.split_by),
+            columns: down(self.columns),
+            filter: down(self.filter),
+            sort: down(self.sort),
+            expressions: down(self.expressions),
+            windows: down(self.windows),
+            aggregates: down(self.aggregates),
+            group_by_depth: down(self.group_by_depth),
+            filter_op: down(self.filter_op),
+            group_rollup_mode: down(self.group_rollup_mode),
+            split_rollup_mode: down(self.split_rollup_mode),
+        }
+    }
+}
+
+impl From<ViewConfigUpdate> for ViewerViewConfigUpdate {
+    fn from(value: ViewConfigUpdate) -> Self {
+        ViewerViewConfigUpdate {
+            group_by: up(value.group_by),
+            split_by: up(value.split_by),
+            columns: up(value.columns),
+            filter: up(value.filter),
+            sort: up(value.sort),
+            expressions: up(value.expressions),
+            windows: up(value.windows),
+            aggregates: up(value.aggregates),
+            group_by_depth: up(value.group_by_depth),
+            filter_op: up(value.filter_op),
+            group_rollup_mode: up(value.group_rollup_mode),
+            split_rollup_mode: up(value.split_rollup_mode),
+        }
+    }
 }
 
 /// The initial configuration of a NEW panel (`addPanel`, `restore`'s
@@ -383,7 +569,7 @@ impl From<ViewerConfigInitial> for ViewerConfigUpdate {
             settings: OptionalUpdate::Missing,
             plugin_config: up(value.plugin_config),
             columns_config: up(value.columns_config),
-            view_config: value.view_config,
+            view_config: value.view_config.into(),
             unknown: value.unknown,
         }
     }
@@ -429,7 +615,7 @@ impl TryFrom<ViewerConfigUpdate> for ViewerConfigInitial {
             theme: down(theme),
             plugin_config: down(plugin_config),
             columns_config: down(columns_config),
-            view_config,
+            view_config: view_config.into_initial(),
             unknown,
         })
     }

@@ -1518,8 +1518,12 @@ impl PerspectiveViewerElement {
             ));
         }
 
-        if let Some(layout) = args.config.get("layout").filter(|x| !x.is_null()) {
-            let layout: crate::config::WorkspaceLayout = serde_json::from_value(layout.clone())?;
+        if let Some(layout) = args.config.get("layout") {
+            let layout = match layout {
+                Value::Null => crate::config::WorkspaceLayout::Empty {},
+                layout => serde_json::from_value(layout.clone())?,
+            };
+
             let layout = crate::js::Layout::from(layout);
             let ids = self
                 .workspace
@@ -1565,7 +1569,8 @@ impl PerspectiveViewerElement {
         snapshot: &Value,
         derived: &Value,
     ) -> Result<(), ToolError> {
-        let Some(derived) = derived.as_object() else {
+        let empty = serde_json::Map::new();
+        let Some(derived) = derived.as_object().or(derived.is_null().then_some(&empty)) else {
             return Ok(());
         };
 

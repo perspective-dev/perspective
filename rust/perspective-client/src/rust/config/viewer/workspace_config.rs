@@ -206,7 +206,7 @@ pub struct WorkspaceConfig {
     pub theme: Option<String>,
 
     /// The panel arrangement, `{}` when there are no panels.
-    pub layout: Option<WorkspaceLayout>,
+    pub layout: WorkspaceLayout,
 
     /// `BTreeMap` (not `HashMap`) so `save()` serializes panels in a
     /// DETERMINISTIC (sorted) key order — a fresh `HashMap` per call
@@ -254,17 +254,19 @@ pub struct WorkspaceConfig {
 
 /// The `restoreWorkspace()` argument: a field-wise update of the element's
 /// workspace state, like [`ViewerConfigUpdate`] for a panel, where an absent
-/// key is unchanged, `null` resets and a value replaces.
+/// or `undefined` key is unchanged, `null` resets and a value replaces.
 ///
 /// [`ViewerConfigUpdate`]: super::ViewerConfigUpdate
 #[derive(schemars::JsonSchema, serde::Deserialize, ts_rs::TS)]
 #[schemars(deny_unknown_fields)]
 pub struct WorkspaceConfigUpdate {
     /// The `@perspective-dev/viewer` version a saved workspace was written
-    /// by, named in the error when such a workspace is rejected.
+    /// by, named in the error when such a workspace is rejected; `null` is
+    /// ignored with a warning.
     #[serde(default)]
+    #[ts(as = "Option<_>")]
     #[ts(optional)]
-    pub version: Option<String>,
+    pub version: OptionalUpdate<String>,
 
     /// The panel to activate with the settings sidebar open, by `panels` key
     /// or existing panel id; `null` closes the sidebar.
@@ -283,24 +285,27 @@ pub struct WorkspaceConfigUpdate {
 
     /// The layout tree to stage, naming `panels` keys (or, without `panels`,
     /// existing panel ids) at most once; a panel it omits is dropped, and
-    /// `{}` places none.
+    /// `{}` or `null` places none.
     #[serde(default)]
+    #[ts(as = "Option<_>")]
     #[ts(optional)]
-    pub layout: Option<WorkspaceLayout>,
+    pub layout: OptionalUpdate<WorkspaceLayout>,
 
     /// The complete replacement panel set, each [`ViewerConfigInitial`] entry
-    /// creating a new panel (`{}` empties the element); absent keeps the
-    /// existing panels.
+    /// creating a new panel (`{}` or `null` empties the element); absent keeps
+    /// the existing panels.
     #[serde(default)]
+    #[ts(as = "Option<_>")]
     #[ts(optional)]
-    pub panels: Option<BTreeMap<String, ViewerConfigInitial>>,
+    pub panels: OptionalUpdate<BTreeMap<String, ViewerConfigInitial>>,
 
     /// The complete replacement set of derived `Table`s, in any order (they
-    /// are built parent-first); absent keeps the current ones, `{}` deletes
-    /// them all.
+    /// are built parent-first); absent keeps the current ones, `{}` or `null`
+    /// deletes them all.
     #[serde(default)]
+    #[ts(as = "Option<_>")]
     #[ts(optional)]
-    pub derived_tables: Option<BTreeMap<String, DerivedTableConfig>>,
+    pub derived_tables: OptionalUpdate<BTreeMap<String, DerivedTableConfig>>,
 
     /// The element-level cross-filter set applied to every detail panel as
     /// one unattributed bucket, replacing the current set; `null` clears it.

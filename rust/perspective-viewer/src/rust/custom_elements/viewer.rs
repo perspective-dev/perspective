@@ -1219,7 +1219,8 @@ impl PerspectiveViewerElement {
 
     /// Apply a [`WorkspaceConfigUpdate`] to the element — the multi-panel
     /// counterpart of [`Self::restore`] and like it a field-wise update, where
-    /// an absent field is unchanged, `null` resets and a value replaces.
+    /// an absent or `undefined` field is unchanged, `null` resets and a value
+    /// replaces.
     ///
     /// # Arguments
     ///
@@ -1255,7 +1256,7 @@ impl PerspectiveViewerElement {
             let _effect = effect;
             let RestoreWorkspaceOptions { wait_for_table } = parse_options(options)?;
             let missing = MissingTable::from_wait(wait_for_table);
-            let update = JsValue::from(update).into_serde_ext()?;
+            let update = WorkspaceConfigUpdate::decode(&update)?;
             restore_workspace(&this.host(), update, missing, RestoreErrors::Publish).await
         };
 

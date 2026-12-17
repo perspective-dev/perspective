@@ -23,7 +23,7 @@ use futures::future::LocalBoxFuture;
 use perspective_client::config::ViewConfigUpdate;
 use perspective_js::utils::*;
 
-use crate::config::{OptionalUpdate, UnknownKeys, ViewerConfigUpdate};
+use crate::config::{OptionalUpdate, UnknownKeys, ViewerConfigUpdate, ViewerViewConfigUpdate};
 use crate::utils::InFlightGuard;
 
 /// The render an op's ticket waits on after its write is finished.
@@ -68,10 +68,10 @@ impl OpKind {
             OpKind::Edit {
                 delta: EditDelta::View(update),
                 swaps_plugin: false,
-            } => Some((update, None)),
+            } => Some((ViewKeys::of_edit(update), None)),
             OpKind::Restore {
                 update: Some(update),
-            } => Some((&update.view_config, Some(update))),
+            } => Some((ViewKeys::of_restore(&update.view_config), Some(update))),
             OpKind::Edit { .. }
             | OpKind::Restore { .. }
             | OpKind::Load { .. }
@@ -342,7 +342,73 @@ impl OpQueue {
     }
 }
 
-type Writes<'a> = (&'a ViewConfigUpdate, Option<&'a ViewerConfigUpdate>);
+struct ViewKeys([bool; 11]);
+
+impl ViewKeys {
+    fn of_edit(update: &ViewConfigUpdate) -> Self {
+        let ViewConfigUpdate {
+            group_by,
+            split_by,
+            columns,
+            filter,
+            sort,
+            expressions,
+            windows,
+            aggregates,
+            group_by_depth,
+            filter_op,
+            group_rollup_mode,
+            split_rollup_mode,
+        } = update;
+
+        Self([
+            group_by.is_some() || group_rollup_mode.is_some(),
+            split_by.is_some(),
+            columns.is_some(),
+            filter.is_some(),
+            sort.is_some(),
+            expressions.is_some(),
+            windows.is_some(),
+            aggregates.is_some(),
+            group_by_depth.is_some(),
+            filter_op.is_some(),
+            split_rollup_mode.is_some(),
+        ])
+    }
+
+    fn of_restore(update: &ViewerViewConfigUpdate) -> Self {
+        let ViewerViewConfigUpdate {
+            group_by,
+            split_by,
+            columns,
+            filter,
+            sort,
+            expressions,
+            windows,
+            aggregates,
+            group_by_depth,
+            filter_op,
+            group_rollup_mode,
+            split_rollup_mode,
+        } = update;
+
+        Self([
+            !group_by.is_missing() || !group_rollup_mode.is_missing(),
+            !split_by.is_missing(),
+            !columns.is_missing(),
+            !filter.is_missing(),
+            !sort.is_missing(),
+            !expressions.is_missing(),
+            !windows.is_missing(),
+            !aggregates.is_missing(),
+            !group_by_depth.is_missing(),
+            !filter_op.is_missing(),
+            !split_rollup_mode.is_missing(),
+        ])
+    }
+}
+
+type Writes<'a> = (ViewKeys, Option<&'a ViewerConfigUpdate>);
 
 /// Whether `later` overwrites every top-level key `earlier` writes, which a
 /// merging `plugin_config` / `columns_config` update never does.
@@ -365,21 +431,6 @@ fn overwrites((later_view, later): Writes, (earlier_view, earlier): Writes) -> b
 
     let _ = (version, view_config, client);
 
-    let ViewConfigUpdate {
-        group_by,
-        split_by,
-        columns,
-        filter,
-        sort,
-        expressions,
-        windows,
-        aggregates,
-        group_by_depth,
-        filter_op,
-        group_rollup_mode,
-        split_rollup_mode,
-    } = earlier_view;
-
     fn merges<T: Clone>(update: &OptionalUpdate<T>) -> bool {
         matches!(update, OptionalUpdate::Update(_))
     }
@@ -393,18 +444,11 @@ fn overwrites((later_view, later): Writes, (earlier_view, earlier): Writes) -> b
         || merges(&later.plugin_config)
         || merges(&later.columns_config);
 
-    let groups = |x: &ViewConfigUpdate| x.group_by.is_some() || x.group_rollup_mode.is_some();
-    let kept_view = (group_by.is_some() || group_rollup_mode.is_some()) && !groups(later_view)
-        || split_by.is_some() && later_view.split_by.is_none()
-        || columns.is_some() && later_view.columns.is_none()
-        || filter.is_some() && later_view.filter.is_none()
-        || sort.is_some() && later_view.sort.is_none()
-        || expressions.is_some() && later_view.expressions.is_none()
-        || windows.is_some() && later_view.windows.is_none()
-        || aggregates.is_some() && later_view.aggregates.is_none()
-        || group_by_depth.is_some() && later_view.group_by_depth.is_none()
-        || filter_op.is_some() && later_view.filter_op.is_none()
-        || split_rollup_mode.is_some() && later_view.split_rollup_mode.is_none();
+    let kept_view = earlier_view
+        .0
+        .iter()
+        .zip(later_view.0)
+        .any(|(earlier, later)| *earlier && !later);
 
     !merging
         && !kept_view

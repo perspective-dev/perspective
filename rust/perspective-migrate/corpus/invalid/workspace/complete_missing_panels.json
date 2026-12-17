@@ -3,7 +3,7 @@
     "form": "complete",
     "input": {
         "version": "5.8.0",
-        "layout": null
+        "layout": {}
     },
     "pointer": "",
     "message": "panels"

@@ -1,7 +1,8 @@
 {
-    "kind": "panel",
+    "kind": "viewer",
     "form": "complete",
     "input": {
+        "settings": false,
         "plugin": "Datagrid",
         "table": "t",
         "title": null,
