@@ -164,4 +164,49 @@ test.describe("Save/Restore", async () => {
 
         expect(config.plugin_config).toEqual({});
     });
+
+    test("restore > a null view key resets only that key", async ({ page }) => {
+        const config = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer");
+            await viewer.restore({
+                filter: [["Sales", "<", 100]],
+                sort: [["Profit", "desc"]],
+            });
+            await viewer.restore({ filter: null });
+            return await viewer.save();
+        });
+
+        expect(config.filter).toEqual([]);
+        expect(config.sort).toEqual([["Profit", "desc"]]);
+    });
+
+    test("restore > an undefined view key is unchanged", async ({ page }) => {
+        const config = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer");
+            await viewer.restore({ filter: [["Sales", "<", 100]] });
+            await viewer.restore({
+                filter: undefined,
+                sort: [["Profit", "desc"]],
+            });
+            return await viewer.save();
+        });
+
+        expect(config.filter).toEqual([["Sales", "<", 100]]);
+        expect(config.sort).toEqual([["Profit", "desc"]]);
+    });
+
+    test("restore > null columns restores the default columns", async ({
+        page,
+    }) => {
+        const { before, after } = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer");
+            const before = (await viewer.save()).columns;
+            await viewer.restore({ columns: ["Profit", "Sales"] });
+            await viewer.restore({ columns: null });
+            const after = (await viewer.save()).columns;
+            return { before, after };
+        });
+
+        expect(after).toEqual(before);
+    });
 });

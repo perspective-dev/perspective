@@ -12,16 +12,15 @@
 
 use perspective_client::config::{Scalar, ViewConfigUpdate};
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 /// The commands a command schema offers for one context.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct CommandSchema {
     pub commands: Vec<CommandSpec>,
 }
 
 /// One row a command schema contributes to a menu.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "kind")]
 pub enum CommandSpec {
     /// A command the user can pick, reported back by its `key`.
@@ -30,16 +29,13 @@ pub enum CommandSpec {
         label: String,
 
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         disabled: Option<bool>,
 
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         icon: Option<String>,
 
         /// Tooltip text where the command is a button, the `label` when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
         title: Option<String>,
     },
 
@@ -52,7 +48,7 @@ pub enum CommandSpec {
 }
 
 /// A surface a command schema can be evaluated for.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize, TS)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum CommandLocation {
     ContextMenu,
@@ -62,29 +58,26 @@ pub enum CommandLocation {
 }
 
 /// Options for the `setCommandSchema()` method.
-#[derive(Clone, Debug, Default, Deserialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct CommandSchemaOptions {
     /// The surfaces the schema is evaluated for, `["context-menu"]` when
     /// omitted.
-    #[ts(optional)]
     pub scopes: Option<Vec<CommandLocation>>,
 }
 
 /// A location in a `PerspectiveViewFrame`'s coordinates: a view row and/or a
 /// view column index.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct PerspectiveHitRef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub y: Option<u32>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub x: Option<u32>,
 }
 
 /// Which axes a `PerspectiveHit` addresses.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, TS)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PerspectiveHitKind {
     Cell,
@@ -93,23 +86,20 @@ pub enum PerspectiveHitKind {
 }
 
 /// What a plugin rendered at a location, resolved against its view frame.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct PerspectiveHit {
     pub kind: PerspectiveHitKind,
 
     /// The view row index at draw time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub y: Option<u32>,
 
     /// The view column index at draw time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub x: Option<u32>,
 
     /// The row's `__ID__`: its index value(s), or its `group_by` path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub id: Option<Vec<Scalar>>,
 
     /// The `group_by` values of the row, outermost first.
@@ -123,7 +113,6 @@ pub struct PerspectiveHit {
 
     /// The cell's value, for a `"cell"` hit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub value: Option<Scalar>,
 
     /// A `restore()` patch whose filters select the target.

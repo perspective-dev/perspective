@@ -263,7 +263,7 @@ await elem.restore({ filter: [["Sales", "<", 100]] });
 await elem.restore({ sort: [["Prodit", "desc"]] });
 
 // Reset just filter, preserve sort
-await elem.restore({ filter: undefined });
+await elem.restore({ filter: null });
 
 // Reset all properties to default e.g. after `load()`
 await elem.reset();

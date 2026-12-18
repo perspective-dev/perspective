@@ -80,7 +80,9 @@ pub fn validate(kind: Kind, form: Form, value: &Value) -> Result<(), ValidateErr
         },
         (Kind::Workspace, Form::Update) => {
             let workspace = shape::<WorkspaceConfigUpdate>(value)?;
-            if let (Some(layout), Some(panels)) = (&workspace.layout, &workspace.panels) {
+            if let (OptionalUpdate::Update(layout), OptionalUpdate::Update(panels)) =
+                (&workspace.layout, &workspace.panels)
+            {
                 layout_places(layout, panels.keys().cloned().collect())?;
             }
 
@@ -88,15 +90,16 @@ pub fn validate(kind: Kind, form: Form, value: &Value) -> Result<(), ValidateErr
                 palette_canonical(palette)?;
             }
 
-            if let Some(derived) = &workspace.derived_tables {
+            if let OptionalUpdate::Update(derived) = &workspace.derived_tables {
                 derived_acyclic(derived)?;
             }
         },
         (Kind::Workspace, Form::Complete) => {
             let workspace = shape::<WorkspaceConfig>(value)?;
-            if let Some(layout) = &workspace.layout {
-                layout_places(layout, workspace.panels.keys().cloned().collect())?;
-            }
+            layout_places(
+                &workspace.layout,
+                workspace.panels.keys().cloned().collect(),
+            )?;
 
             palette_canonical(&workspace.palette)?;
             derived_acyclic(&workspace.derived_tables)?;

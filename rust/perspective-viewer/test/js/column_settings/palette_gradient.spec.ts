@@ -809,7 +809,7 @@ test.describe("Named values (var() references + the workspace palette)", () => {
         expect(idFree(await saveWorkspace(view))).toEqual(idFree(workspace));
 
         expect(
-            await restoreWorkspace(view, { ...workspace, palette: undefined }),
+            await restoreWorkspace(view, { ...workspace, palette: null }),
         ).toBeNull();
         const cleared = await page.evaluate(() =>
             getComputedStyle(document.querySelector("perspective-viewer")!)
@@ -959,7 +959,7 @@ test.describe("Named values (var() references + the workspace palette)", () => {
         });
 
         expect(
-            await restoreWorkspace(view, { ...full, palette: undefined }),
+            await restoreWorkspace(view, { ...full, palette: null }),
         ).toBeNull();
         expect(
             (await saveWorkspace(view, { full_palette: true })).palette,

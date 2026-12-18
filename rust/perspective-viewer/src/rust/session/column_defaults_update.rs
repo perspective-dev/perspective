@@ -13,11 +13,79 @@
 use std::iter::IntoIterator;
 
 use itertools::Itertools;
+use perspective_client::config::viewer::{OptionalUpdate, ViewerViewConfigUpdate};
 use perspective_client::config::*;
 
 use super::aggregate_hints_update::*;
 use super::metadata::*;
 use crate::config::PluginStaticConfig;
+
+fn resolve<T: Clone>(update: OptionalUpdate<T>, default: T) -> Option<T> {
+    match update {
+        OptionalUpdate::Missing => None,
+        OptionalUpdate::SetDefault => Some(default),
+        OptionalUpdate::Update(value) => Some(value),
+    }
+}
+
+#[extend::ext]
+pub impl ViewerViewConfigUpdate {
+    /// This update as a [`ViewConfigUpdate`], each `null` key taking the value
+    /// a new panel on `plugin` and `metadata`'s table would.
+    fn resolve(
+        self,
+        metadata: &SessionMetadata,
+        plugin: Option<&PluginStaticConfig>,
+    ) -> ViewConfigUpdate {
+        let mut advised = ViewConfigUpdate::default();
+        let advises = matches!(self.columns, OptionalUpdate::SetDefault)
+            || matches!(self.group_rollup_mode, OptionalUpdate::SetDefault)
+            || matches!(self.split_rollup_mode, OptionalUpdate::SetDefault);
+
+        if advises && let Some(plugin) = plugin {
+            advised.set_update_column_defaults(metadata, &ViewConfig::default(), &[], plugin);
+        }
+
+        let ViewConfig {
+            group_by,
+            split_by,
+            sort,
+            filter,
+            group_rollup_mode,
+            split_rollup_mode,
+            filter_op,
+            expressions,
+            windows,
+            columns,
+            aggregates,
+            group_by_depth,
+        } = ViewConfig::default();
+
+        ViewConfigUpdate {
+            group_by: resolve(self.group_by, group_by),
+            split_by: resolve(self.split_by, split_by),
+            columns: resolve(self.columns, advised.columns.unwrap_or(columns)),
+            filter: resolve(self.filter, filter),
+            sort: resolve(self.sort, sort),
+            expressions: resolve(self.expressions, expressions),
+            windows: resolve(self.windows, windows),
+            aggregates: resolve(self.aggregates, aggregates),
+            group_by_depth: match self.group_by_depth {
+                OptionalUpdate::Update(depth) => Some(depth),
+                OptionalUpdate::Missing | OptionalUpdate::SetDefault => group_by_depth,
+            },
+            filter_op: resolve(self.filter_op, filter_op),
+            group_rollup_mode: resolve(
+                self.group_rollup_mode,
+                advised.group_rollup_mode.unwrap_or(group_rollup_mode),
+            ),
+            split_rollup_mode: resolve(
+                self.split_rollup_mode,
+                advised.split_rollup_mode.unwrap_or(split_rollup_mode),
+            ),
+        }
+    }
+}
 
 #[extend::ext]
 pub impl ViewConfigUpdate {

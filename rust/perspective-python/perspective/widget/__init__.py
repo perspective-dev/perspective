@@ -18,12 +18,27 @@ import pathlib
 import inspect
 
 from string import Template
+from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack
 import anywidget
 from traitlets import observe
+from ..types import (
+    Aggregate,
+    Expressions,
+    Filter,
+    GroupRollupMode,
+    JsonValue,
+    ListFlatten,
+    MapFlatten,
+    Sort,
+    SplitRollupMode,
+    StructFlatten,
+    TableIndex,
+    TableReadFormat,
+)
 from .viewer import PerspectiveViewer
 from .viewer.viewer_traitlets import __version__
 
-__all__ = ["PerspectiveWidget"]
+__all__ = ["PerspectiveWidget", "PerspectiveWidgetOptions"]
 
 _STATIC = pathlib.Path(__file__).parent / "static"
 
@@ -35,6 +50,34 @@ _TABLE_OPTIONS = (
     "struct_flatten",
     "map_flatten",
 )
+
+
+class PerspectiveWidgetOptions(TypedDict, total=False):
+    """The keyword arguments of `PerspectiveWidget`: its viewer traits, and the
+    `Table` options used when `data` is a dataset."""
+
+    plugin: str
+    columns: list[str | None]
+    columns_config: dict[str, dict[str, JsonValue]]
+    group_by: list[str]
+    split_by: list[str]
+    group_rollup_mode: GroupRollupMode
+    split_rollup_mode: SplitRollupMode
+    aggregates: dict[str, Aggregate]
+    sort: list[Sort]
+    filter: list[Filter]
+    expressions: Expressions
+    plugin_config: dict[str, JsonValue]
+    settings: bool
+    theme: str | None
+    title: str | None
+    name: str | None
+    format: TableReadFormat | None
+    page_to_disk: bool | None
+    list_flatten: ListFlatten | None
+    struct_flatten: StructFlatten | None
+    map_flatten: MapFlatten | None
+
 
 __doc__ = """
 `PerspectiveWidget` is a JupyterLab widget that implements the same API as
@@ -136,13 +179,26 @@ class PerspectiveWidget(anywidget.AnyWidget, PerspectiveViewer):
     _esm = _STATIC / "perspective-anywidget.js"
     _css = _STATIC / "perspective-anywidget.css"
 
+    if TYPE_CHECKING:
+
+        def __new__(
+            cls,
+            data,
+            index: TableIndex | None = None,
+            limit: int | None = None,
+            binding_mode: Literal["server", "client-server"] = "server",
+            **kwargs: Unpack[PerspectiveWidgetOptions],
+        ) -> Self:
+            """The constructor's signature for type checkers, which `HasTraits.__new__` would otherwise hide."""
+            ...
+
     def __init__(
         self,
         data,
-        index=None,
-        limit=None,
-        binding_mode="server",
-        **kwargs,
+        index: TableIndex | None = None,
+        limit: int | None = None,
+        binding_mode: Literal["server", "client-server"] = "server",
+        **kwargs: Unpack[PerspectiveWidgetOptions],
     ):
         """Initialize an instance of `PerspectiveWidget`
         with the given table/data and viewer configuration.

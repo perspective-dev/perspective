@@ -20,7 +20,7 @@ use perspective_client::config::ViewConfigUpdate;
 use perspective_js::utils::*;
 
 use super::pipeline::{Committed, RunCommit, RunOrigin, RunSpec, locked_run, run_locked};
-use crate::config::{OptionalUpdate, SettingsUpdate, ViewerConfigUpdate};
+use crate::config::{OptionalUpdate, SettingsUpdate, ViewerConfigUpdate, ViewerViewConfigUpdate};
 use crate::presentation::Presentation;
 use crate::renderer::{
     PluginRef, PreparedRenderer, Renderer, ValidatedColumnsConfig, ValidatedPluginConfig,
@@ -143,7 +143,7 @@ pub(crate) async fn prepare_edit(
     };
 
     let view = session
-        .prepare_view(BindPlan::Keep, update, ViewDefaults::AsGiven, None)
+        .prepare_view(BindPlan::Keep, update.into(), ViewDefaults::AsGiven, None)
         .await?
         .projected();
 
@@ -161,7 +161,7 @@ pub(crate) async fn prepare_overlay(
     let view = session
         .prepare_view(
             BindPlan::Keep,
-            ViewConfigUpdate::default(),
+            ViewerViewConfigUpdate::default(),
             ViewDefaults::AsGiven,
             Some(overlay),
         )

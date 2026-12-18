@@ -165,9 +165,8 @@ use schemars::JsonSchema;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
-use ts_rs::TS;
 
-#[derive(Serialize, Clone, PartialEq, Debug, Default, JsonSchema, TS)]
+#[derive(Serialize, Clone, PartialEq, Debug, Default, JsonSchema)]
 pub struct Expressions(pub HashMap<String, String>);
 
 impl<'de> Deserialize<'de> for Expressions {
@@ -207,7 +206,7 @@ impl std::ops::DerefMut for Expressions {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, TS)]
+#[derive(Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Expression<'a> {
     pub name: Cow<'a, str>,
     pub expression: Cow<'a, str>,

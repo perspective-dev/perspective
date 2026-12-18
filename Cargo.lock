@@ -2122,10 +2122,10 @@ dependencies = [
  "cargo-bundle-licenses",
  "perspective-client",
  "perspective-js",
+ "perspective-typegen",
  "perspective-viewer",
  "schemars",
  "serde_json",
- "ts-rs",
 ]
 
 [[package]]
@@ -2414,7 +2414,6 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "tracing",
- "ts-rs",
 ]
 
 [[package]]
@@ -2437,7 +2436,6 @@ dependencies = [
  "thiserror 2.0.17",
  "tracing",
  "tracing-subscriber",
- "ts-rs",
  "wasm-bindgen",
  "wasm-bindgen-derive",
  "wasm-bindgen-futures",
@@ -2509,6 +2507,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "perspective-typegen"
+version = "0.0.0"
+dependencies = [
+ "schemars",
+ "serde_json",
+]
+
+[[package]]
 name = "perspective-viewer"
 version = "5.13.1"
 dependencies = [
@@ -2537,6 +2543,7 @@ dependencies = [
  "nom",
  "perspective-client",
  "perspective-js",
+ "schemars",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
@@ -2544,7 +2551,6 @@ dependencies = [
  "thiserror 1.0.69",
  "tracing",
  "tracing-subscriber",
- "ts-rs",
  "wasm-bindgen",
  "wasm-bindgen-derive",
  "wasm-bindgen-futures",
@@ -3247,6 +3253,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
 dependencies = [
  "dyn-clone",
+ "indexmap 2.14.0",
  "ref-cast",
  "schemars_derive",
  "serde",
@@ -3997,30 +4004,6 @@ dependencies = [
  "tracing",
  "tracing-core",
  "tracing-log",
-]
-
-[[package]]
-name = "ts-rs"
-version = "11.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4994acea2522cd2b3b85c1d9529a55991e3ad5e25cdcd3de9d505972c4379424"
-dependencies = [
- "indexmap 2.14.0",
- "serde_json",
- "thiserror 2.0.17",
- "ts-rs-macros",
-]
-
-[[package]]
-name = "ts-rs-macros"
-version = "11.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee6ff59666c9cbaec3533964505d39154dc4e0a56151fdea30a09ed0301f62e2"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.111",
- "termcolor",
 ]
 
 [[package]]

@@ -13,8 +13,8 @@
 import type * as psp from "../../../dist/wasm/perspective-js.d.ts";
 
 import * as psp_websocket from "../websocket.ts";
-import type { ClientInitOptions } from "../../../dist/ts-rs/ClientInitOptions.d.ts";
-import type { ServerInitOptions } from "../../../dist/ts-rs/ServerInitOptions.d.ts";
+import type { ClientInitOptions } from "../../../dist/types/ClientInitOptions.d.ts";
+import type { ServerInitOptions } from "../../../dist/types/ServerInitOptions.d.ts";
 
 /** Options for `worker()`: the `Client`'s, plus the Web Worker server's identity. */
 export interface WorkerInitOptions extends ClientInitOptions {

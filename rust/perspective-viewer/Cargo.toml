@@ -94,6 +94,9 @@ js-sys = "0.3.85"
 # Parse ExprTK for syntax highlighting.
 nom = "7.1.1"
 
+# JSON Schemas for the generated TypeScript and Python types
+schemars = { version = "1.2.3", features = ["preserve_order"] }
+
 # Serialization for tokens and JS APIs
 serde = { version = "1.0", features = ["derive"] }
 
@@ -108,10 +111,6 @@ strum = { version = "0.26.1", features = ["derive"] }
 thiserror = { version = "1.0.55" }
 
 # specta = { version = "2.0.0-rc.9", features = ["typescript"] }
-ts-rs = { version = "11.1.0", features = [
-  "serde-json-impl",
-  "no-serde-warnings",
-] }
 
 # Async-aware logging that can be disabled at compile-time.
 tracing = { version = ">=0.1.36" }

@@ -290,7 +290,7 @@ pub async fn release_derived(
     let update = ViewerConfigUpdate {
         table: OptionalUpdate::Update(config.table.clone().into()),
         client: config.client,
-        view_config: config.view_config.into(),
+        view_config: ViewConfigUpdate::from(config.view_config).into(),
         ..ViewerConfigUpdate::default()
     };
 

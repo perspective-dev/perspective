@@ -15,17 +15,15 @@ use std::borrow::Cow;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use ts_rs::TS;
 
 use super::{ColumnConfigMap, TableRef};
 
-/// One field of a field-wise update: absent leaves the field unchanged,
-/// `null` resets it to its default and a value replaces it.
-#[derive(Clone, Debug, Default, Serialize, PartialEq, TS)]
+/// One field of a field-wise update: absent or `undefined` leaves the field
+/// unchanged, `null` resets it to its default and a value replaces it.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
 #[serde(untagged)]
 pub enum OptionalUpdate<T: Clone> {
     /// The field was `null`: reset it to its default.
-    #[ts(skip)]
     SetDefault,
 
     /// The field was absent: leave it unchanged.
@@ -59,6 +57,13 @@ pub type ColumnConfigUpdate = OptionalUpdate<ColumnConfigMap>;
 
 /// A `plugin_config` update.
 pub type PluginConfigUpdate = OptionalUpdate<serde_json::Map<String, Value>>;
+
+impl<T: Clone> OptionalUpdate<T> {
+    /// Whether the field was absent.
+    pub fn is_missing(&self) -> bool {
+        matches!(self, Self::Missing)
+    }
+}
 
 impl<T: Clone> From<Option<T>> for OptionalUpdate<T> {
     fn from(opt: Option<T>) -> Self {

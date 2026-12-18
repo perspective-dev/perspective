@@ -34,10 +34,10 @@ import * as url from "node:url";
 import { createRequire } from "node:module";
 
 import * as perspective_client from "../../dist/wasm/perspective-js.js";
-import type { ClientInitOptions } from "../../dist/ts-rs/ClientInitOptions.d.ts";
-import type { JoinOptions } from "../../dist/ts-rs/JoinOptions.d.ts";
-import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
-import type { TableInitOptions } from "../../dist/ts-rs/TableInitOptions.d.ts";
+import type { ClientInitOptions } from "../../dist/types/ClientInitOptions.d.ts";
+import type { JoinOptions } from "../../dist/types/JoinOptions.d.ts";
+import type { ServerInitOptions } from "../../dist/types/ServerInitOptions.d.ts";
+import type { TableInitOptions } from "../../dist/types/TableInitOptions.d.ts";
 import { load_wasm_stage_0 } from "./wasm/decompress.ts";
 import { host_supports_memory64 } from "./wasm/features.ts";
 import * as engine from "./wasm/engine.ts";

@@ -49,7 +49,7 @@ pub use self::props::{SessionProps, TableLoadState};
 pub use self::staged::{SessionEdit, StagedSessionEdit};
 use self::view_subscription::*;
 pub use self::view_subscription::{ViewStats, ViewSubscription};
-use crate::config::PluginStaticConfig;
+use crate::config::{PluginStaticConfig, ViewerViewConfigUpdate};
 use crate::utils::*;
 
 /// Per-column numeric stats sourced from `View::get_min_max`. Keyed by
@@ -1280,7 +1280,7 @@ impl Session {
     pub(crate) async fn prepare_view(
         &self,
         plan: BindPlan,
-        mut update: ViewConfigUpdate,
+        update: ViewerViewConfigUpdate,
         defaults: ViewDefaults<'_>,
         overlay: Option<Rc<Vec<OverlayClause>>>,
     ) -> ApiResult<PreparedView> {
@@ -1322,11 +1322,18 @@ impl Session {
             BindPlan::Pend { client, name, .. } => (PreparedBinding::Pend { client, name }, None),
         };
 
-        {
+        let update = {
             use self::column_defaults_update::*;
             let metadata = match &checked {
                 Some((_, metadata)) => metadata.clone(),
                 None => self.borrow().metadata().clone(),
+            };
+
+            let mut update = match &defaults {
+                ViewDefaults::Swap(plugin) | ViewDefaults::Rollup(plugin) => {
+                    update.resolve(&metadata, Some(plugin))
+                },
+                ViewDefaults::AsGiven => update.resolve(&metadata, None),
             };
 
             match defaults {
@@ -1338,7 +1345,9 @@ impl Session {
                 },
                 ViewDefaults::AsGiven => {},
             }
-        }
+
+            update
+        };
 
         let mut candidate = (*base).clone();
         candidate.apply_update(update);

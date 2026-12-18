@@ -22,16 +22,16 @@
 
 import type * as perspective from "@perspective-dev/client";
 import { client_runtime } from "../wasm/registry.ts";
-import type { TableMetadata } from "../../../dist/ts-rs/TableMetadata.d.ts";
-import type { ColumnType } from "../../../dist/ts-rs/ColumnType.d.ts";
-import type { ViewConfig } from "../../../dist/ts-rs/ViewConfig.d.ts";
+import type { TableMetadata } from "../../../dist/types/TableMetadata.d.ts";
+import type { ColumnType } from "../../../dist/types/ColumnType.d.ts";
+import type { ViewConfig } from "../../../dist/types/ViewConfig.d.ts";
 import type {
     ExpressionError,
     TableDescription,
 } from "@perspective-dev/client";
-import type { ViewConfigUpdate } from "../../../dist/ts-rs/ViewConfigUpdate.d.ts";
-import type { ViewWindow } from "../../../dist/ts-rs/ViewWindow.d.ts";
-import type { WindowAggSpec } from "../../../dist/ts-rs/WindowAggSpec.d.ts";
+import type { ViewConfigUpdate } from "../../../dist/types/ViewConfigUpdate.d.ts";
+import type { ViewWindow } from "../../../dist/types/ViewWindow.d.ts";
+import type { WindowAggSpec } from "../../../dist/types/WindowAggSpec.d.ts";
 import type * as clickhouse from "@clickhouse/client-web";
 
 const NUMBER_AGGS = [

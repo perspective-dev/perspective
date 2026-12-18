@@ -44,9 +44,9 @@ await elem.restore(JSON.stringify(json_token));
 Using the JSON format, every facet of a `<perspective-viewer>`'s configuration
 can be manipulated from JavaScript using the `restore()` method. The valid
 structure of properties is described via the
-[`ViewerConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-viewer/src/ts/ts-rs/ViewerConfigUpdate.ts)
+[`ViewerConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-client/src/rust/config/viewer/viewer_config.rs)
 and embedded
-[`ViewConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-js/src/ts/ts-rs/ViewConfigUpdate.ts)
+[`ViewConfigUpdate`](https://github.com/perspective-dev/perspective/blob/master/rust/perspective-client/src/rust/config/view_config.rs)
 type declarations (both generated from the Rust definitions), and the
 [`View`](../../explanation/view.md) chapter of the documentation which has
 several examples for each `ViewConfig` property.
@@ -77,7 +77,7 @@ await elem.restore({ filter: [["Sales", "<", 100]] });
 await elem.restore({ sort: [["Prodit", "desc"]] });
 
 // Reset just filter, preserve sort
-await elem.restore({ filter: undefined });
+await elem.restore({ filter: null });
 
 // Reset all properties to default e.g. after `load()`
 await elem.reset();
@@ -122,12 +122,12 @@ columns or stacks of tabs, naming every panel id exactly once. See
 rearranging, resizing and stacking existing panels.
 
 Like `restore()`, `restoreWorkspace()` applies an _update_: a field that is
-absent leaves that part of the element unchanged, `null` resets it to its
-default, and a value replaces it. `panels` is the whole panel set — when present
-every existing panel is replaced (`{}` empties the element); when absent the
-panels are kept, and `layout`, `active` and `masters` name them by their
-existing ids. So a cross-filter can be applied to the current panels without
-re-creating them:
+absent or `undefined` leaves that part of the element unchanged, `null` resets
+it to its default, and a value replaces it. `panels` is the whole panel set —
+when present every existing panel is replaced (`{}` or `null` empties the
+element); when absent the panels are kept, and `layout`, `active` and `masters`
+name them by their existing ids. So a cross-filter can be applied to the current
+panels without re-creating them:
 
 ```javascript
 await elem.restoreWorkspace({ global_filters: [["Region", "==", "West"]] });

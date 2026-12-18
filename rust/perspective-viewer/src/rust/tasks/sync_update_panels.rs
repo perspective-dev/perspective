@@ -49,7 +49,7 @@ pub fn sync_update_panels(
         active,
         theme,
         layout,
-        mut panels,
+        panels,
         derived_tables,
         global_filters,
         masters,
@@ -57,8 +57,28 @@ pub fn sync_update_panels(
         unknown: UnknownKeys,
     } = update;
 
-    let _ = version;
-    let layout = layout.map(Layout::from);
+    if let OptionalUpdate::SetDefault = version {
+        tracing::warn!("`version` is `null`, ignoring it");
+    }
+
+    let layout = match layout {
+        OptionalUpdate::Missing => None,
+        OptionalUpdate::SetDefault => Some(WorkspaceLayout::Empty {}),
+        OptionalUpdate::Update(layout) => Some(layout),
+    }
+    .map(Layout::from);
+
+    let mut panels = match panels {
+        OptionalUpdate::Missing => None,
+        OptionalUpdate::SetDefault => Some(Default::default()),
+        OptionalUpdate::Update(panels) => Some(panels),
+    };
+
+    let derived_tables = match derived_tables {
+        OptionalUpdate::Missing => None,
+        OptionalUpdate::SetDefault => Some(Default::default()),
+        OptionalUpdate::Update(derived_tables) => Some(derived_tables),
+    };
 
     let palette = match palette {
         OptionalUpdate::Missing => None,

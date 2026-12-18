@@ -13,10 +13,11 @@
 use std::sync::LazyLock;
 
 use perspective_client::Version;
-use perspective_client::config::viewer::{ViewerConfig, ViewerConfigInitial, ViewerConfigUpdate};
+use perspective_client::config::viewer::{
+    ViewerConfig, ViewerConfigInitial, ViewerConfigUpdate, WorkspaceConfigUpdate,
+};
 use perspective_js::utils::*;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 use wasm_bindgen::prelude::*;
 
 /// The `@perspective-dev/viewer` package version, stamped on every saved
@@ -84,7 +85,7 @@ pub trait EncodeConfig {
     fn encode(&self) -> ApiResult<JsValue>;
 }
 
-impl<V: TS + Serialize, T: TS + Serialize> EncodeConfig for ViewerConfig<V, T> {
+impl<V: Serialize, T: Serialize> EncodeConfig for ViewerConfig<V, T> {
     fn encode(&self) -> ApiResult<JsValue> {
         Ok(JsValue::from_serde_ext(self)?)
     }
@@ -96,9 +97,30 @@ pub trait DecodeConfig: Sized {
     fn decode(value: &JsValue) -> ApiResult<Self>;
 }
 
+/// `value` without its top-level `undefined` keys, which an update treats as
+/// absent rather than `null`.
+fn without_undefined(value: &JsValue) -> ApiResult<JsValue> {
+    if !value.is_object() || js_sys::Array::is_array(value) {
+        return Ok(value.clone());
+    }
+
+    let entries = js_sys::Object::entries(value.unchecked_ref())
+        .iter()
+        .filter(|entry| !js_sys::Reflect::get_u32(entry, 1).is_ok_and(|x| x.is_undefined()))
+        .collect::<js_sys::Array>();
+
+    Ok(js_sys::Object::from_entries(&entries)?.into())
+}
+
 impl DecodeConfig for ViewerConfigUpdate {
     fn decode(value: &JsValue) -> ApiResult<Self> {
-        Ok(value.into_serde_ext()?)
+        Ok(without_undefined(value)?.into_serde_ext()?)
+    }
+}
+
+impl DecodeConfig for WorkspaceConfigUpdate {
+    fn decode(value: &JsValue) -> ApiResult<Self> {
+        Ok(without_undefined(value)?.into_serde_ext()?)
     }
 }
 

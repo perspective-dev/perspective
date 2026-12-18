@@ -234,14 +234,14 @@ function write_exported_types(app) {
         const names = new Set(
             Array.from(
                 source.matchAll(
-                    /^import type .* from "\.\.\/ts-rs\/(\w+)\.d\.ts";$/gm,
+                    /^import type .* from "\.\.\/types\/(\w+)\.d\.ts";$/gm,
                 ),
                 (match) => match[1],
             ),
         );
 
         if (names.size === 0) {
-            throw new Error(`${pkg}/${typings} imports no ts-rs types`);
+            throw new Error(`${pkg}/${typings} imports no generated types`);
         }
 
         fs.writeFileSync(

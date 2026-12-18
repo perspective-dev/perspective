@@ -116,6 +116,7 @@ catalog:
     "octokit": ^5.0.5
     "playwright-core": "=1.62.0"
     "prettier": ^3.10.1
+    "pyright": ~1.1.414
     "style-loader": ">=4 < 5"
     "superstore-arrow": "3.2.0"
     "tar": "^7.4.3"

@@ -15,7 +15,6 @@ use std::fmt::Display;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use super::aggregates::*;
 use super::expressions::*;
@@ -25,7 +24,7 @@ use super::windows::*;
 use crate::proto;
 use crate::proto::{ColumnType, columns_update};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
 pub enum GroupRollupMode {
     #[default]
     #[serde(rename = "rollup")]
@@ -74,7 +73,7 @@ impl From<GroupRollupMode> for proto::GroupRollupMode {
 /// subtotal column groups in "totals before" order. There is no `Total`
 /// variant - an empty `split_by` already expresses a single grand-total
 /// column group.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
 pub enum SplitRollupMode {
     #[default]
     #[serde(rename = "flat")]
@@ -111,7 +110,7 @@ impl From<SplitRollupMode> for proto::SplitRollupMode {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Default, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, Default, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewConfig {
     #[serde(default)]
@@ -159,7 +158,7 @@ fn is_default_value<A: Default + PartialEq>(value: &A) -> bool {
     value == &A::default()
 }
 
-#[derive(Clone, Debug, Deserialize, Default, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, Default, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewConfigUpdate {
     /// A group by _groups_ the dataset by the unique values of each column used
@@ -176,7 +175,6 @@ pub struct ViewConfigUpdate {
     /// which are in turn grouped by State.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub group_by: Option<Vec<String>>,
 
     /// A split by _splits_ the dataset by the unique values of each column used
@@ -188,7 +186,6 @@ pub struct ViewConfigUpdate {
     /// are represented as an array of string column names to pivot.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub split_by: Option<Vec<String>>,
 
     /// The `columns` property specifies which columns should be included in the
@@ -198,7 +195,6 @@ pub struct ViewConfigUpdate {
     /// of string column names.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub columns: Option<Vec<Option<String>>>,
 
     /// The `filter` property specifies columns on which the query can be
@@ -213,7 +209,6 @@ pub struct ViewConfigUpdate {
     /// operator, and a filter operand in the type of the column.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub filter: Option<Vec<Filter>>,
 
     /// The `sort` property specifies columns on which the query should be
@@ -232,7 +227,6 @@ pub struct ViewConfigUpdate {
     /// WITHIN a window frame and does not reorder the `View`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub sort: Option<Vec<Sort>>,
 
     /// The `expressions` property specifies _new_ columns in Perspective that
@@ -242,7 +236,6 @@ pub struct ViewConfigUpdate {
     /// panel.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub expressions: Option<Expressions>,
 
     /// The `windows` property declares ordered, partitioned rolling
@@ -252,7 +245,6 @@ pub struct ViewConfigUpdate {
     /// [`crate::config::WindowSpec`].
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub windows: Option<Windows>,
 
     /// Aggregates perform a calculation over an entire column, and are
@@ -275,27 +267,22 @@ pub struct ViewConfigUpdate {
     /// the original type matters, such as a date used as a chart axis.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub aggregates: Option<HashMap<String, Aggregate>>,
 
     #[serde(skip_serializing)]
     #[serde(default)]
-    #[ts(optional)]
     pub group_by_depth: Option<u32>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub filter_op: Option<FilterReducer>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub group_rollup_mode: Option<GroupRollupMode>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default)]
-    #[ts(optional)]
     pub split_rollup_mode: Option<SplitRollupMode>,
 }
 

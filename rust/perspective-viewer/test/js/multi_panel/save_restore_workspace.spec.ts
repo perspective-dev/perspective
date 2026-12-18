@@ -248,4 +248,56 @@ test.describe("saveWorkspace / restoreWorkspace", () => {
         expect(await panel_names(page)).toEqual([]);
         expect((await saveWorkspace(page)).layout).toEqual({});
     });
+
+    test("saveWorkspace of a never-attached element writes an empty layout", async ({
+        page,
+    }) => {
+        const layout = await page.evaluate(async () => {
+            const viewer = document.createElement("perspective-viewer") as any;
+            return (await viewer.saveWorkspace()).layout;
+        });
+
+        expect(layout).toEqual({});
+    });
+
+    test("saveWorkspace of a never-attached element places every panel", async ({
+        page,
+    }) => {
+        const { layout, panels } = await page.evaluate(async (table) => {
+            const viewer = document.createElement("perspective-viewer") as any;
+            await viewer.load((window as any).__TEST_WORKER__);
+            await viewer.restoreWorkspace({
+                panels: { one: { table }, two: { table } },
+            });
+            const ws = await viewer.saveWorkspace();
+            return { layout: ws.layout, panels: Object.keys(ws.panels) };
+        }, TABLE);
+
+        const names = (node: any): string[] =>
+            node?.type === "tab-layout"
+                ? node.tabs
+                : (node?.children ?? []).flatMap(names);
+
+        expect(panels.length).toBe(2);
+        expect(names(layout).sort()).toEqual([...panels].sort());
+    });
+
+    test("restoreWorkspace with a null layout removes every panel", async ({
+        page,
+    }) => {
+        await restoreWorkspace(page, SPLIT_CONFIG);
+        await restoreWorkspace(page, { layout: null });
+        expect(await panel_names(page)).toEqual([]);
+        expect((await saveWorkspace(page)).layout).toEqual({});
+    });
+
+    test("restoreWorkspace with null panels empties the element", async ({
+        page,
+    }) => {
+        await restoreWorkspace(page, SPLIT_CONFIG);
+        await restoreWorkspace(page, { panels: null });
+        const ws = await saveWorkspace(page);
+        expect(await panel_names(page)).toEqual([]);
+        expect(ws).toEqual({ version: ws.version, layout: {}, panels: {} });
+    });
 });

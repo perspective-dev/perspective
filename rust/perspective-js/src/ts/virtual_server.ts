@@ -11,7 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type * as perspective from "../../dist/wasm/perspective-js.js";
-import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts";
+import type { ServerInitOptions } from "../../dist/types/ServerInitOptions.d.ts";
 
 /**
  * VirtualServer API for implementing custom data sources in JavaScript/WASM.
@@ -32,7 +32,7 @@ import type { ServerInitOptions } from "../../dist/ts-rs/ServerInitOptions.d.ts"
  * @module virtual_server
  */
 
-// `Features` must re-export the same `dist/ts-rs/Features.d.ts` declaration
+// `Features` must re-export the same `dist/types/Features.d.ts` declaration
 // as `public_types.ts` - `perspective.browser.ts` star-exports both modules,
 // and star exports of the same name only merge when they resolve to the same
 // declaration.
@@ -43,7 +43,7 @@ export type {
 export type {
     Features,
     Features as ServerFeatures,
-} from "../../dist/ts-rs/Features.d.ts";
+} from "../../dist/types/Features.d.ts";
 
 export function createMessageHandler(
     mod: typeof perspective,

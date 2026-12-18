@@ -11,93 +11,82 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 //! Argument dictionaries for the public `PerspectiveViewerElement` methods.
-//! Each derives `ts_rs::TS` so its TypeScript type is generated (and
-//! re-exported from the crate's `typescript_custom_section`) alongside the
-//! config types, rather than hand-maintained.
+//! Each derives `schemars::JsonSchema`, from which `rust/typegen` generates
+//! its TypeScript type (re-exported from the crate's
+//! `typescript_custom_section`) alongside the config types, rather than
+//! hand-maintained.
 
 use perspective_client::proto::ColumnType;
 use serde::Deserialize;
-use ts_rs::TS;
 
 use crate::config::ExportMethod;
 
 /// Selects the target panel of a panel-scoped `<perspective-viewer>` method;
 /// the active panel when `panel` is omitted.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct PanelOptions {
-    #[ts(optional)]
     pub panel: Option<String>,
 }
 
 /// Options for the `restore()` method.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct RestoreOptions {
     /// The target panel; the active panel when omitted.
-    #[ts(optional)]
     pub panel: Option<String>,
 
     /// When `true`, a config that was applied and then failed to render only
     /// rejects the returned `Promise`, without raising the panel's visible
     /// error state.
-    #[ts(optional)]
     pub suppress_errors: Option<bool>,
 
     /// When `true`, a `table` no loaded client hosts yet leaves the panel
     /// empty and pending until the table is created, instead of the default
     /// error.
-    #[ts(optional)]
     pub wait_for_table: Option<bool>,
 }
 
 /// Options for the `restoreWorkspace()` method.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct RestoreWorkspaceOptions {
     /// As `RestoreOptions::wait_for_table`, applied to every panel entry.
-    #[ts(optional)]
     pub wait_for_table: Option<bool>,
 }
 
 /// Options for the `addPanel()` method.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct AddPanelOptions {
     /// As `RestoreOptions::wait_for_table`.
-    #[ts(optional)]
     pub wait_for_table: Option<bool>,
 }
 
 /// The `eject` argument: the loaded client to remove by name; the active
 /// panel's client when omitted.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct ClientOptions {
-    #[ts(optional)]
     pub client: Option<String>,
 }
 
 /// The `download` / `export` / `copy` argument: the `ExportMethod` and target
 /// panel.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct ExportOptions {
-    #[ts(as = "Option<ExportMethod>")]
-    #[ts(optional)]
+    #[schemars(with = "Option<ExportMethod>")]
     pub method: Option<String>,
 
-    #[ts(optional)]
     pub panel: Option<String>,
 }
 
 /// The `getTable` argument: whether to `wait` for a `Table`, and the target
 /// panel.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct GetTableOptions {
-    #[ts(optional)]
     pub wait: Option<bool>,
 
-    #[ts(optional)]
     pub panel: Option<String>,
 }
 
 /// How `getView` resolves the `View` it returns.
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, TS)]
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum GetViewMode {
     /// The panel's own bound `View`, which the viewer replaces on config
@@ -115,53 +104,46 @@ pub enum GetViewMode {
 }
 
 /// The `getView` argument: the `mode` and the target panel.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct GetViewOptions {
-    #[ts(optional)]
     pub mode: Option<GetViewMode>,
 
-    #[ts(optional)]
     pub panel: Option<String>,
 }
 
 /// The `getClient` argument: whether to `wait` for a `Client`, and the target
 /// panel.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct GetClientOptions {
-    #[ts(optional)]
     pub wait: Option<bool>,
 
-    #[ts(optional)]
     pub panel: Option<String>,
 }
 
 /// Options for the `saveWorkspace()` method.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct SaveWorkspaceOptions {
     /// When `true`, the emitted `palette` is the full set the element
     /// holds rather than only the values the panels reference.
     #[serde(default)]
-    #[ts(optional)]
     pub full_palette: Option<bool>,
 }
 
 /// Options for the static `setPluginConfigDefaults()` method.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct ConfigDefaultsOptions {
     /// Limits the defaults to the named plugin.
-    #[ts(optional)]
     pub plugin: Option<String>,
 }
 
 /// Options for the static `setColumnConfigDefaults()` method.
-#[derive(Deserialize, Default, TS)]
+#[derive(Deserialize, Default, schemars::JsonSchema)]
 pub struct ColumnConfigDefaultsOptions {
     /// Limits the defaults to the named plugin.
-    #[ts(optional)]
     pub plugin: Option<String>,
 
     /// Limits the defaults to columns of this view type.
     #[serde(rename = "type")]
-    #[ts(optional, as = "Option<ColumnType>")]
+    #[schemars(with = "Option<ColumnType>")]
     pub ty: Option<String>,
 }

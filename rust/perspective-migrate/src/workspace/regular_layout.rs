@@ -128,7 +128,7 @@ pub(super) fn regular_layout(
         }
     }
 
-    root.insert("layout".to_owned(), layout.unwrap_or(Value::Null));
+    root.insert("layout".to_owned(), layout.unwrap_or_else(|| json!({})));
     root.insert("panels".to_owned(), Value::Object(panels));
     if !master_ids.is_empty() {
         root.insert("masters".to_owned(), Value::from(master_ids));

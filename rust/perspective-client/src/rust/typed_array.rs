@@ -19,7 +19,6 @@ use arrow_buffer::{ArrowNativeType, Buffer, ScalarBuffer};
 use arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, TimeUnit};
 use serde::Deserialize;
-use ts_rs::TS;
 
 #[cfg(doc)]
 use crate::View;
@@ -28,7 +27,7 @@ use crate::view::ViewWindow;
 
 /// Options for [`View::to_typed_arrays`], extending [`ViewWindow`] with
 /// typed-array-specific options.
-#[derive(Clone, Debug, Default, Deserialize, TS)]
+#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct TypedArrayWindow {
     #[serde(flatten)]
     pub view_window: ViewWindow,

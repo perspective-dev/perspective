@@ -14,9 +14,24 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use crate::config::*;
+use crate::js::{Layout, LayoutExt, Orientation};
 use crate::tasks::WorkspaceHost;
 use crate::utils::*;
+use crate::workspace::Workspace;
 use crate::*;
+
+/// `tree` with every panel it does not name inserted after the ones it does,
+/// as `MainPanel` places them when it mounts or applies a staged layout.
+fn reconciled(mut tree: Layout, workspace: &Workspace) -> Layout {
+    for id in workspace.panel_ids() {
+        let names = tree.slot_names();
+        if !names.iter().any(|name| name == id.as_str()) {
+            tree = tree.insert_split(names.len(), id.as_str(), Orientation::Horizontal);
+        }
+    }
+
+    tree
+}
 
 /// Compose the current [`WorkspaceConfig`] of `host`, the body of
 /// `saveWorkspace()`.
@@ -72,19 +87,19 @@ pub async fn get_workspace_config(
         .flatten()
         .map(|id| id.as_str().to_owned());
 
-    let layout = match host.workspace.pending_layout() {
-        Some(layout) => Some(layout),
-        None => host
-            .layout_element()
-            .map(|l| l.save().into_serde_ext::<crate::js::Layout>())
-            .transpose()?,
+    let layout = match (host.workspace.pending_layout(), host.layout_element()) {
+        (None, Some(element)) => element.save().into_serde_ext::<Layout>()?,
+        (pending, _) => reconciled(
+            pending.unwrap_or_else(|| WorkspaceLayout::Empty {}.into()),
+            &host.workspace,
+        ),
     };
 
     Ok(WorkspaceConfig {
         version: API_VERSION.to_string(),
         active,
         theme: host.presentation.workspace_theme(),
-        layout: layout.map(WorkspaceLayout::from),
+        layout: WorkspaceLayout::from(layout),
         panels,
         derived_tables: host
             .workspace

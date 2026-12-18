@@ -64,32 +64,37 @@ fn prost_build() -> Result<()> {
 
         prost_build::Config::new()
             // .bytes(["ViewToArrowResp.arrow", "from_arrow"])
-            .type_attribute("ViewOnUpdateResp", "#[derive(ts_rs::TS)]")
+            .type_attribute("ViewOnUpdateResp", "#[derive(schemars::JsonSchema)]")
+            .field_attribute("ViewOnUpdateResp.delta", "#[serde(with = \"serde_bytes\")]")
             .field_attribute(
                 "ViewOnUpdateResp.delta",
-                "#[ts(type = \"Uint8Array | undefined\")]",
+                "#[schemars(with = \"Option<Vec<u8>>\", extend(\"x-ts-type\" = \"Uint8Array | \
+                 undefined\", \"x-py-type\" = \"bytes | None\"))]",
             )
-            .field_attribute("ViewOnUpdateResp.delta", "#[serde(with = \"serde_bytes\")]")
             .field_attribute(
                 "ViewOnRemoveResp.indices",
                 "#[serde(with = \"serde_bytes\")]",
             )
-            .type_attribute("ColumnType", "#[derive(ts_rs::TS)]")
+            .type_attribute("ColumnType", "#[derive(schemars::JsonSchema)]")
             .type_attribute(
                 "JoinType",
-                "#[derive(serde::Deserialize, ts_rs::TS)] #[serde(rename_all = \"snake_case\")]",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)] #[serde(rename_all = \
+                 \"snake_case\")]",
             )
             .type_attribute(
                 "ListFlatten",
-                "#[derive(serde::Deserialize, ts_rs::TS)] #[serde(rename_all = \"snake_case\")]",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)] #[serde(rename_all = \
+                 \"snake_case\")]",
             )
             .type_attribute(
                 "StructFlatten",
-                "#[derive(serde::Deserialize, ts_rs::TS)] #[serde(rename_all = \"snake_case\")]",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)] #[serde(rename_all = \
+                 \"snake_case\")]",
             )
             .type_attribute(
                 "MapFlatten",
-                "#[derive(serde::Deserialize, ts_rs::TS)] #[serde(rename_all = \"snake_case\")]",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)] #[serde(rename_all = \
+                 \"snake_case\")]",
             )
             .field_attribute("ViewToArrowResp.arrow", "#[serde(skip)]")
             .field_attribute("from_arrow", "#[serde(skip)]")
@@ -104,25 +109,34 @@ fn prost_build() -> Result<()> {
                 "#[derive(serde::Deserialize)]  #[serde(rename_all = \"snake_case\")]",
             )
             .type_attribute("ExpressionError", "#[derive(serde::Deserialize)]")
-            .type_attribute("ColumnMetadata", "#[derive(serde::Deserialize, ts_rs::TS)]")
+            .type_attribute(
+                "ColumnMetadata",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)]",
+            )
             .field_attribute(
                 "ColumnMetadata.description",
-                "#[serde(default, skip_serializing_if = \"Option::is_none\")] #[ts(optional)]",
+                "#[serde(default, skip_serializing_if = \"Option::is_none\")]",
             )
-            .type_attribute("ServerMetadata", "#[derive(serde::Deserialize, ts_rs::TS)]")
+            .type_attribute(
+                "ServerMetadata",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)]",
+            )
             .field_attribute(
                 "ServerMetadata.description",
-                "#[serde(default, skip_serializing_if = \"Option::is_none\")] #[ts(optional)]",
+                "#[serde(default, skip_serializing_if = \"Option::is_none\")]",
             )
-            .type_attribute("TableMetadata", "#[derive(serde::Deserialize, ts_rs::TS)]")
+            .type_attribute(
+                "TableMetadata",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)]",
+            )
             .field_attribute(
                 "TableMetadata.description",
-                "#[serde(default, skip_serializing_if = \"Option::is_none\")] #[ts(optional)]",
+                "#[serde(default, skip_serializing_if = \"Option::is_none\")]",
             )
             .field_attribute(
                 "TableMetadata.columns",
                 "#[serde(default, skip_serializing_if = \
-                 \"::std::collections::HashMap::is_empty\")] #[ts(optional, as = \"Option<_>\")]",
+                 \"::std::collections::HashMap::is_empty\")]",
             )
             .compile_protos(&[proto_file], &[include_path])
             .unwrap();

@@ -311,7 +311,7 @@ test.describe("llm-agent search_docs", () => {
             "rust/perspective-viewer/dist/wasm/perspective-viewer.d.ts",
             "packages/viewer-datagrid/src/ts/types.ts",
             "packages/viewer-charts/src/ts/charts/chart.ts",
-            "rust/perspective-viewer/dist/ts-rs/Layout.d.ts",
+            "rust/perspective-viewer/dist/types/Layout.d.ts",
         ]) {
             expect(paths).toContain(included);
         }

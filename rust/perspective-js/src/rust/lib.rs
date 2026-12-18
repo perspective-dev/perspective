@@ -47,28 +47,28 @@ pub use crate::virtual_server::*;
 #[cfg(feature = "export-init")]
 #[wasm_bindgen(typescript_custom_section)]
 const TS_APPEND_CONTENT: &'static str = r#"
-import type {ColumnWindow} from "../ts-rs/ColumnWindow.d.ts";
-import type {ColumnType} from "../ts-rs/ColumnType.d.ts";
-import type {TableMetadata} from "../ts-rs/TableMetadata.d.ts";
-import type {ClientMetadata} from "../ts-rs/ClientMetadata.d.ts";
-import type {ServerMetadata} from "../ts-rs/ServerMetadata.d.ts";
-import type {ServerInitOptions} from "../ts-rs/ServerInitOptions.d.ts";
-import type {ViewWindow} from "../ts-rs/ViewWindow.d.ts";
-import type {TypedArrayWindow} from "../ts-rs/TypedArrayWindow.d.ts";
-import type {TableInitOptions} from "../ts-rs/TableInitOptions.d.ts";
-import type {JoinOptions} from "../ts-rs/JoinOptions.d.ts";
-import type {JoinType} from "../ts-rs/JoinType.d.ts";
-import type {ViewConfigUpdate} from "../ts-rs/ViewConfigUpdate.d.ts";
-import type * as on_update_args from "../ts-rs/ViewOnUpdateResp.d.ts";
-import type {OnRemoveData} from "../ts-rs/OnRemoveData.d.ts";
-import type {OnUpdateData} from "../ts-rs/OnUpdateData.d.ts";
-import type {OnUpdateOptions} from "../ts-rs/OnUpdateOptions.d.ts";
-import type {UpdateOptions} from "../ts-rs/UpdateOptions.d.ts";
-import type {DeleteOptions} from "../ts-rs/DeleteOptions.d.ts";
-import type {SystemInfo} from "../ts-rs/SystemInfo.d.ts";
-import type {ViewConfig} from "../ts-rs/ViewConfig.d.ts";
-import type {Scalar} from "../ts-rs/Scalar.d.ts";
-import type {Features} from "../ts-rs/Features.d.ts";
+import type {ColumnWindow} from "../types/ColumnWindow.d.ts";
+import type {ColumnType} from "../types/ColumnType.d.ts";
+import type {TableMetadata} from "../types/TableMetadata.d.ts";
+import type {ClientMetadata} from "../types/ClientMetadata.d.ts";
+import type {ServerMetadata} from "../types/ServerMetadata.d.ts";
+import type {ServerInitOptions} from "../types/ServerInitOptions.d.ts";
+import type {ViewWindow} from "../types/ViewWindow.d.ts";
+import type {TypedArrayWindow} from "../types/TypedArrayWindow.d.ts";
+import type {TableInitOptions} from "../types/TableInitOptions.d.ts";
+import type {JoinOptions} from "../types/JoinOptions.d.ts";
+import type {JoinType} from "../types/JoinType.d.ts";
+import type {ViewConfigUpdate} from "../types/ViewConfigUpdate.d.ts";
+import type * as on_update_args from "../types/ViewOnUpdateResp.d.ts";
+import type {OnRemoveData} from "../types/OnRemoveData.d.ts";
+import type {OnUpdateData} from "../types/OnUpdateData.d.ts";
+import type {OnUpdateOptions} from "../types/OnUpdateOptions.d.ts";
+import type {UpdateOptions} from "../types/UpdateOptions.d.ts";
+import type {DeleteOptions} from "../types/DeleteOptions.d.ts";
+import type {SystemInfo} from "../types/SystemInfo.d.ts";
+import type {ViewConfig} from "../types/ViewConfig.d.ts";
+import type {Scalar} from "../types/Scalar.d.ts";
+import type {Features} from "../types/Features.d.ts";
 "#;
 
 #[cfg(feature = "export-init")]

@@ -87,38 +87,38 @@ import type {
     ViewWindow,
 } from "@perspective-dev/client";
 
-export type * from "../ts-rs/ViewerConfig.d.ts";
-export type * from "../ts-rs/ViewerConfigUpdate.d.ts";
-export type * from "../ts-rs/ViewerConfigInitial.d.ts";
-export type * from "../ts-rs/PluginStaticConfig.d.ts";
-export type * from "../ts-rs/WorkspaceConfig.d.ts";
-export type * from "../ts-rs/TableRef.d.ts";
-export type * from "../ts-rs/DerivedTableConfig.d.ts";
-export type * from "../ts-rs/WorkspaceConfigUpdate.d.ts";
-export type * from "../ts-rs/ExportMethod.d.ts";
-export type * from "../ts-rs/PanelOptions.d.ts";
-export type * from "../ts-rs/RestoreOptions.d.ts";
-export type * from "../ts-rs/RestoreWorkspaceOptions.d.ts";
-export type * from "../ts-rs/AddPanelOptions.d.ts";
-export type * from "../ts-rs/SaveWorkspaceOptions.d.ts";
-export type * from "../ts-rs/ClientOptions.d.ts";
-export type * from "../ts-rs/ExportOptions.d.ts";
-export type * from "../ts-rs/GetTableOptions.d.ts";
-export type * from "../ts-rs/GetClientOptions.d.ts";
-export type * from "../ts-rs/GetViewOptions.d.ts";
-export type * from "../ts-rs/GetViewMode.d.ts";
-export type * from "../ts-rs/CustomNumberFormatConfig.d.ts";
-export type * from "../ts-rs/NumberFormatStyle.d.ts";
-export type * from "../ts-rs/Notation.d.ts";
-export type * from "../ts-rs/DatetimeFormat.d.ts";
-export type * from "../ts-rs/ConfigDefaultsOptions.d.ts";
-export type * from "../ts-rs/ColumnConfigDefaultsOptions.d.ts";
-export type * from "../ts-rs/CommandSchema.d.ts";
-export type * from "../ts-rs/CommandSpec.d.ts";
-export type * from "../ts-rs/CommandLocation.d.ts";
-export type * from "../ts-rs/CommandSchemaOptions.d.ts";
-export type * from "../ts-rs/PerspectiveHit.d.ts";
-export type * from "../ts-rs/PerspectiveHitRef.d.ts";
+export type * from "../types/ViewerConfig.d.ts";
+export type * from "../types/ViewerConfigUpdate.d.ts";
+export type * from "../types/ViewerConfigInitial.d.ts";
+export type * from "../types/PluginStaticConfig.d.ts";
+export type * from "../types/WorkspaceConfig.d.ts";
+export type * from "../types/TableRef.d.ts";
+export type * from "../types/DerivedTableConfig.d.ts";
+export type * from "../types/WorkspaceConfigUpdate.d.ts";
+export type * from "../types/ExportMethod.d.ts";
+export type * from "../types/PanelOptions.d.ts";
+export type * from "../types/RestoreOptions.d.ts";
+export type * from "../types/RestoreWorkspaceOptions.d.ts";
+export type * from "../types/AddPanelOptions.d.ts";
+export type * from "../types/SaveWorkspaceOptions.d.ts";
+export type * from "../types/ClientOptions.d.ts";
+export type * from "../types/ExportOptions.d.ts";
+export type * from "../types/GetTableOptions.d.ts";
+export type * from "../types/GetClientOptions.d.ts";
+export type * from "../types/GetViewOptions.d.ts";
+export type * from "../types/GetViewMode.d.ts";
+export type * from "../types/CustomNumberFormatConfig.d.ts";
+export type * from "../types/NumberFormatStyle.d.ts";
+export type * from "../types/Notation.d.ts";
+export type * from "../types/DatetimeFormat.d.ts";
+export type * from "../types/ConfigDefaultsOptions.d.ts";
+export type * from "../types/ColumnConfigDefaultsOptions.d.ts";
+export type * from "../types/CommandSchema.d.ts";
+export type * from "../types/CommandSpec.d.ts";
+export type * from "../types/CommandLocation.d.ts";
+export type * from "../types/CommandSchemaOptions.d.ts";
+export type * from "../types/PerspectiveHit.d.ts";
+export type * from "../types/PerspectiveHitRef.d.ts";
 
 export type ExportData =
     | string
@@ -127,33 +127,33 @@ export type ExportData =
     | Record<string, unknown[]>
     | ViewerConfig;
 
-import type {CustomNumberFormatConfig} from "../ts-rs/CustomNumberFormatConfig.d.ts";
-import type {NumberFormatStyle} from "../ts-rs/NumberFormatStyle.d.ts";
-import type {Notation} from "../ts-rs/Notation.d.ts";
-import type {DatetimeFormat} from "../ts-rs/DatetimeFormat.d.ts";
-import type {GetTableOptions} from "../ts-rs/GetTableOptions.d.ts";
-import type {PanelOptions} from "../ts-rs/PanelOptions.d.ts";
-import type {RestoreOptions} from "../ts-rs/RestoreOptions.d.ts";
-import type {RestoreWorkspaceOptions} from "../ts-rs/RestoreWorkspaceOptions.d.ts";
-import type {AddPanelOptions} from "../ts-rs/AddPanelOptions.d.ts";
-import type {SaveWorkspaceOptions} from "../ts-rs/SaveWorkspaceOptions.d.ts";
-import type {ConfigDefaultsOptions} from "../ts-rs/ConfigDefaultsOptions.d.ts";
-import type {ColumnConfigDefaultsOptions} from "../ts-rs/ColumnConfigDefaultsOptions.d.ts";
-import type {ExportOptions} from "../ts-rs/ExportOptions.d.ts";
-import type {GetClientOptions} from "../ts-rs/GetClientOptions.d.ts";
-import type {GetViewOptions} from "../ts-rs/GetViewOptions.d.ts";
-import type {ClientOptions} from "../ts-rs/ClientOptions.d.ts";
-import type {ViewerConfig} from "../ts-rs/ViewerConfig.d.ts";
-import type {ViewerConfigUpdate} from "../ts-rs/ViewerConfigUpdate.d.ts";
-import type {ViewerConfigInitial} from "../ts-rs/ViewerConfigInitial.d.ts";
-import type {WorkspaceConfig} from "../ts-rs/WorkspaceConfig.d.ts";
-import type {WorkspaceConfigUpdate} from "../ts-rs/WorkspaceConfigUpdate.d.ts";
-import type {CommandSchema} from "../ts-rs/CommandSchema.d.ts";
-import type {CommandSpec} from "../ts-rs/CommandSpec.d.ts";
-import type {CommandLocation} from "../ts-rs/CommandLocation.d.ts";
-import type {CommandSchemaOptions} from "../ts-rs/CommandSchemaOptions.d.ts";
-import type {PerspectiveHit} from "../ts-rs/PerspectiveHit.d.ts";
-import type {PerspectiveHitRef} from "../ts-rs/PerspectiveHitRef.d.ts";
+import type {CustomNumberFormatConfig} from "../types/CustomNumberFormatConfig.d.ts";
+import type {NumberFormatStyle} from "../types/NumberFormatStyle.d.ts";
+import type {Notation} from "../types/Notation.d.ts";
+import type {DatetimeFormat} from "../types/DatetimeFormat.d.ts";
+import type {GetTableOptions} from "../types/GetTableOptions.d.ts";
+import type {PanelOptions} from "../types/PanelOptions.d.ts";
+import type {RestoreOptions} from "../types/RestoreOptions.d.ts";
+import type {RestoreWorkspaceOptions} from "../types/RestoreWorkspaceOptions.d.ts";
+import type {AddPanelOptions} from "../types/AddPanelOptions.d.ts";
+import type {SaveWorkspaceOptions} from "../types/SaveWorkspaceOptions.d.ts";
+import type {ConfigDefaultsOptions} from "../types/ConfigDefaultsOptions.d.ts";
+import type {ColumnConfigDefaultsOptions} from "../types/ColumnConfigDefaultsOptions.d.ts";
+import type {ExportOptions} from "../types/ExportOptions.d.ts";
+import type {GetClientOptions} from "../types/GetClientOptions.d.ts";
+import type {GetViewOptions} from "../types/GetViewOptions.d.ts";
+import type {ClientOptions} from "../types/ClientOptions.d.ts";
+import type {ViewerConfig} from "../types/ViewerConfig.d.ts";
+import type {ViewerConfigUpdate} from "../types/ViewerConfigUpdate.d.ts";
+import type {ViewerConfigInitial} from "../types/ViewerConfigInitial.d.ts";
+import type {WorkspaceConfig} from "../types/WorkspaceConfig.d.ts";
+import type {WorkspaceConfigUpdate} from "../types/WorkspaceConfigUpdate.d.ts";
+import type {CommandSchema} from "../types/CommandSchema.d.ts";
+import type {CommandSpec} from "../types/CommandSpec.d.ts";
+import type {CommandLocation} from "../types/CommandLocation.d.ts";
+import type {CommandSchemaOptions} from "../types/CommandSchemaOptions.d.ts";
+import type {PerspectiveHit} from "../types/PerspectiveHit.d.ts";
+import type {PerspectiveHitRef} from "../types/PerspectiveHitRef.d.ts";
 
 /** A column of formatted values: one string and the UTF-16 end offset of each value in it. */
 export interface FormattedColumn {
@@ -162,9 +162,9 @@ export interface FormattedColumn {
 }
 
 /**
- * A numeric column's `number_format`, as the Style tab writes it: the ts-rs
+ * A numeric column's `number_format`, as the Style tab writes it: the generated
  * `CustomNumberFormatConfig` with its flattened `style` and `notation`
- * families, which ts-rs cannot flatten and exports separately.
+ * families, which the generated type omits and exports separately.
  */
 export type NumberFormatConfig = CustomNumberFormatConfig &
     Partial<NumberFormatStyle> &

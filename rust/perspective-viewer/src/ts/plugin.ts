@@ -11,7 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 import type { View } from "@perspective-dev/client";
-import type { PluginStaticConfig } from "../../dist/ts-rs/PluginStaticConfig.d.ts";
+import type { PluginStaticConfig } from "../../dist/types/PluginStaticConfig.d.ts";
 import type {
     PerspectiveCommandContext,
     PerspectiveHitTest,

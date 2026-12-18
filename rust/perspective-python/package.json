@@ -19,6 +19,7 @@
     "devDependencies": {
         "@perspective-dev/scripts": "workspace:*",
         "@iarna/toml": "catalog:",
+        "pyright": "catalog:",
         "superstore-arrow": "catalog:",
         "tar": "catalog:",
         "zx": "catalog:"
