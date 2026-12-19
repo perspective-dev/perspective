@@ -27,12 +27,13 @@ use perspective_client::{
 };
 use perspective_typegen::{Bundle, Schema};
 use perspective_viewer::config::{
-    AddPanelOptions, ClientOptions, ColumnConfigDefaultsOptions, CommandLocation, CommandSchema,
-    CommandSchemaOptions, ConfigDefaultsOptions, CustomNumberFormatConfig, DatetimeFormat,
-    DerivedTableConfig, ExportMethod, ExportOptions, GetClientOptions, GetTableOptions,
-    GetViewOptions, Notation, NumberFormatStyle, PanelOptions, PerspectiveHit, PerspectiveHitRef,
-    PluginStaticConfig, RestoreOptions, RestoreWorkspaceOptions, SaveWorkspaceOptions,
-    ViewerConfig, ViewerConfigInitial, ViewerConfigUpdate, WorkspaceConfig, WorkspaceConfigUpdate,
+    AddPanelOptions, AgentRequestTool, ClientOptions, ColumnConfigDefaultsOptions, CommandLocation,
+    CommandSchema, CommandSchemaOptions, ConfigDefaultsOptions, CustomNumberFormatConfig,
+    DatetimeFormat, DerivedTableConfig, ExportMethod, ExportOptions, GetClientOptions,
+    GetTableOptions, GetViewOptions, Notation, NumberFormatStyle, PanelOptions, PerspectiveHit,
+    PerspectiveHitRef, PluginStaticConfig, RestoreOptions, RestoreWorkspaceOptions,
+    SaveWorkspaceOptions, ViewerConfig, ViewerConfigInitial, ViewerConfigUpdate, WorkspaceConfig,
+    WorkspaceConfigUpdate,
 };
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
@@ -295,6 +296,7 @@ fn viewer_roots() -> Roots {
         .input::<CommandSchema>()
         .input::<CommandLocation>()
         .input::<CommandSchemaOptions>()
+        .input::<AgentRequestTool>()
         .output::<PerspectiveHit>()
         .output::<PerspectiveHitRef>()
         .input::<CustomNumberFormatConfig>()

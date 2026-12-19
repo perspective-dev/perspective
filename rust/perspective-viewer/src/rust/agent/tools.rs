@@ -22,6 +22,7 @@ use wasm_bindgen::prelude::*;
 
 use super::client::protocol::{FunctionDef, ToolDef};
 use super::docs::{DocsBundle, DocsCell};
+use super::host_tools::{HostTool, HostTools};
 use super::sandbox::AgentSandbox;
 use crate::config::{Alignment, ColumnConfigSchema, ControlSpec};
 use crate::custom_elements::viewer::PerspectiveViewerElement;
@@ -39,13 +40,14 @@ pub enum Entitlement {
     ManageLayout,
     ReadDocs,
     ExecuteCode,
+    HostTools,
 
     // TODO(texodus): unused
     ReadData,
 }
 
 impl Entitlement {
-    /// Every entitlement, in canonical order.
+    /// Every entitlement a host can grant by name, in canonical order.
     pub const ALL: [Self; 6] = [
         Self::ReadView,
         Self::ConfigureView,
@@ -73,6 +75,7 @@ impl Entitlement {
             Self::ManageLayout => "manage_layout",
             Self::ReadDocs => "read_docs",
             Self::ExecuteCode => "execute_code",
+            Self::HostTools => "host_tools",
             Self::ReadData => "read_data",
         }
     }
@@ -96,13 +99,14 @@ impl FromStr for Entitlement {
 pub struct EntitlementGrant(Vec<(Entitlement, bool)>);
 
 impl EntitlementGrant {
-    /// Enable every entitlement in `granted`, the only entitlements this grant
-    /// can ever hold.
-    pub fn new(granted: &[Entitlement]) -> Self {
+    /// Enable every entitlement in `granted`, plus `HostTools` when the host
+    /// registered tools, the only entitlements this grant can ever hold.
+    pub fn new(granted: &[Entitlement], host_tools: bool) -> Self {
         Self(
             Entitlement::ALL
                 .into_iter()
                 .filter(|x| granted.contains(x))
+                .chain(host_tools.then_some(Entitlement::HostTools))
                 .map(|x| (x, true))
                 .collect(),
         )
@@ -122,14 +126,28 @@ impl EntitlementGrant {
     }
 
     /// The granted entitlements that gate at least one tool, with their
-    /// enabled state.
-    pub fn toggleable(&self) -> Vec<(Entitlement, bool)> {
+    /// enabled state and tool names.
+    pub fn states(&self, host_tools: &HostTools) -> Vec<EntitlementState> {
         self.0
             .iter()
-            .filter(|(x, _)| !tool_names(*x).is_empty())
-            .copied()
+            .filter_map(|&(entitlement, enabled)| {
+                let tools = tool_names(entitlement, host_tools);
+                (!tools.is_empty()).then_some(EntitlementState {
+                    entitlement,
+                    enabled,
+                    tools,
+                })
+            })
             .collect()
     }
+}
+
+/// A granted entitlement as the chat header shows it.
+#[derive(Clone, PartialEq)]
+pub struct EntitlementState {
+    pub entitlement: Entitlement,
+    pub enabled: bool,
+    pub tools: Vec<String>,
 }
 
 /// Per-turn tool context, constructed by the runtime.
@@ -138,9 +156,14 @@ pub struct ToolCtx {
     pub bundle: Option<Rc<Result<DocsBundle, String>>>,
     pub entitlements: Vec<Entitlement>,
     pub sandbox: Rc<AgentSandbox>,
+    pub host_tools: Rc<HostTools>,
 }
 
 impl ToolCtx {
+    fn tools(&self) -> impl Iterator<Item = ToolRef<'_>> {
+        all_tools(&self.host_tools)
+    }
+
     fn schemas(&self) -> Option<&HashMap<String, Value>> {
         self.bundle
             .as_ref()
@@ -712,30 +735,82 @@ static TOOLS: &[Tool] = &[
     },
 ];
 
-fn granted(tool: &Tool, ctx: &ToolCtx) -> bool {
-    ctx.entitlements.contains(&tool.entitlement) && (tool.available)(ctx)
+#[derive(Clone, Copy)]
+enum ToolRef<'a> {
+    Builtin(&'static Tool),
+    Host(&'a HostTool),
 }
 
-/// The names of the tools `entitlement` gates.
-pub fn tool_names(entitlement: Entitlement) -> Vec<&'static str> {
+impl<'a> ToolRef<'a> {
+    fn name(self) -> &'a str {
+        match self {
+            Self::Builtin(x) => x.name,
+            Self::Host(x) => x.name(),
+        }
+    }
+
+    fn description(self) -> &'a str {
+        match self {
+            Self::Builtin(x) => x.description,
+            Self::Host(x) => x.description(),
+        }
+    }
+
+    fn entitlement(self) -> Entitlement {
+        match self {
+            Self::Builtin(x) => x.entitlement,
+            Self::Host(_) => Entitlement::HostTools,
+        }
+    }
+
+    fn available(self, ctx: &ToolCtx) -> bool {
+        match self {
+            Self::Builtin(x) => (x.available)(ctx),
+            Self::Host(_) => true,
+        }
+    }
+
+    fn parameters(self, schemas: Option<&HashMap<String, Value>>) -> Value {
+        match self {
+            Self::Builtin(x) => (x.parameters)(schemas),
+            Self::Host(x) => x.parameters().clone(),
+        }
+    }
+}
+
+fn all_tools(host_tools: &HostTools) -> impl Iterator<Item = ToolRef<'_>> {
     TOOLS
         .iter()
-        .filter(|x| x.entitlement == entitlement)
-        .map(|x| x.name)
+        .map(ToolRef::Builtin)
+        .chain(host_tools.iter().map(ToolRef::Host))
+}
+
+fn granted(tool: ToolRef<'_>, ctx: &ToolCtx) -> bool {
+    ctx.entitlements.contains(&tool.entitlement()) && tool.available(ctx)
+}
+
+fn tool_names(entitlement: Entitlement, host_tools: &HostTools) -> Vec<String> {
+    all_tools(host_tools)
+        .filter(|x| x.entitlement() == entitlement)
+        .map(|x| x.name().to_owned())
         .collect()
 }
 
+/// Whether `name` is a built-in tool's name, granted or not.
+pub fn is_builtin_tool(name: &str) -> bool {
+    TOOLS.iter().any(|x| x.name == name)
+}
+
 /// The tools advertised to the model for this turn.
-pub fn tool_definitions(ctx: &ToolCtx) -> Vec<ToolDef> {
-    TOOLS
-        .iter()
-        .filter(|x| granted(x, ctx))
+pub fn tool_definitions(ctx: &ToolCtx) -> Vec<ToolDef<'_>> {
+    ctx.tools()
+        .filter(|x| granted(*x, ctx))
         .map(|x| ToolDef {
             kind: "function",
             function: FunctionDef {
-                name: x.name,
-                description: x.description,
-                parameters: (x.parameters)(ctx.schemas()),
+                name: x.name(),
+                description: x.description(),
+                parameters: x.parameters(ctx.schemas()),
             },
         })
         .collect()
@@ -752,9 +827,9 @@ pub async fn tool_dispatch(
     name: &str,
     arguments: &str,
 ) -> Result<Value, ToolError> {
-    let tool = TOOLS
-        .iter()
-        .find(|x| x.name == name && granted(x, ctx))
+    let tool = ctx
+        .tools()
+        .find(|x| x.name() == name && granted(*x, ctx))
         .ok_or_else(|| ToolError(format!("Unknown tool `{name}`")))?;
 
     let args: Value = if arguments.trim().is_empty() {
@@ -764,7 +839,10 @@ pub async fn tool_dispatch(
     };
 
     elem.agent_emit(name, &args);
-    let result = (tool.call)(elem, ctx, args).await;
+    let result = match tool {
+        ToolRef::Builtin(tool) => (tool.call)(elem, ctx, args).await,
+        ToolRef::Host(tool) => tool.call(&elem.elem, &args).await,
+    };
     if let Err(err) = &result {
         elem.agent_emit_error(&format!("{err}"));
     }
@@ -776,7 +854,7 @@ pub async fn tool_dispatch(
 /// self-correct (e.g. a rejected `ViewerConfigUpdate` patch).
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
-pub struct ToolError(String);
+pub struct ToolError(pub(super) String);
 
 /// Columns whose type CHANGED under aggregation, reported alongside an
 /// applied config.

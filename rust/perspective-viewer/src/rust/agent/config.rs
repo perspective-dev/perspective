@@ -17,11 +17,13 @@
 //! spread into the config (`{...providers.anthropic, apiKey}`).
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use perspective_js::utils::{ApiError, ApiResult};
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
+use super::host_tools::HostTools;
 use super::tools::Entitlement;
 
 /// The serde-compatible subset of the `agentConfig()` argument; the
@@ -85,6 +87,7 @@ pub struct AgentConfig {
     pub entitlements: Vec<Entitlement>,
     pub engine: Option<JsValue>,
     pub docs: Option<JsValue>,
+    pub tools: Rc<HostTools>,
 }
 
 impl AgentConfig {
@@ -120,6 +123,11 @@ impl AgentConfig {
                 .map_err(ApiError::from)?,
         };
 
+        let tools = match js_sys::Reflect::get(config, &JsValue::from_str("tools")) {
+            Ok(tools) if !tools.is_undefined() && !tools.is_null() => HostTools::from_js(&tools)?,
+            _ => HostTools::default(),
+        };
+
         Ok(Self {
             name: fields.name,
             url: fields.url,
@@ -132,6 +140,7 @@ impl AgentConfig {
             entitlements,
             engine,
             docs,
+            tools: Rc::new(tools),
         })
     }
 

@@ -12,12 +12,12 @@
 
 use yew::prelude::*;
 
-use crate::agent::{AgentSlot, Entitlement, tool_names};
+use crate::agent::{AgentSlot, Entitlement, EntitlementState};
 
 #[derive(Properties, PartialEq)]
 pub struct ChatHeaderProps {
     pub agent: AgentSlot,
-    pub entitlements: Vec<(Entitlement, bool)>,
+    pub entitlements: Vec<EntitlementState>,
     pub busy: bool,
     pub empty: bool,
 }
@@ -27,9 +27,10 @@ pub fn ChatHeader(props: &ChatHeaderProps) -> Html {
     let chips = props
         .entitlements
         .iter()
-        .filter_map(|&(entitlement, enabled)| match entitlement {
+        .filter_map(|state| match state.entitlement {
             Entitlement::ReadView | Entitlement::ReadDocs => None,
-            _ => {
+            entitlement => {
+                let enabled = state.enabled;
                 let onclick = {
                     let agent = props.agent.clone();
                     Callback::from(move |_: MouseEvent| {
@@ -42,7 +43,7 @@ pub fn ChatHeader(props: &ChatHeaderProps) -> Html {
                         class="chat-entitlement"
                         data-entitlement={entitlement.as_str()}
                         aria-pressed={enabled.to_string()}
-                        title={tool_names(entitlement).join(", ")}
+                        title={state.tools.join(", ")}
                         disabled={props.busy}
                         {onclick}
                     />

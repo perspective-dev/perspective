@@ -82,7 +82,7 @@ fn from_response_text(text: &str) -> ApiResult<ChatMessage> {
 /// response body stream, so aborting mid-SSE kills the socket — no separate
 /// reader cancel is needed. Aborting an already-settled fetch is a no-op,
 /// so the guard needs no disarm path.
-struct AbortGuard(web_sys::AbortController);
+pub struct AbortGuard(pub web_sys::AbortController);
 
 impl Drop for AbortGuard {
     fn drop(&mut self) {

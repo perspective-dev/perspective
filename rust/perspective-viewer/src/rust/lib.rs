@@ -119,6 +119,10 @@ export type * from "../types/CommandLocation.d.ts";
 export type * from "../types/CommandSchemaOptions.d.ts";
 export type * from "../types/PerspectiveHit.d.ts";
 export type * from "../types/PerspectiveHitRef.d.ts";
+export type * from "../types/AgentRequestTool.d.ts";
+export type * from "../types/AgentRequest.d.ts";
+export type * from "../types/AgentRequestMethod.d.ts";
+export type * from "../types/AgentRequestCredentials.d.ts";
 
 export type ExportData =
     | string
@@ -143,6 +147,7 @@ import type {ExportOptions} from "../types/ExportOptions.d.ts";
 import type {GetClientOptions} from "../types/GetClientOptions.d.ts";
 import type {GetViewOptions} from "../types/GetViewOptions.d.ts";
 import type {ClientOptions} from "../types/ClientOptions.d.ts";
+import type {AgentRequestTool} from "../types/AgentRequestTool.d.ts";
 import type {ViewerConfig} from "../types/ViewerConfig.d.ts";
 import type {ViewerConfigUpdate} from "../types/ViewerConfigUpdate.d.ts";
 import type {ViewerConfigInitial} from "../types/ViewerConfigInitial.d.ts";
@@ -286,6 +291,33 @@ export interface PerspectiveCommandEventDetail {
     key: string;
     context: PerspectiveCommandContext;
 }
+
+/** A host-defined tool the viewer's LLM agent runs by calling `execute`. */
+export interface AgentFunctionTool {
+    /** What the tool does and returns, the only thing the model knows about it. */
+    description: string;
+
+    /** A JSON Schema with `"type": "object"` for the arguments, sent to the provider verbatim. */
+    parameters?: Record<string, unknown>;
+
+    /** Runs the tool, returning or resolving a JSON-serializable result; a throw is reported to the model. */
+    execute(args: any, context: AgentToolContext): unknown;
+}
+
+/** A host-defined tool offered to the viewer's LLM agent through `agentConfig({tools})`. */
+export type AgentTool = AgentFunctionTool | AgentRequestTool;
+
+/** What `AgentFunctionTool.execute` receives besides its arguments. */
+export interface AgentToolContext {
+    /** Aborts when the agent turn awaiting the call is stopped, reset or reconfigured. */
+    signal: AbortSignal;
+
+    /** The element whose agent made the call. */
+    viewer: PerspectiveViewerElement;
+}
+
+/** The `agentConfig({tools})` field: host tools keyed by tool name. */
+export type AgentTools = Record<string, AgentTool>;
 "#;
 
 /// Register a plugin globally, skipping a tag name which is already

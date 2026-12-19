@@ -12,6 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { getPyodideDistDir } from "@perspective-dev/scripts/pyodide.mjs";
 import { getEmscriptenWheelPath } from "@perspective-dev/scripts/workspace.mjs";
@@ -61,7 +62,8 @@ if (process.env.PSP_PYODIDE) {
         ...process.argv.slice(2),
     ];
 
-    execFileSync("pyright", [], execOpts);
+    const pyright = createRequire(import.meta.url).resolve("pyright");
+    execFileSync(process.execPath, [pyright], execOpts);
     execFileSync("pytest", ["perspective/tests", ...pytestArgs], execOpts);
     const compatDir = path.join(import.meta.dirname, ".duckdb-compat");
     if (fs.existsSync(compatDir)) {
