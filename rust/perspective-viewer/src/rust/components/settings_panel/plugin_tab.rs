@@ -15,7 +15,6 @@
 //! config map. The schema comes from `plugin.plugin_config_schema()`;
 //! field updates are dispatched through `tasks::send_plugin_config`.
 
-use itertools::Itertools;
 use perspective_client::config::ViewConfig;
 use yew::prelude::*;
 
@@ -168,7 +167,7 @@ fn render_specs(
                 Some(html! { <fieldset class="style-control" {key}>{ component }</fieldset> })
             },
         })
-        .collect_vec()
+        .collect::<Vec<_>>()
 }
 
 fn render_leaf(

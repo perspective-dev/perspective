@@ -623,7 +623,7 @@ impl<T: VirtualServerHandler> VirtualServer<T> {
                                 .schema
                                 .into_iter()
                                 .map(|x| Ok((x.name, ColumnType::try_from(x.r#type)?)))
-                                .collect::<Result<IndexMap<_, _>, prost::DecodeError>>()
+                                .collect::<Result<IndexMap<_, _>, prost::UnknownEnumValue>>()
                         })
                         .transpose()
                         .map_err(|e| VirtualServerError::Other(e.to_string()))?;

@@ -13,7 +13,6 @@
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 
-use itertools::Itertools;
 use yew::{Callback, Properties, function_component, html};
 
 use crate::ui::containers::select::{Select, SelectItem};
@@ -40,7 +39,11 @@ where
     T: Display + PartialEq + Clone + 'static,
 {
     let values = yew::use_memo(props.values.clone(), |values| {
-        values.iter().cloned().map(SelectItem::Option).collect_vec()
+        values
+            .iter()
+            .cloned()
+            .map(SelectItem::Option)
+            .collect::<Vec<_>>()
     });
 
     let selected = props

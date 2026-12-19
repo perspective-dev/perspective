@@ -852,9 +852,16 @@ pub async fn tool_dispatch(
 
 /// Tool failures are returned to the model as error tool-results so it can
 /// self-correct (e.g. a rejected `ViewerConfigUpdate` patch).
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
+#[derive(Debug)]
 pub struct ToolError(pub(super) String);
+
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ToolError {}
 
 /// Columns whose type CHANGED under aggregation, reported alongside an
 /// applied config.

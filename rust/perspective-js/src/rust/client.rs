@@ -14,7 +14,6 @@ use std::error::Error;
 use std::future::Future;
 use std::sync::Arc;
 
-use derivative::Derivative;
 use futures::channel::oneshot;
 use js_sys::{Function, Uint8Array};
 #[cfg(doc)]
@@ -24,11 +23,10 @@ use perspective_client::{
     TableData, TableInitOptions, TableRef, asyncfn,
 };
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_derive::TryFromJsValue;
 use wasm_bindgen_futures::{JsFuture, future_to_promise};
 
 pub use crate::table::*;
-use crate::utils::{ApiError, ApiResult, JsValueSerdeExt, LocalPollLoop};
+use crate::utils::{ApiError, ApiResult, JsValueSerdeExt, LocalPollLoop, impl_try_from_js_value};
 use crate::{TableDataExt, apierror};
 
 #[wasm_bindgen]
@@ -144,11 +142,13 @@ impl ProxySession {
 /// import { default as client } from "@perspective-dev/client";
 /// ```
 #[wasm_bindgen]
-#[derive(TryFromJsValue, Clone)]
+#[derive(Clone)]
 pub struct Client {
     pub(crate) client: perspective_client::Client,
     pub(crate) close: Option<Function>,
 }
+
+impl_try_from_js_value!(Client);
 
 impl From<perspective_client::Client> for Client {
     fn from(client: perspective_client::Client) -> Self {
@@ -167,9 +167,13 @@ impl PartialEq for Client {
 
 /// A wrapper around [`js_sys::Function`] to ease async integration for the
 /// `reconnect` argument of [`Client::on_error`] callback.
-#[derive(Derivative)]
-#[derivative(Clone(bound = ""))]
 struct JsReconnect<I>(Arc<dyn Fn(I) -> js_sys::Promise>);
+
+impl<I> Clone for JsReconnect<I> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
 
 // This type is not thread safe, but the JavaScript environment does not allow
 // threading.

@@ -16,10 +16,36 @@ use super::SessionMetadata;
 use super::aggregate_hints_update::*;
 use crate::config::PluginStaticConfig;
 
-#[extend::ext(name = DuplicateColumnUpdate)]
-pub impl ViewConfig {
+pub trait DuplicateColumnUpdate {
     /// Create an update for this `ViewConfig` which adds a duplicate of the
     /// column `source` to `columns` at `index`.
+    fn create_duplicate_column_update(
+        &self,
+        source: &str,
+        index: usize,
+        metadata: &SessionMetadata,
+        config_static: &PluginStaticConfig,
+    ) -> ViewConfigUpdate;
+
+    /// Create an update for this `ViewConfig` which adds a duplicate of the
+    /// column `source` to each empty positional slot of `columns`.
+    fn create_fill_columns_update(
+        &self,
+        source: &str,
+        metadata: &SessionMetadata,
+        config_static: &PluginStaticConfig,
+    ) -> ViewConfigUpdate;
+
+    /// The positional slots of `columns` which hold no column.
+    fn empty_column_slots(&self, config_static: &PluginStaticConfig)
+    -> impl Iterator<Item = usize>;
+
+    /// The index in `columns` which takes a duplicate of the column at
+    /// `index`.
+    fn duplicate_column_index(&self, index: usize, config_static: &PluginStaticConfig) -> usize;
+}
+
+impl DuplicateColumnUpdate for ViewConfig {
     fn create_duplicate_column_update(
         &self,
         source: &str,
@@ -112,8 +138,6 @@ pub impl ViewConfig {
         update
     }
 
-    /// Create an update for this `ViewConfig` which adds a duplicate of the
-    /// column `source` to each empty positional slot of `columns`.
     fn create_fill_columns_update(
         &self,
         source: &str,
@@ -136,7 +160,6 @@ pub impl ViewConfig {
         update
     }
 
-    /// The positional slots of `columns` which hold no column.
     fn empty_column_slots(
         &self,
         config_static: &PluginStaticConfig,
@@ -145,8 +168,6 @@ pub impl ViewConfig {
             .filter(|i| self.columns.get(*i).is_none_or(|x| x.is_none()))
     }
 
-    /// The index in `columns` which takes a duplicate of the column at
-    /// `index`.
     fn duplicate_column_index(&self, index: usize, config_static: &PluginStaticConfig) -> usize {
         if !config_static.is_swap(index) {
             return index + 1;

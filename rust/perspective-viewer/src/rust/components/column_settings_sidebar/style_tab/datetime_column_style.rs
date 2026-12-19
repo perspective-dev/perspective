@@ -17,7 +17,6 @@ mod simple;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use derivative::Derivative;
 use yew::prelude::*;
 
 use self::custom::DatetimeStyleCustom;
@@ -28,8 +27,7 @@ use crate::ui::{ModalLink, SelectValueField, SetModalLink};
 use crate::utils::WeakScope;
 
 /// The `date_format` editor for `date` and `datetime` columns.
-#[derive(Properties, Derivative)]
-#[derivative(Debug)]
+#[derive(Properties)]
 pub struct DatetimeColumnStyleProps {
     pub enable_time_config: bool,
     pub config: Option<DatetimeColumnStyleConfig>,
@@ -44,8 +42,19 @@ pub struct DatetimeColumnStyleProps {
     pub keys: Vec<String>,
 
     #[prop_or_default]
-    #[derivative(Debug = "ignore")]
     weak_link: WeakScope<DatetimeColumnStyle>,
+}
+
+impl std::fmt::Debug for DatetimeColumnStyleProps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatetimeColumnStyleProps")
+            .field("enable_time_config", &self.enable_time_config)
+            .field("config", &self.config)
+            .field("default_format", &self.default_format)
+            .field("on_change", &self.on_change)
+            .field("keys", &self.keys)
+            .finish()
+    }
 }
 
 impl ModalLink<DatetimeColumnStyle> for DatetimeColumnStyleProps {

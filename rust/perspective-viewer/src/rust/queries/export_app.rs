@@ -10,8 +10,6 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use itertools::Itertools;
-
 static VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn render_plugin(tag_name: impl AsRef<str>) -> String {
@@ -25,7 +23,7 @@ fn render_plugin(tag_name: impl AsRef<str>) -> String {
 
 pub fn render(data: &str, layout: &str, plugins: &[String]) -> String {
     let stmts = plugins.iter().map(render_plugin);
-    let imports = Itertools::intersperse(stmts, " ".to_owned()).collect::<String>();
+    let imports = stmts.collect::<Vec<_>>().join(" ");
 
     format!("
 <!DOCTYPE html>

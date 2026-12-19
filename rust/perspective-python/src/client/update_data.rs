@@ -77,8 +77,19 @@ fn from_dict(py: Python<'_>, pydict: &Bound<'_, PyDict>) -> Result<Option<Update
     }
 }
 
-#[extend::ext]
-pub impl UpdateData {
+pub trait UpdateDataExt {
+    fn from_py_partial(
+        input: &Bound<'_, PyAny>,
+        format: Option<TableReadFormat>,
+    ) -> Result<Option<UpdateData>, PyErr>;
+
+    fn from_py(
+        input: Bound<'_, PyAny>,
+        format: Option<TableReadFormat>,
+    ) -> Result<UpdateData, PyErr>;
+}
+
+impl UpdateDataExt for UpdateData {
     fn from_py_partial(
         input: &Bound<'_, PyAny>,
         format: Option<TableReadFormat>,

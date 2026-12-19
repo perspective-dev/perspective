@@ -19,8 +19,6 @@ mod window_tab;
 
 use std::rc::Rc;
 
-use derivative::Derivative;
-use itertools::Itertools;
 use perspective_client::config::{ColumnType, Expression, ViewConfig, WindowSpec};
 use perspective_client::utils::PerspectiveResultExt;
 use yew::{Callback, Component, Html, Properties, html, props};
@@ -48,8 +46,7 @@ use crate::ui::{SaveSettingsProps, Sidebar, TabList};
 use crate::utils::PtrEqRc;
 use crate::workspace::Workspace;
 
-#[derive(Clone, Derivative, Properties)]
-#[derivative(Debug)]
+#[derive(Clone, Properties)]
 pub struct ColumnSettingsPanelProps {
     pub selected_column: ColumnLocator,
     pub selected_tab: Option<ColumnSettingsTab>,
@@ -76,7 +73,6 @@ pub struct ColumnSettingsPanelProps {
     pub plugin_name: Option<String>,
 
     /// The page-wide config defaults the Style tab's schema applies.
-    #[derivative(Debug = "ignore")]
     pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
 
     /// The theme capture the plugin's schema defaults were read under.
@@ -92,17 +88,34 @@ pub struct ColumnSettingsPanelProps {
     pub column_stats: PtrEqRc<std::collections::HashMap<String, crate::session::ColumnStats>>,
 
     // State
-    #[derivative(Debug = "ignore")]
     pub presentation: Presentation,
 
-    #[derivative(Debug = "ignore")]
     pub renderer: Renderer,
 
-    #[derivative(Debug = "ignore")]
     pub session: Session,
 
-    #[derivative(Debug = "ignore")]
     pub workspace: Workspace,
+}
+
+impl std::fmt::Debug for ColumnSettingsPanelProps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ColumnSettingsPanelProps")
+            .field("selected_column", &self.selected_column)
+            .field("selected_tab", &self.selected_tab)
+            .field("on_close", &self.on_close)
+            .field("width_override", &self.width_override)
+            .field("on_select_tab", &self.on_select_tab)
+            .field("auto_width", &self.auto_width)
+            .field("on_auto_width", &self.on_auto_width)
+            .field("is_pinned", &self.is_pinned)
+            .field("on_toggle_pin", &self.on_toggle_pin)
+            .field("plugin_name", &self.plugin_name)
+            .field("theme_capture", &self.theme_capture)
+            .field("metadata", &self.metadata)
+            .field("view_config", &self.view_config)
+            .field("column_stats", &self.column_stats)
+            .finish()
+    }
 }
 
 impl PartialEq for ColumnSettingsPanelProps {
@@ -171,8 +184,7 @@ pub enum ColumnSettingsPanelMsg {
     OnDelete(()),
 }
 
-#[derive(Derivative)]
-#[derivative(Debug)]
+#[derive(Debug)]
 pub struct ColumnSettingsPanel {
     column_name: String,
     expr_valid: bool,
@@ -523,8 +535,7 @@ impl Component for ColumnSettingsPanel {
         let selected_tab_idx = self
             .tabs
             .iter()
-            .find_position(|tab| Some(**tab) == ctx.props().selected_tab)
-            .map(|(idx, _val)| idx)
+            .position(|tab| Some(*tab) == ctx.props().selected_tab)
             .unwrap_or_default();
 
         html! {

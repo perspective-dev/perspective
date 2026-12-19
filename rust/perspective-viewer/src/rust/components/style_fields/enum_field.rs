@@ -12,7 +12,6 @@
 
 use std::rc::Rc;
 
-use itertools::Itertools;
 use serde_json::Value;
 use web_sys::MouseEvent;
 use yew::{Callback, Html, Properties, function_component, html, use_callback};
@@ -43,7 +42,7 @@ pub fn EnumField(props: &EnumFieldProps) -> Html {
             .variants
             .iter()
             .map(|v| SelectItem::Option(v.value.clone()))
-            .collect_vec(),
+            .collect::<Vec<_>>(),
     );
 
     let on_select = use_callback(

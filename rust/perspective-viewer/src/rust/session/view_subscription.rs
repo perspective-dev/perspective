@@ -244,8 +244,11 @@ impl ViewSubscription {
 
 // Conveniently lift [`ViewSubscription::delete`] to a commonly used storage
 // container.
-#[extend::ext]
-pub impl Option<ViewSubscription> {
+pub trait OptionViewSubscriptionExt {
+    async fn delete(self) -> ApiResult<()>;
+}
+
+impl OptionViewSubscriptionExt for Option<ViewSubscription> {
     async fn delete(self) -> ApiResult<()> {
         if let Some(x) = self {
             x.delete().await?;

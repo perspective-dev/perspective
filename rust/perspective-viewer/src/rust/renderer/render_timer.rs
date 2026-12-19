@@ -148,12 +148,15 @@ impl RenderTimerState {
     }
 }
 
-#[extend::ext]
-impl RefCell<RenderTimerState> {
+trait RefCellRenderTimerStateExt {
     /// We need to clear the throttle queue when the browser tab is hidden, else
     /// the next frame timing will be the time the tab was hidden + render time.
     /// The epoch bump (not just the clear) is what invalidates an IN-FLIGHT
     /// `capture_time` — its sample resolves after this reset runs.
+    fn register_on_visibility_change(self: &Rc<Self>) -> Closure<dyn Fn(JsValue)>;
+}
+
+impl RefCellRenderTimerStateExt for RefCell<RenderTimerState> {
     fn register_on_visibility_change(self: &Rc<Self>) -> Closure<dyn Fn(JsValue)> {
         let state = self.clone();
         let closure = Closure::new(move |_| {

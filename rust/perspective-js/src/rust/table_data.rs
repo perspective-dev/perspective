@@ -10,7 +10,6 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use extend::ext;
 use js_sys::{Array, ArrayBuffer, Function, JSON, Object, Reflect, Uint8Array};
 use perspective_client::config::ColumnType;
 use perspective_client::{TableData, TableReadFormat, UpdateData};
@@ -22,8 +21,11 @@ use crate::apierror;
 use crate::utils::{ApiError, ApiResult, JsValueSerdeExt};
 pub use crate::view::*;
 
-#[ext]
-impl Vec<(String, ColumnType)> {
+trait VecStringColumnTypeExt {
+    fn from_js_value(value: &JsValue) -> ApiResult<Vec<(String, ColumnType)>>;
+}
+
+impl VecStringColumnTypeExt for Vec<(String, ColumnType)> {
     fn from_js_value(value: &JsValue) -> ApiResult<Vec<(String, ColumnType)>> {
         Ok(Object::keys(value.unchecked_ref())
             .iter()
@@ -40,8 +42,11 @@ impl Vec<(String, ColumnType)> {
     }
 }
 
-#[ext]
-pub(crate) impl TableData {
+pub(crate) trait TableDataExt {
+    fn from_js_value(value: &JsValue, format: Option<TableReadFormat>) -> ApiResult<TableData>;
+}
+
+impl TableDataExt for TableData {
     fn from_js_value(value: &JsValue, format: Option<TableReadFormat>) -> ApiResult<TableData> {
         if let Some(result) = UpdateData::from_js_value_partial(value, format)? {
             Ok(result.into())
@@ -85,8 +90,16 @@ pub(crate) impl TableData {
     }
 }
 
-#[ext]
-pub(crate) impl UpdateData {
+pub(crate) trait UpdateDataExt {
+    fn from_js_value_partial(
+        value: &JsValue,
+        format: Option<TableReadFormat>,
+    ) -> ApiResult<Option<UpdateData>>;
+
+    fn from_js_value(value: &JsValue, format: Option<TableReadFormat>) -> ApiResult<UpdateData>;
+}
+
+impl UpdateDataExt for UpdateData {
     fn from_js_value_partial(
         value: &JsValue,
         format: Option<TableReadFormat>,

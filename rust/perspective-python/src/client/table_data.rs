@@ -67,8 +67,14 @@ fn from_dict(py: Python<'_>, pydict: &Bound<'_, PyDict>) -> Result<TableData, Py
     }
 }
 
-#[extend::ext]
-pub impl TableData {
+pub trait TableDataExt {
+    fn from_py(
+        input: Bound<'_, PyAny>,
+        format: Option<TableReadFormat>,
+    ) -> Result<TableData, PyErr>;
+}
+
+impl TableDataExt for TableData {
     fn from_py(
         input: Bound<'_, PyAny>,
         format: Option<TableReadFormat>,

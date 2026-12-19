@@ -10,7 +10,6 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use itertools::Itertools;
 use wasm_bindgen::JsCast;
 use web_sys::*;
 use yew::prelude::*;
@@ -105,14 +104,17 @@ fn track_position(offset: f64) -> String {
 }
 
 fn css_gradient(stops: &[GradientStopSpec]) -> String {
-    let body = stops
-        .iter()
-        .sorted_by(|a, b| {
-            a.offset
-                .partial_cmp(&b.offset)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
+    let mut sorted = stops.iter().collect::<Vec<_>>();
+    sorted.sort_by(|a, b| {
+        a.offset
+            .partial_cmp(&b.offset)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let body = sorted
+        .into_iter()
         .map(|stop| format!("{} {}", stop.color, track_position(stop.offset)))
+        .collect::<Vec<_>>()
         .join(", ");
 
     format!("background:linear-gradient(to right, {body})")

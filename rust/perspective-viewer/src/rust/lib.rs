@@ -451,7 +451,7 @@ pub fn js_init(
     #[wasm_bindgen(unchecked_param_type = "unknown")] plugin_utils: JsValue,
     #[wasm_bindgen(unchecked_param_type = "CustomElementRegistry")] internal_registry: JsValue,
 ) {
-    console_error_panic_hook::set_once();
+    perspective_js::utils::set_panic_hook();
     perspective_js::utils::set_global_logging();
     crate::plugin_utils::set_plugin_utils(plugin_utils);
     crate::utils::set_internal_registry(internal_registry);

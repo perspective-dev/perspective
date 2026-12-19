@@ -30,7 +30,7 @@ path = "src/lib.rs"
 
 [features]
 default = []
-axum-ws = ["tokio", "axum", "futures"]
+axum-ws = ["axum", "futures"]
 external-cpp = [
     "perspective-server/external-cpp",
     "perspective-client/generate-proto",
@@ -38,19 +38,11 @@ external-cpp = [
 ]
 
 [dependencies]
-async-lock = "2.5.0"
 perspective-client = { version = "~5.13.1" }
 perspective-server = { version = "~5.13.1" }
 tracing = { version = ">=0.1.36" }
 axum = { version = ">=0.7,<0.9", features = ["ws"], optional = true }
-fallible-iterator = "0.2.0"
-indexmap = "2.12.1"
-serde = { version = "1.0" }
-serde_json = { version = "1.0.107" }
-tokio = { version = "~1", features = ["full"], optional = true }
 futures = { version = "~0", optional = true }
 
-[dependencies.prost]
-version = "0.12.3"
-default-features = false
-features = ["prost-derive", "std"]
+[dev-dependencies]
+tokio = { version = "~1", features = ["macros", "rt", "sync"] }

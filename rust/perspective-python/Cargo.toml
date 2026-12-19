@@ -64,7 +64,6 @@ bytes = "1.10.1"
 chrono = "0.4"
 async-lock = "2.5.0"
 pollster = "0.3.0"
-extend = "1.1.2"
 indexmap = "2.12.1"
 futures = "0.3.28"
 serde = { version = "1.0" }
@@ -76,7 +75,7 @@ pyo3 = { version = "0.29.0", features = [
 ] }
 pythonize = "0.29.0"
 tracing = { version = ">=0.1.36" }
-tracing-subscriber = { version = "0.3.15", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3.15" }
 
 [target.'cfg(target_os="emscripten")'.dependencies]
 pyo3-async-runtimes = { version = "0.29.0", features = ["attributes"] }
@@ -86,4 +85,4 @@ pyo3-async-runtimes = { version = "0.29.0", features = [
     "attributes",
     "tokio-runtime",
 ] }
-tokio = { version = "1.45.1", features = ["full"] }
+tokio = { version = "1.45.1", features = ["rt"] }

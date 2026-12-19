@@ -18,7 +18,6 @@ use std::future::Future;
 
 use base64::prelude::*;
 use futures::join;
-use itertools::Itertools;
 use perspective_client::{ViewWindow, clone};
 use perspective_js::utils::*;
 use wasm_bindgen::{JsCast, JsValue};
@@ -35,7 +34,7 @@ use crate::workspace::Workspace;
 fn tag_name_to_package(plugin: &JsPerspectiveViewerPlugin) -> String {
     let tag_name = plugin.unchecked_ref::<web_sys::HtmlElement>().tag_name();
     let tag_parts = tag_name.split('-').take(3).map(|x| x.to_lowercase());
-    Itertools::intersperse(tag_parts, "-".to_owned()).collect::<String>()
+    tag_parts.collect::<Vec<_>>().join("-")
 }
 
 /// Render the current view as a self-contained HTML document (Arrow data +

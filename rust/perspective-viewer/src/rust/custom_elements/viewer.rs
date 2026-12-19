@@ -18,11 +18,10 @@ use std::rc::Rc;
 use futures::channel::oneshot::channel;
 use js_sys::{Array, JsString};
 use perspective_client::config::ViewConfigUpdate;
-use perspective_js::utils::global;
+use perspective_js::utils::{global, try_from_js_option};
 use perspective_js::{JsResolvedViewConfig, JsViewWindow, Table, View, apierror, ts_promise};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_derive::try_from_js_option;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::HtmlElement;
 use yew::Callback;
@@ -541,118 +540,121 @@ impl PerspectiveViewerElement {
                     let result = {
                         clone!(session, renderer, workspace, notify, load);
                         renderer
-                    .clone()
-                    .render_task(|guard| async move {
-                        renderer.stamp_theme(None);
-                        let jstable = JsFuture::from(promise)
-                            .await
-                            .map_err(|x| apierror!(TableError(x)))?;
+                            .clone()
+                            .render_task(|guard| async move {
+                                renderer.stamp_theme(None);
+                                let jstable = JsFuture::from(promise)
+                                    .await
+                                    .map_err(|x| apierror!(TableError(x)))?;
 
-                        if let Ok(Some(table)) =
-                            try_from_js_option::<perspective_js::Table>(jstable.clone())
-                        {
-                            tracing::warn!("{}", DEPRECATED_TABLE_MESSAGE);
-                            if load.is_superseded() {
-                                return Ok(None);
-                            }
+                                if let Ok(Some(table)) =
+                                    try_from_js_option::<perspective_js::Table>(jstable.clone())
+                                {
+                                    tracing::warn!("{}", DEPRECATED_TABLE_MESSAGE);
+                                    if load.is_superseded() {
+                                        return Ok(None);
+                                    }
 
-                            if let Some(notify) = &notify {
-                                place_reserved(&workspace, notify, true);
-                            }
+                                    if let Some(notify) = &notify {
+                                        place_reserved(&workspace, notify, true);
+                                    }
 
-                            let client = table.get_client().await;
-                            let inner_client = client.get_client().clone();
-                            workspace.set_default_client(inner_client.clone());
-                            let name = table.get_name().await;
-                            tracing::debug!(
-                                "Loading {:.0} rows from `Table` {}",
-                                table.size().await?,
-                                name
-                            );
+                                    let client = table.get_client().await;
+                                    let inner_client = client.get_client().clone();
+                                    workspace.set_default_client(inner_client.clone());
+                                    let name = table.get_name().await;
+                                    tracing::debug!(
+                                        "Loading {:.0} rows from `Table` {}",
+                                        table.size().await?,
+                                        name
+                                    );
 
-                            let plan = match session::probe_table(
-                                &inner_client,
-                                &name,
-                                MissingTable::Pend,
-                            )
-                            .await?
-                            {
-                                Some(table) => BindPlan::Bind {
-                                    table: Box::new(table),
-                                    reset: true,
-                                },
-                                None => BindPlan::Pend {
-                                    client: inner_client,
-                                    name,
-                                    reset: true,
-                                },
-                            };
-
-                            let prepared = crate::tasks::prepare(
-                                &session,
-                                &renderer,
-                                plan,
-                                renderer
-                                    .slot_name()
-                                    .map(|id| overlay_for(&workspace, &PanelId::from(id))),
-                                ViewerConfigUpdate::default(),
-                            )
-                            .await?;
-
-                            crate::tasks::commit_and_render_locked(
-                                guard, &session, &renderer, prepared,
-                            )
-                            .await?;
-
-                            Ok(None)
-                        } else if let Ok(Some(client)) = wasm_bindgen_derive::try_from_js_option::<
-                            perspective_js::Client,
-                        >(jstable)
-                        {
-                            // INERT: register the client only — never rebind or
-                            // reset the active panel (its table is preserved).
-                            // Panels bind their client lazily at table-resolution
-                            // time (`Workspace::resolve_client_for_table`).
-                            let owned_window = !load.is_superseded();
-                            let discard = if owned_window && notify.is_some() {
-                                match workspace.take_reserved() {
-                                    Some(panel) => Some(Discard::Unclaimed(panel)),
-                                    // The one-shot claim read: a table-less
-                                    // `restore` claimed the reservation, and no
-                                    // table has bound nor is pending — evict the
-                                    // panel `CREATE_REQUIRES_TABLE` forbids.
-                                    None if workspace
-                                        .resolve_claim()
-                                        .is_some_and(|has_table| !has_table)
-                                        && session.get_table().is_none()
-                                        && session.pending_table().is_none() =>
+                                    let plan = match session::probe_table(
+                                        &inner_client,
+                                        &name,
+                                        MissingTable::Pend,
+                                    )
+                                    .await?
                                     {
-                                        let evicted = renderer
+                                        Some(table) => BindPlan::Bind {
+                                            table: Box::new(table),
+                                            reset: true,
+                                        },
+                                        None => BindPlan::Pend {
+                                            client: inner_client,
+                                            name,
+                                            reset: true,
+                                        },
+                                    };
+
+                                    let prepared = crate::tasks::prepare(
+                                        &session,
+                                        &renderer,
+                                        plan,
+                                        renderer
                                             .slot_name()
-                                            .map(PanelId::from)
-                                            .and_then(|id| workspace.remove_panel(&id));
+                                            .map(|id| overlay_for(&workspace, &PanelId::from(id))),
+                                        ViewerConfigUpdate::default(),
+                                    )
+                                    .await?;
 
-                                        if evicted.is_some()
-                                            && let Some(notify) = &notify
-                                        {
-                                            notify.emit(());
+                                    crate::tasks::commit_and_render_locked(
+                                        guard, &session, &renderer, prepared,
+                                    )
+                                    .await?;
+
+                                    Ok(None)
+                                } else if let Ok(Some(client)) =
+                                    try_from_js_option::<perspective_js::Client>(jstable)
+                                {
+                                    // INERT: register the client only — never
+                                    // rebind or reset the active panel (its
+                                    // table is preserved). Panels bind their
+                                    // client lazily at table-resolution
+                                    // time (`Workspace::resolve_client_for_table`).
+                                    let owned_window = !load.is_superseded();
+                                    let discard = if owned_window && notify.is_some() {
+                                        match workspace.take_reserved() {
+                                            Some(panel) => Some(Discard::Unclaimed(panel)),
+                                            // The one-shot claim read: a
+                                            // table-less `restore` claimed the
+                                            // reservation, and no
+                                            // table has bound nor is pending —
+                                            // evict the
+                                            // panel `CREATE_REQUIRES_TABLE`
+                                            // forbids.
+                                            None if workspace
+                                                .resolve_claim()
+                                                .is_some_and(|has_table| !has_table)
+                                                && session.get_table().is_none()
+                                                && session.pending_table().is_none() =>
+                                            {
+                                                let evicted = renderer
+                                                    .slot_name()
+                                                    .map(PanelId::from)
+                                                    .and_then(|id| workspace.remove_panel(&id));
+
+                                                if evicted.is_some()
+                                                    && let Some(notify) = &notify
+                                                {
+                                                    notify.emit(());
+                                                }
+
+                                                evicted.map(Discard::Evicted)
+                                            },
+                                            None => None,
                                         }
+                                    } else {
+                                        None
+                                    };
 
-                                        evicted.map(Discard::Evicted)
-                                    },
-                                    None => None,
+                                    workspace.set_default_client(client.get_client().clone());
+                                    Ok(discard)
+                                } else {
+                                    Err(ApiError::new("Invalid argument"))
                                 }
-                            } else {
-                                None
-                            };
-
-                            workspace.set_default_client(client.get_client().clone());
-                            Ok(discard)
-                        } else {
-                            Err(ApiError::new("Invalid argument"))
-                        }
-                    })
-                    .await
+                            })
+                            .await
                     };
 
                     match result {

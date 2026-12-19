@@ -13,7 +13,6 @@
 use std::collections::HashSet;
 use std::marker::PhantomData;
 
-use derivative::Derivative;
 use perspective_client::proto::ColumnType;
 use web_sys::*;
 use yew::html::Scope;
@@ -33,8 +32,7 @@ fn computed_width(elem: &HtmlElement) -> Option<f64> {
     width.strip_suffix("px")?.parse().ok()
 }
 
-#[derive(Properties, Derivative)]
-#[derivative(Clone(bound = ""))]
+#[derive(Properties)]
 pub struct DragDropListProps<T, U>
 where
     T: Component,
@@ -88,6 +86,31 @@ where
     /// handler is still responsible for ignoring the drop itself.
     #[prop_or_default]
     pub is_invalid: bool,
+}
+
+impl<T, U> Clone for DragDropListProps<T, U>
+where
+    T: Component,
+    U: Component,
+    <U as Component>::Properties: DragDropListItemProps,
+{
+    fn clone(&self) -> Self {
+        Self {
+            parent: self.parent.clone(),
+            presentation: self.presentation.clone(),
+            name: self.name,
+            target: self.target,
+            column_dropdown: self.column_dropdown.clone(),
+            exclude: self.exclude.clone(),
+            children: self.children.clone(),
+            disabled: self.disabled,
+            is_dragover: self.is_dragover.clone(),
+            allow_duplicates: self.allow_duplicates,
+            single_slot: self.single_slot,
+            role_label: self.role_label.clone(),
+            is_invalid: self.is_invalid,
+        }
+    }
 }
 
 impl<T, U> PartialEq for DragDropListProps<T, U>

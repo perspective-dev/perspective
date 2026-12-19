@@ -18,7 +18,6 @@ mod number_string_format;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use itertools::Itertools;
 use perspective_client::config::ColumnType;
 use yew::{Callback, Html, Properties, function_component, html};
 
@@ -221,7 +220,7 @@ fn render_specs(specs: Vec<ControlSpec>, ctx: &FieldRenderCtx) -> Vec<Html> {
                 Some(html! { <fieldset class="style-control" {key}>{ component }</fieldset> })
             },
         })
-        .collect_vec()
+        .collect::<Vec<_>>()
 }
 
 fn render_leaf(spec: ControlSpec, keys: &[String], ctx: &FieldRenderCtx) -> Option<Html> {

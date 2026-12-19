@@ -14,8 +14,11 @@ use perspective_client::config::ViewConfig;
 use perspective_js::utils::{ApiResult, JsValueSerdeExt};
 use wasm_bindgen::{JsCast, JsValue};
 
-#[extend::ext]
-pub impl ViewConfig {
+pub trait ViewConfigExt {
+    fn as_jsvalue(&self) -> ApiResult<JsValue>;
+}
+
+impl ViewConfigExt for ViewConfig {
     fn as_jsvalue(&self) -> ApiResult<JsValue> {
         let mut new_config = self.clone();
         new_config.columns.retain(|x| x.is_some());

@@ -14,17 +14,23 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use derivative::Derivative;
 use futures::channel::oneshot::*;
 use yew::prelude::*;
 
 /// A simple collection with lookup and remove with stable indices, for
 /// collecting `Box<dyn Fn()>` which do not implement [`Hash`].
-#[derive(Derivative)]
-#[derivative(Default(bound = ""))]
 struct IndexedSet<T> {
     set: HashMap<usize, T>,
     gen_: usize,
+}
+
+impl<T> Default for IndexedSet<T> {
+    fn default() -> Self {
+        Self {
+            set: Default::default(),
+            gen_: Default::default(),
+        }
+    }
 }
 
 impl<T> IndexedSet<T> {
@@ -56,12 +62,20 @@ impl<T> IndexedSet<T> {
 type ListenerSet<T> = IndexedSet<Box<dyn Fn(T) + 'static>>;
 type ListenerOnceSet<T> = IndexedSet<Box<dyn FnOnce(T) + 'static>>;
 
-#[derive(Derivative)]
-#[derivative(Default(bound = ""))]
 struct PubSubInternal<T: Clone> {
     deleted: Cell<bool>,
     listeners: RefCell<ListenerSet<T>>,
     once_listeners: RefCell<ListenerOnceSet<T>>,
+}
+
+impl<T: Clone> Default for PubSubInternal<T> {
+    fn default() -> Self {
+        Self {
+            deleted: Default::default(),
+            listeners: Default::default(),
+            once_listeners: Default::default(),
+        }
+    }
 }
 
 impl<T: Clone> PubSubInternal<T> {
@@ -87,9 +101,13 @@ impl<T: Clone> PubSubInternal<T> {
 /// synchronous. Explicitly does not implement clone, as this is intended as
 /// RAII, even though the internal data structures are `Clone` because they
 /// need to be sent to listeners.
-#[derive(Derivative)]
-#[derivative(Default(bound = ""))]
 pub struct PubSub<T: Clone>(Rc<PubSubInternal<T>>);
+
+impl<T: Clone> Default for PubSub<T> {
+    fn default() -> Self {
+        Self(Default::default())
+    }
+}
 
 /// An extension trait for [`AddListener::add_listener`], which we want to
 /// take a variety of function-like arguments for readability.

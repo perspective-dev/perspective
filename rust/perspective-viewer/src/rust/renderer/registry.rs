@@ -15,7 +15,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::thread::LocalKey;
 
-use extend::ext;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::*;
@@ -35,8 +34,22 @@ pub struct PluginRecord {
 }
 
 /// A global registry of all plugins that have been registered.
-#[ext]
-pub impl LocalKey<Rc<RefCell<Vec<PluginRecord>>>> {
+pub trait LocalKeyRcRefCellVecPluginRecordExt {
+    fn create_plugins(&'static self, registry: &JsValue) -> Vec<JsPerspectiveViewerPlugin>;
+
+    /// Returns the cached `PluginStaticConfig`s for every registered
+    /// plugin, in registration order. The renderer reads these at
+    /// activation time instead of calling back into JS for each field.
+    fn plugin_configs(&'static self) -> Vec<Rc<PluginStaticConfig>>;
+
+    fn default_plugin_name(&'static self) -> String;
+
+    fn available_plugin_names_by_category(&'static self) -> HashMap<String, Vec<String>>;
+
+    fn register_plugin(&'static self, tag_name: &str, registry: JsValue);
+}
+
+impl LocalKeyRcRefCellVecPluginRecordExt for LocalKey<Rc<RefCell<Vec<PluginRecord>>>> {
     fn create_plugins(&'static self, registry: &JsValue) -> Vec<JsPerspectiveViewerPlugin> {
         register_default();
         self.with(
@@ -63,9 +76,6 @@ pub impl LocalKey<Rc<RefCell<Vec<PluginRecord>>>> {
         .unwrap()
     }
 
-    /// Returns the cached `PluginStaticConfig`s for every registered
-    /// plugin, in registration order. The renderer reads these at
-    /// activation time instead of calling back into JS for each field.
     fn plugin_configs(&'static self) -> Vec<Rc<PluginStaticConfig>> {
         register_default();
         self.with(|plugins| {

@@ -10,9 +10,9 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use itertools::Itertools;
 use perspective_client::config::*;
 use yew::prelude::*;
 
@@ -156,6 +156,7 @@ impl AggregateSelector {
             .map(|x| x.collect::<Vec<_>>())
             .unwrap_or_default();
 
+        let mut seen = HashSet::new();
         let multi_aggregates2 = aggregates
             .clone()
             .into_iter()
@@ -163,7 +164,7 @@ impl AggregateSelector {
                 Aggregate::MultiAggregate(x, _) => Some(x),
                 _ => None,
             })
-            .unique()
+            .filter(|x| seen.insert(x.clone()))
             .map(|x| {
                 SelectItem::OptGroup(
                     x.clone().into(),

@@ -12,7 +12,6 @@
 
 use std::fmt::{Debug, Display};
 
-use itertools::Itertools;
 use strum::IntoEnumIterator;
 use yew::{Callback, Properties, function_component, html};
 
@@ -40,7 +39,9 @@ pub fn select_enum_field<T>(props: &SelectEnumFieldProps<T>) -> yew::Html
 where
     T: IntoEnumIterator + Debug + Display + Default + PartialEq + Clone + 'static,
 {
-    let values = yew::use_memo((), |_| T::iter().map(SelectItem::Option).collect_vec());
+    let values = yew::use_memo((), |_| {
+        T::iter().map(SelectItem::Option).collect::<Vec<_>>()
+    });
     let selected = props.current_value.clone().unwrap_or_default();
     let checked = selected != props.default_value.clone().unwrap_or_default();
     let reset_value = props.default_value.clone();

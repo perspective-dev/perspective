@@ -12,14 +12,13 @@
 
 use std::collections::HashSet;
 
-use itertools::Itertools;
 use perspective_client::config::*;
 
 use super::is_invalid_columns_column;
 use crate::presentation::Presentation;
 use crate::renderer::*;
 use crate::session::SessionMetadata;
-use crate::utils::DragTarget;
+use crate::utils::{DragTarget, IteratorExt};
 
 /// The possible states of a column (row) in the active columns list, including
 /// the `Option<String>` label type.
