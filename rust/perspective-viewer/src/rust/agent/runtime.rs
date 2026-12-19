@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 use super::client::{AgentTransport, ChatMessage, OnDelta, run_turn};
 use super::config::{AgentConfig, SystemRole};
 use super::docs::DocsCell;
-use super::tools::{Entitlement, EntitlementGrant, ToolCtx};
+use super::tools::{Entitlement, EntitlementGrant, EntitlementState, ToolCtx};
 use crate::custom_elements::viewer::PerspectiveViewerElement;
 
 /// The agent's system preamble — the ONE copy, authored as markdown and
@@ -64,7 +64,10 @@ impl AgentRuntime {
     pub fn new(config: &JsValue, elem: PerspectiveViewerElement) -> ApiResult<Self> {
         let config = AgentConfig::from_js(config)?;
         let transport = Self::transport(&config)?;
-        let grant = RefCell::new(EntitlementGrant::new(&config.entitlements));
+        let grant = RefCell::new(EntitlementGrant::new(
+            &config.entitlements,
+            !config.tools.is_empty(),
+        ));
         let docs = config.docs.clone().map(|x| Rc::new(DocsCell::new(x)));
         Ok(Self {
             config,
@@ -107,6 +110,7 @@ impl AgentRuntime {
             bundle,
             entitlements: self.grant.borrow().enabled(),
             sandbox: self.elem.presentation.agent.sandbox(),
+            host_tools: self.config.tools.clone(),
         };
 
         // The preamble is a SYSTEM message by default, but some engines
@@ -183,8 +187,8 @@ impl AgentRuntime {
     }
 
     /// The user-toggleable entitlements of the host's grant.
-    pub fn entitlements(&self) -> Vec<(Entitlement, bool)> {
-        self.grant.borrow().toggleable()
+    pub fn entitlements(&self) -> Vec<EntitlementState> {
+        self.grant.borrow().states(&self.config.tools)
     }
 
     /// Enable or disable a granted entitlement from the next turn on.

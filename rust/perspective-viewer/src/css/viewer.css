@@ -958,6 +958,13 @@
         );
     }
 
+    .chat-entitlement[data-entitlement="host_tools"]:before {
+        content: var(
+            --psp-label--chat-entitlement--host-tools--content,
+            var(--psp-missing)
+        );
+    }
+
     #chat_header {
         margin-right: 4px;
     }

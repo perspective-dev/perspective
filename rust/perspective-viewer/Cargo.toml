@@ -191,6 +191,7 @@ web-sys.features = [
   "ReadableStreamDefaultReader",
   "ReadableStreamReadResult",
   "Request",
+  "RequestCredentials",
   "RequestInit",
   "Response",
   "TextDecoder",

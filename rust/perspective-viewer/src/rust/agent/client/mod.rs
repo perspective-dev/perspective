@@ -15,5 +15,5 @@ pub mod transport;
 pub mod turn;
 
 pub use protocol::ChatMessage;
-pub use transport::{AgentTransport, OnDelta};
+pub use transport::{AbortGuard, AgentTransport, OnDelta};
 pub use turn::run_turn;

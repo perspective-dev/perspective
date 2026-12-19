@@ -77,16 +77,16 @@ fn function_type() -> String {
 
 /// A tool advertised to the model.
 #[derive(Serialize)]
-pub struct ToolDef {
+pub struct ToolDef<'a> {
     #[serde(rename = "type")]
     pub kind: &'static str,
-    pub function: FunctionDef,
+    pub function: FunctionDef<'a>,
 }
 
 #[derive(Serialize)]
-pub struct FunctionDef {
-    pub name: &'static str,
-    pub description: &'static str,
+pub struct FunctionDef<'a> {
+    pub name: &'a str,
+    pub description: &'a str,
     pub parameters: Value,
 }
 
@@ -97,14 +97,14 @@ pub struct ChatRequest<'a> {
 
     /// Omitted when empty, which some providers reject.
     #[serde(skip_serializing_if = "no_tools")]
-    pub tools: &'a [ToolDef],
+    pub tools: &'a [ToolDef<'a>],
 
     /// Always `true`; servers that ignore it get the buffered fallback in
     /// `transport.rs`, so streaming needs no configuration surface.
     pub stream: bool,
 }
 
-fn no_tools(tools: &&[ToolDef]) -> bool {
+fn no_tools(tools: &&[ToolDef<'_>]) -> bool {
     tools.is_empty()
 }
 

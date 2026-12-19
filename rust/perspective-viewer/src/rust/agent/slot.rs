@@ -25,7 +25,7 @@ use wasm_bindgen::prelude::*;
 
 use super::runtime::{AgentRuntime, TurnError};
 use super::sandbox::AgentSandbox;
-use super::tools::Entitlement;
+use super::tools::{Entitlement, EntitlementState};
 use crate::utils::PubSub;
 
 /// One rendered transcript entry. `Tool` entries are appended live as the
@@ -130,7 +130,7 @@ impl AgentSlot {
     }
 
     /// The user-toggleable entitlements of the host's grant.
-    pub fn entitlements(&self) -> Vec<(Entitlement, bool)> {
+    pub fn entitlements(&self) -> Vec<EntitlementState> {
         self.runtime
             .borrow()
             .as_ref()

@@ -13,6 +13,7 @@
 //! A collection of (de-)serializable structs which capture the application
 //! state, suitable for persistence, history, etc. features.
 
+mod agent_tools;
 mod column_config_schema;
 mod command_schema;
 mod datetime_column_style;
@@ -24,6 +25,7 @@ mod plugin_static_config;
 pub mod view_config;
 mod viewer_config;
 
+pub use agent_tools::*;
 pub use column_config_schema::*;
 pub use command_schema::*;
 pub use datetime_column_style::*;

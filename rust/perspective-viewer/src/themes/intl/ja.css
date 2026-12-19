@@ -164,6 +164,7 @@ perspective-viewer {
     --psp-label--chat-entitlement--manage-layout--content: "レイアウト";
     --psp-label--chat-entitlement--read-docs--content: "ドキュメント";
     --psp-label--chat-entitlement--execute-code--content: "スクリプト";
+    --psp-label--chat-entitlement--host-tools--content: "アプリ";
     --psp-label--chat-reset--content: "リセット";
     --psp-label--chat-placeholder--content: "データについて質問…";
 
