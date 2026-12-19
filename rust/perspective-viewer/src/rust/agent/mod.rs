@@ -13,11 +13,13 @@
 mod client;
 mod config;
 mod docs;
+mod host_tools;
 mod runtime;
 mod sandbox;
 mod slot;
 mod tools;
+mod url_template;
 
 pub use runtime::AgentRuntime;
 pub use slot::{AgentSlot, ChatEntry};
-pub use tools::{Entitlement, tool_names};
+pub use tools::{Entitlement, EntitlementState};

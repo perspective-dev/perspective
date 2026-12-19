@@ -2386,7 +2386,12 @@ impl PerspectiveViewerElement {
     ///   `"manage_layout"`, `"read_docs"`, `"execute_code"`, `"read_data"`.
     ///   Omitted, all but `"execute_code"` and `"read_data"` are granted;
     ///   `["read_view", "read_docs"]` yields a read-only agent. Users may
-    ///   switch granted entitlements off from the chat panel, never on.
+    ///   switch granted entitlements off from the chat panel, never on. Host
+    ///   tools are granted by registering them in `config.tools`.
+    /// - `config.tools` - host-defined tools offered to the agent alongside its
+    ///   own, an `AgentTools` object keyed by tool name, each calling an
+    ///   `execute` function or fetching a `request` URL template filled with
+    ///   the model's arguments.
     ///
     /// # JavaScript Examples
     ///

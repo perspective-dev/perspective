@@ -164,6 +164,7 @@ perspective-viewer {
     --psp-label--chat-entitlement--manage-layout--content: "Layout";
     --psp-label--chat-entitlement--read-docs--content: "Docs";
     --psp-label--chat-entitlement--execute-code--content: "Scripts";
+    --psp-label--chat-entitlement--host-tools--content: "App";
     --psp-label--chat-reset--content: "Redefinir";
     --psp-label--chat-placeholder--content: "Pergunte sobre seus dados…";
 
