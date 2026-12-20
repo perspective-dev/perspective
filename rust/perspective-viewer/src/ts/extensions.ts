@@ -79,7 +79,7 @@ export type PerspectiveToggleColumnSettingsEventDetail = {
     column_name: string | null;
 };
 
-export type PerspectiveConfigUpdateEventDetail = {
+export type PerspectivePanelUpdateEventDetail = {
     /**
      * Serialize the panel config that triggered this event, ON DEMAND. The
      * serialization is deferred so a config change with no interested listener
@@ -92,6 +92,10 @@ export type PerspectiveConfigUpdateEventDetail = {
      */
     getConfig(): ViewerConfigUpdate;
 };
+
+/** @deprecated Use {@link PerspectivePanelUpdateEventDetail}. */
+export type PerspectiveConfigUpdateEventDetail =
+    PerspectivePanelUpdateEventDetail;
 
 // JSX / React extensions
 
@@ -335,10 +339,24 @@ export interface PerspectiveViewerElementExt {
         options?: { signal: AbortSignal },
     ): void;
 
-    /** Fires after a panel's view config changes, with a deferred `getConfig()` accessor valid only during dispatch. */
+    /** Fires after a panel's config changes, with a deferred `getConfig()` accessor valid only during dispatch. */
+    addEventListener(
+        name: "perspective-panel-update",
+        cb: (e: CustomEvent<PerspectivePanelUpdateEventDetail>) => void,
+        options?: { signal: AbortSignal },
+    ): void;
+
+    /** @deprecated Use `perspective-panel-update`, which fires first with the same detail. */
     addEventListener(
         name: "perspective-config-update",
-        cb: (e: CustomEvent<PerspectiveConfigUpdateEventDetail>) => void,
+        cb: (e: CustomEvent<PerspectivePanelUpdateEventDetail>) => void,
+        options?: { signal: AbortSignal },
+    ): void;
+
+    /** Fires after any change `saveWorkspace()` reflects, at most once per settled batch of changes. */
+    addEventListener(
+        name: "perspective-workspace-update",
+        cb: (e: CustomEvent<null>) => void,
         options?: { signal: AbortSignal },
     ): void;
 
@@ -356,7 +374,7 @@ export interface PerspectiveViewerElementExt {
         options?: { signal: AbortSignal },
     ): void;
 
-    /** Fires when a panel is added to or removed from the layout, with the placed panel ids in order. */
+    /** Fires when a panel is added to or removed from the layout or the layout geometry changes, with the panel ids in order. */
     addEventListener(
         name: "perspective-layout-update",
         cb: (e: CustomEvent<PerspectiveLayoutUpdateEventDetail>) => void,
@@ -439,7 +457,10 @@ export interface PerspectiveViewerElementExt {
         name: "perspective-toggle-workspace-settings",
         cb: any,
     ): void;
+    removeEventListener(name: "perspective-panel-update", cb: any): void;
+    /** @deprecated Use `perspective-panel-update`. */
     removeEventListener(name: "perspective-config-update", cb: any): void;
+    removeEventListener(name: "perspective-workspace-update", cb: any): void;
     removeEventListener(name: "perspective-plugin-update", cb: any): void;
     removeEventListener(name: "perspective-column-style-change", cb: any): void;
     removeEventListener(name: "perspective-layout-update", cb: any): void;

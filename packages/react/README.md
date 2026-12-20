@@ -78,7 +78,8 @@ const App: React.FC = () => (
 | :--------------- | :------------------------------------------------------------ | :-------------------------------------------------------------- |
 | `client`         | `Client \| Table \| Promise<Client> \| Promise<Table>`        | Data source. When `undefined`, the viewer `eject()`s.           |
 | `config`         | `ViewerConfigUpdate \| WorkspaceConfigUpdate`                 | Declarative viewer state, applied via `restore()`.              |
-| `onConfigUpdate` | `(config: ViewerConfigUpdate) => void`                        | Called when the user reconfigures the viewer through its UI.    |
+| `onPanelUpdate`  | `(config: ViewerConfigUpdate) => void`                        | Called with a panel's config whenever it changes.               |
+| `onConfigUpdate` | `(config: ViewerConfigUpdate) => void`                        | Deprecated alias of `onPanelUpdate`.                            |
 | `onClick`        | `(detail: PerspectiveClickEventDetail) => void`               | Called when the user clicks a datapoint.                        |
 | `onSelect`       | `(detail: PerspectiveSelectEventDetail) => void`              | Called when the user selects (or deselects) a datapoint or row. |
 | `commandSchema`  | `PerspectiveCommandSchema`                                    | Declares custom commands, applied via `setCommandSchema()`.     |
@@ -114,7 +115,7 @@ workspace layout and applied with `restoreWorkspace()` instead. Configs are
 compared structurally, so passing a fresh-but-equal object literal on each
 render does not re-apply.
 
-Combine `config` with `onConfigUpdate` to make the viewer a controlled
+Combine `config` with `onPanelUpdate` to make the viewer a controlled
 component — store the user's latest configuration in state (or persist it) and
 pass it back down:
 
@@ -128,7 +129,7 @@ const App: React.FC = () => {
         <PerspectiveViewer
             client={TABLE}
             config={config}
-            onConfigUpdate={setConfig}
+            onPanelUpdate={setConfig}
         />
     );
 };

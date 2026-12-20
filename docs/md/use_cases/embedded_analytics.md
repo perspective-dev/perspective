@@ -44,7 +44,7 @@ export function OrdersReport({ saved, onChange }) {
         <PerspectiveViewer
             client={table}
             config={saved ?? { plugin: "Datagrid", group_by: ["Region"] }}
-            onConfigUpdate={onChange}
+            onPanelUpdate={onChange}
         />
     );
 }
@@ -59,10 +59,10 @@ Next.js, load the component client-side only (`ssr: false`).
 ```javascript
 const viewer = document.querySelector("perspective-viewer");
 await viewer.load(table);
-await viewer.restore(await loadSavedViewFor(user));
+await viewer.restoreWorkspace(await loadSavedViewFor(user));
 
-viewer.addEventListener("perspective-config-update", async () => {
-    await persistSavedViewFor(user, await viewer.save());
+viewer.addEventListener("perspective-workspace-update", async () => {
+    await persistSavedViewFor(user, await viewer.saveWorkspace());
 });
 ```
 

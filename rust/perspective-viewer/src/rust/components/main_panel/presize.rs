@@ -107,10 +107,13 @@ impl MainPanel {
             .into_serde_ext()
             .unwrap_or_default();
 
+        let geometry = layout.measure();
         let mut cells: Vec<(String, web_sys::DomRect)> = paths
             .iter()
             .map(|(name, path)| {
-                let cell = layout.real_coordinates(&path.view_window).unchecked_into();
+                let cell = geometry
+                    .real_coordinates(&path.view_window)
+                    .unchecked_into();
                 (name.clone(), cell)
             })
             .collect();

@@ -294,9 +294,14 @@ impl Component for MainPanel {
 
     fn create(ctx: &Context<Self>) -> Self {
         let cb = ctx.link().callback(|_: ()| MainPanelMsg::LayoutUpdated);
-        let listener = Closure::wrap(
-            Box::new(move |_: web_sys::Event| cb.emit(())) as Box<dyn FnMut(web_sys::Event)>
-        );
+        let workspace = ctx.props().workspace.clone();
+        let listener = Closure::wrap(Box::new(move |event: web_sys::Event| {
+            if RegularLayout::is_user_update(&event) {
+                workspace.mark_layout();
+            }
+
+            cb.emit(())
+        }) as Box<dyn FnMut(web_sys::Event)>);
 
         let select_cb = ctx.link().callback(MainPanelMsg::TabSelected);
         let select_listener = Closure::wrap(Box::new(move |event: web_sys::Event| {

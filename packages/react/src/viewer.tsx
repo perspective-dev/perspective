@@ -74,7 +74,14 @@ function PerspectiveViewerImpl(props: PerspectiveViewerProps) {
     usePspListener(viewer, "perspective-command", props.onCommand);
     usePspListener(
         viewer,
-        "perspective-config-update",
+        "perspective-panel-update",
+        props.onPanelUpdate,
+        (e) => e.detail.getConfig(),
+    );
+
+    usePspListener(
+        viewer,
+        "perspective-panel-update",
         props.onConfigUpdate,
         (e) => e.detail.getConfig(),
     );
@@ -125,7 +132,7 @@ export interface PerspectiveViewerProps {
      *
      * Configs are compared structurally, so passing a fresh-but-equal object
      * literal on each render does not re-apply. Combine with
-     * {@link PerspectiveViewerProps.onConfigUpdate} to use the viewer as a
+     * {@link PerspectiveViewerProps.onPanelUpdate} to use the viewer as a
      * controlled component.
      *
      * When {@link PerspectiveViewerProps.client} is a bare `Client` (which
@@ -136,11 +143,16 @@ export interface PerspectiveViewerProps {
     config?: pspViewer.ViewerConfigUpdate | pspViewer.WorkspaceConfigUpdate;
 
     /**
-     * Called with the viewer's complete configuration whenever the user
-     * reconfigures it through its UI (the element's
-     * `"perspective-config-update"` Custom Event). Use this to persist the
-     * user's view or reflect it back through
+     * Called with a panel's complete configuration whenever it changes (the
+     * element's `"perspective-panel-update"` Custom Event). Use this to
+     * persist the user's view or reflect it back through
      * {@link PerspectiveViewerProps.config}.
+     */
+    onPanelUpdate?: (config: pspViewer.ViewerConfigUpdate) => void;
+
+    /**
+     * @deprecated Use {@link PerspectiveViewerProps.onPanelUpdate}, which is
+     * called with the same configuration.
      */
     onConfigUpdate?: (config: pspViewer.ViewerConfigUpdate) => void;
 
@@ -234,7 +246,7 @@ export interface PerspectiveViewerProps {
  *         <PerspectiveViewer
  *             client={TABLE}
  *             config={config}
- *             onConfigUpdate={setConfig}
+ *             onPanelUpdate={setConfig}
  *         />
  *     );
  * };

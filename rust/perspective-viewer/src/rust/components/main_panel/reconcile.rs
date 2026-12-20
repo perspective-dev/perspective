@@ -64,6 +64,7 @@ impl MainPanel {
             .placed_chrome(ctx, layout)
             .unwrap_or(crate::tasks::CHROME_FALLBACK);
 
+        let geometry = layout.measure();
         let mut index = self.inserted.len();
         for i in 0..wrappers.length() {
             let Some(wrapper) = wrappers
@@ -86,7 +87,7 @@ impl MainPanel {
                 continue;
             };
 
-            let cell: web_sys::DomRect = layout.real_coordinates(&window).unchecked_into();
+            let cell: web_sys::DomRect = geometry.real_coordinates(&window).unchecked_into();
             let width = (cell.width() - chrome_w).max(0.0);
             let height = (cell.height() - chrome_h).max(0.0);
             let _ = wrapper.style().set_property("width", &format!("{width}px"));

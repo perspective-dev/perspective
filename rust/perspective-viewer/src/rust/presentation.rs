@@ -150,6 +150,12 @@ pub struct PresentationHandle {
     pub workspace_drawer_open_changed: PubSub<bool>,
     pub column_settings_open_changed: PubSub<(bool, Option<String>)>,
     pub theme_config_updated: PubSub<(PtrEqRc<Vec<String>>, Option<usize>)>,
+
+    /// Fires when the restored palette changes.
+    pub palette_changed: PubSub<()>,
+
+    /// Fires when the chosen workspace theme changes, never for a preview.
+    pub workspace_theme_changed: PubSub<()>,
     pub on_eject: PubSub<()>,
     pub statusbar_pointer_event: PubSub<PointerEvent>,
 
@@ -219,6 +225,8 @@ impl Presentation {
             open_column_settings: Default::default(),
             collapsed_control_groups: Default::default(),
             theme_config_updated: PubSub::default(),
+            palette_changed: PubSub::default(),
+            workspace_theme_changed: PubSub::default(),
             on_eject: PubSub::default(),
             statusbar_pointer_event: PubSub::default(),
             drag_state: Default::default(),
@@ -378,7 +386,12 @@ impl Presentation {
             style.set_property(name, value)?;
         }
 
+        let changed = *self.0.palette.borrow() != palette;
         *self.0.palette.borrow_mut() = palette;
+        if changed {
+            self.palette_changed.emit(());
+        }
+
         Ok(())
     }
 
@@ -402,7 +415,12 @@ impl Presentation {
             }
         }
 
+        let changed = current != set;
         *self.0.palette.borrow_mut() = set;
+        if changed {
+            self.palette_changed.emit(());
+        }
+
         Ok(())
     }
 
@@ -566,6 +584,10 @@ impl Presentation {
 
         self.0.workspace_theme_preview.borrow_mut().take();
         self.stamp_workspace_theme()?;
+        if changed {
+            self.workspace_theme_changed.emit(());
+        }
+
         Ok(changed)
     }
 

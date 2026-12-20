@@ -21,7 +21,7 @@ A replaced default behaves exactly like the plugin's own:
 
 - The settings and column style editors show it as the unedited value.
 - A value equal to it is left out of `save()`, `saveWorkspace()` and the
-  `perspective-config-update` event, so a column nobody edited saves nothing.
+  `perspective-panel-update` event, so a column nobody edited saves nothing.
 - The plugin renders it wherever the stored config leaves the key out.
 - `restore()` drops a value equal to it, like any other default.
 

@@ -75,7 +75,7 @@ pub struct SessionHandle {
     /// Fires exactly once per locked run that RECONCILED the committed
     /// config against the bound render state — on every `bind_view` exit
     /// (SKIP / REUSE / auto-PAUSED / REBUILD). This is the "a commit was
-    /// applied; a `perspective-config-update` may need dispatching" signal;
+    /// applied; a `perspective-panel-update` may need dispatching" signal;
     /// it does NOT imply a `View` was constructed (that is
     /// [`Self::view_created`]).
     pub commit_reconciled: PubSub<()>,
@@ -99,7 +99,7 @@ pub struct SessionHandle {
     cached_config: RefCell<Option<PtrEqRc<ViewConfig>>>,
     cached_metadata: RefCell<Option<SessionMetadataRc>>,
 
-    /// Dedup cell for `perspective-config-update`: the last [`ViewerConfig`]
+    /// Dedup cell for `perspective-panel-update`: the last [`ViewerConfig`]
     /// this session dispatched, so an unchanged re-fire is suppressed. Held
     /// per-`Session` (i.e. per panel) — was element-level on `Presentation`,
     /// which cross-suppressed when N panels shared one cell — so each panel
@@ -120,9 +120,9 @@ pub struct SessionHandle {
     /// `is_clean` flag provided by accident, now deliberate.
     config_event_scheduled: Cell<bool>,
 
-    /// Account of in-flight `perspective-config-update` dispatch tasks for
+    /// Account of in-flight `perspective-panel-update` dispatch tasks for
     /// this panel (see [`Session::track_dispatch`]). `flush()` joins these via
-    /// [`Session::settle_dispatches`], so the "config-update fires before
+    /// [`Session::settle_dispatches`], so the "panel-update fires before
     /// `flush()` resolves" contract holds by construction instead of by
     /// microtask luck.
     dispatches: InFlight,
@@ -1119,7 +1119,7 @@ impl Session {
 
     /// Run `fut` as a TRACKED dispatch task: its errors are owned (logged,
     /// tagged) and its completion is joinable via
-    /// [`Self::settle_dispatches`]. Used by the `perspective-config-update`
+    /// [`Self::settle_dispatches`]. Used by the `perspective-panel-update`
     /// dispatcher, whose landing `flush()` must be able to await.
     pub fn track_dispatch(&self, fut: impl std::future::Future<Output = ApiResult<()>> + 'static) {
         let guard = self.0.dispatches.guard();
@@ -1559,7 +1559,7 @@ impl Session {
             // emit, a commit landing while auto-paused (e.g. `load()` on a
             // disconnected element, once the IntersectionObserver's initial
             // not-intersecting entry wins the race to this check) never
-            // announces its `config-update`: the dispatcher only ever runs
+            // announces its `panel-update`: the dispatcher only ever runs
             // from `commit_reconciled`, so the event — which `flush()` joins
             // via the tracked-dispatch counter — would be deferred to the
             // unpause render. The unpause render's own dispatch is deduped

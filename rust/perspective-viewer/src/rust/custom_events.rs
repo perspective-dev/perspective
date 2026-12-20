@@ -154,13 +154,10 @@ fn dispatch_plugin_changed(
     let _ = dispatch_panel_event(elem, renderer, "plugin-update", plugin.as_ref());
 }
 
-/// Per-panel memoized config-change dispatcher. The dedup cell now lives on the
-/// `Session` (per panel) rather than the `Presentation` (per element), so N
-/// panels don't cross-suppress each other's `config-update`s. The event is
-/// dispatched on the panel's plugin (bubbling to the host), so `event.target`
-/// identifies the panel; `detail` remains the bare [`ViewerConfig`] — NOT
-/// wrapped — so `viewer.restore(e.detail)` round-trips unchanged.
-fn dispatch_config_update(
+/// Per-panel deduplicated config-change dispatcher, which dispatches
+/// `perspective-panel-update` and then its deprecated alias
+/// `perspective-config-update` on the panel's plugin with one shared detail.
+fn dispatch_panel_update(
     elem: &HtmlElement,
     session: &Session,
     renderer: &Renderer,
@@ -209,13 +206,14 @@ fn dispatch_config_update(
             event_init.set_detail(&detail);
             event_init.set_bubbles(true);
             event_init.set_composed(true);
-            let event = web_sys::CustomEvent::new_with_event_init_dict(
-                "perspective-config-update",
-                &event_init,
-            )?;
+            let target = panel_target(&elem, &renderer);
+            for name in ["perspective-panel-update", "perspective-config-update"] {
+                let event = web_sys::CustomEvent::new_with_event_init_dict(name, &event_init)?;
+                target.dispatch_event(&event)?;
+            }
 
-            panel_target(&elem, &renderer).dispatch_event(&event)?;
             drop(get_config);
+            workspace.mark_workspace();
         }
 
         Ok(())
@@ -236,7 +234,7 @@ pub fn wire_element_events(
         clone!(elem, presentation, workspace);
         move |_| {
             if let Some(panel) = workspace.active_panel() {
-                dispatch_config_update(
+                dispatch_panel_update(
                     &elem,
                     &panel.session,
                     &panel.renderer,
@@ -252,7 +250,7 @@ pub fn wire_element_events(
         move |(open, announce): (bool, bool)| {
             // A silent toggle (`restore`/`restoreWorkspace`) is announced
             // by its own view-config commit dispatch — emitting here too
-            // would double-fire `perspective-config-update`, the first
+            // would double-fire `perspective-panel-update`, the first
             // carrying the intermediate config (see
             // `PresentationHandle::settings_open_changed`).
             if !announce {
@@ -261,7 +259,7 @@ pub fn wire_element_events(
 
             dispatch_event(&elem, "toggle-settings", open).unwrap();
             if let Some(panel) = workspace.active_panel() {
-                dispatch_config_update(
+                dispatch_panel_update(
                     &elem,
                     &panel.session,
                     &panel.renderer,
@@ -303,7 +301,7 @@ pub fn wire_element_events(
 
     // The element-level global (cross-) filter set changed — masters'
     // selections, chip × / "Clear", role toggles, restore. `detail` is the
-    // flattened `Vec<Filter>`; deliberately NOT `perspective-config-update`
+    // flattened `Vec<Filter>`; deliberately NOT `perspective-panel-update`
     // (these filters are invisible to every panel's config by design).
     let global_filters_sub = workspace.filters_changed().add_listener({
         clone!(elem, workspace);
@@ -311,6 +309,23 @@ pub fn wire_element_events(
             let filters =
                 JsValue::from_serde_ext(&workspace.global_filters()).expect("serializable filters");
             dispatch_event(&elem, "global-filter-update", filters).unwrap();
+        }
+    });
+
+    let palette_sub = presentation.palette_changed.add_listener({
+        clone!(workspace);
+        move |_: ()| workspace.mark_workspace()
+    });
+
+    let workspace_theme_sub = presentation.workspace_theme_changed.add_listener({
+        clone!(workspace);
+        move |_: ()| workspace.mark_workspace()
+    });
+
+    let workspace_sub = workspace.workspace_changed().add_listener({
+        clone!(elem);
+        move |_: ()| {
+            dispatch_event(&elem, "workspace-update", JsValue::NULL).unwrap();
         }
     });
 
@@ -361,6 +376,9 @@ pub fn wire_element_events(
         workspace_drawer_sub,
         statusbar_ptr_sub,
         global_filters_sub,
+        palette_sub,
+        workspace_theme_sub,
+        workspace_sub,
     ]
 }
 
@@ -385,23 +403,23 @@ pub fn wire_panel_events(
         clone!(elem, session, renderer, presentation, workspace);
         move |plugin| {
             dispatch_plugin_changed(&elem, &renderer, &plugin);
-            dispatch_config_update(&elem, &session, &renderer, &presentation, &workspace);
+            dispatch_panel_update(&elem, &session, &renderer, &presentation, &workspace);
         }
     });
 
-    // `commit_reconciled` (NOT `view_created`): the config-update event must
+    // `commit_reconciled` (NOT `view_created`): the panel-update event must
     // fire for every reconciled commit — including SKIP/REUSE/paused binds
     // that construct no `View` — or `flush()` has nothing to join (the
     // paused-`load()` case). The dispatcher dedups, so REBUILD's pairing
     // with `view_created` can't double-fire it.
     let view_sub = session.commit_reconciled.add_listener({
         clone!(elem, session, renderer, presentation, workspace);
-        move |_| dispatch_config_update(&elem, &session, &renderer, &presentation, &workspace)
+        move |_| dispatch_panel_update(&elem, &session, &renderer, &presentation, &workspace)
     });
 
     let title_sub = session.title_changed.add_listener({
         clone!(elem, session, renderer, presentation, workspace);
-        move |_| dispatch_config_update(&elem, &session, &renderer, &presentation, &workspace)
+        move |_| dispatch_panel_update(&elem, &session, &renderer, &presentation, &workspace)
     });
 
     let unload_sub = session.table_unloaded.add_listener({
@@ -422,7 +440,7 @@ pub fn wire_panel_events(
             let detail = JsValue::from_serde_ext(&window).unwrap();
             annotate_panel(&detail, &renderer);
             let _ = dispatch_panel_event(&elem, &renderer, "select", &detail);
-            dispatch_config_update(&elem, &session, &renderer, &presentation, &workspace);
+            dispatch_panel_update(&elem, &session, &renderer, &presentation, &workspace);
         }
     });
 
@@ -432,7 +450,7 @@ pub fn wire_panel_events(
             let detail = JsValue::from_serde_ext(&cfg).unwrap();
             annotate_panel(&detail, &renderer);
             let _ = dispatch_panel_event(&elem, &renderer, "column-style-change", &detail);
-            dispatch_config_update(&elem, &session, &renderer, &presentation, &workspace);
+            dispatch_panel_update(&elem, &session, &renderer, &presentation, &workspace);
         }
     });
 

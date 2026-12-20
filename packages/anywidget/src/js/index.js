@@ -159,7 +159,7 @@ async function render({ model, el }) {
     );
 
     // Bidirectional config sync as a single serialized reconciler. The viewer
-    // (`perspective-config-update`) and the model (`change:`) each request a
+    // (`perspective-panel-update`) and the model (`change:`) each request a
     // reconcile in a fixed direction, and tasks run one at a time on
     // `reconcile` so a `restore()` never overlaps a `save()` read (no stale
     // mid-restore reads) and never re-enters.
@@ -239,7 +239,7 @@ async function render({ model, el }) {
     };
 
     const on_config_update = () => enqueue(push_viewer_to_model);
-    viewer.addEventListener("perspective-config-update", on_config_update);
+    viewer.addEventListener("perspective-panel-update", on_config_update);
     const trait_listeners = PERSISTENT_ATTRIBUTES.map((name) => {
         const cb = () => enqueue(push_model_to_viewer);
         model.on(`change:${name}`, cb);
@@ -252,7 +252,7 @@ async function render({ model, el }) {
         }
         model.off("msg:custom", on_custom_msg);
         viewer.removeEventListener(
-            "perspective-config-update",
+            "perspective-panel-update",
             on_config_update,
         );
         psp_client.terminate();

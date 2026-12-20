@@ -167,7 +167,7 @@ impl MainPanel {
             let on_select = {
                 let layout = self.layout.clone();
                 Callback::from(move |id: String| {
-                    let _ = layout.unchecked_ref::<RegularLayout>().select(&id);
+                    let _ = layout.unchecked_ref::<RegularLayout>().select_by_user(&id);
                 })
             };
             // Close routes through the root `ClosePanel` (the same channel the

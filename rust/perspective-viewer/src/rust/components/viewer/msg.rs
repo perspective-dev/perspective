@@ -225,9 +225,9 @@ pub enum PerspectiveViewerMsg {
     /// The `bool` is `announce`: `true` when this toggle is the SOLE
     /// carrier of the config change (a user gesture — toolbar,
     /// `toggleConfig`), which emits `toggle-settings` + one
-    /// `perspective-config-update`; `false` for the `restore` family,
+    /// `perspective-panel-update`; `false` for the `restore` family,
     /// whose own view-config commit dispatch announces the settings field
-    /// — one API call, one config-update.
+    /// — one API call, one panel-update.
     ToggleSettingsInit(
         Option<SettingsUpdate>,
         bool,

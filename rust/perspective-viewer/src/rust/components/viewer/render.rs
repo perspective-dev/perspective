@@ -246,7 +246,7 @@ impl PerspectiveViewer {
                 let host = self.host.clone();
                 ctx.link().batch_callback(move |id: String| {
                     if let Some(layout) = host.layout_element() {
-                        let _ = layout.select(&id);
+                        let _ = layout.select_by_user(&id);
                     }
 
                     vec![

@@ -130,8 +130,8 @@ catalogs:
       specifier: '>17 <20'
       version: 19.3.1
     regular-layout:
-      specifier: '=0.9.0'
-      version: 0.9.0
+      specifier: '=0.10.0'
+      version: 0.10.0
     regular-table:
       specifier: '=0.10.0'
       version: 0.10.0
@@ -1106,7 +1106,7 @@ importers:
         version: 0.0.11
       regular-layout:
         specifier: 'catalog:'
-        version: 0.9.0
+        version: 0.10.0
     devDependencies:
       '@perspective-dev/esbuild-plugin':
         specifier: workspace:^
@@ -4212,8 +4212,8 @@ packages:
     resolution: {integrity: sha512-dYqgNSZbDwkaJ2ceRd9ojCGjBq+mOm9LmtXnAnEGyHhN/5R7iDW2TRw3h+o/jCFxus3P2LfWIIiwowAjANm7IA==}
     engines: {node: '>= 0.4'}
 
-  regular-layout@0.9.0:
-    resolution: {integrity: sha512-5N6qEjH8WeUEhPR9nGHgMSA8mmAg5DFi5d+8pxLpE6W8u1cns6ap8GsZvjIZ+XIe1e82uQvxrm+0VJB0AlhnLg==}
+  regular-layout@0.10.0:
+    resolution: {integrity: sha512-MUZwIxsEb+Dm8Ao32+8dVwmNIHUczWVTo4HpbeJ2eE/Dt1laVGtX+jX2NnBElL1DctFEQPO91r/kaQFvDoLT4g==}
 
   regular-table@0.10.0:
     resolution: {integrity: sha512-yfAxdCX3ZyjbFVdNSw31PAv7VwZQPZJGDPJNetd5M2WAd480RPh7SGCzb9hgwm+8DHDPk53dEt46w4/EcBlf6A==}
@@ -8294,7 +8294,7 @@ snapshots:
       gopd: 1.2.0
       set-function-name: 2.0.2
 
-  regular-layout@0.9.0: {}
+  regular-layout@0.10.0: {}
 
   regular-table@0.10.0: {}
 

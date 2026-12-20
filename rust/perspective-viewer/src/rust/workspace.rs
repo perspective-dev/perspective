@@ -23,7 +23,7 @@ use crate::config::{DerivedTableConfig, TableRef, UnknownKeys, ViewerConfig};
 use crate::derived::{DerivedRegistry, DerivedTable};
 use crate::renderer::Renderer;
 use crate::session::{OverlayClause, Session};
-use crate::utils::{EffectLedger, PubSub, Subscription, spawn_owned};
+use crate::utils::{EffectLedger, InFlight, PubSub, Subscription, spawn_owned};
 
 /// A unique identifier for a [`Panel`] within a [`Workspace`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -221,23 +221,35 @@ enum FlushState {
     Queued {
         layout: bool,
         active: bool,
+        workspace: bool,
     },
 }
 
 impl FlushState {
-    /// Merge newly-dirty events, returning the next state and whether a flush
-    /// task must be spawned.
-    fn mark(self, layout: bool, active: bool) -> (Self, bool) {
+    /// Merge newly-dirty events, where a `layout` or `active` mark implies
+    /// `workspace`, returning the next state and whether a flush task must be
+    /// spawned.
+    fn mark(self, layout: bool, active: bool, workspace: bool) -> (Self, bool) {
+        let workspace = workspace || layout || active;
         match self {
-            _ if !layout && !active => (self, false),
-            Self::Idle => (Self::Queued { layout, active }, true),
+            _ if !workspace => (self, false),
+            Self::Idle => (
+                Self::Queued {
+                    layout,
+                    active,
+                    workspace,
+                },
+                true,
+            ),
             Self::Queued {
                 layout: l,
                 active: a,
+                workspace: w,
             } => (
                 Self::Queued {
                     layout: l || layout,
                     active: a || active,
+                    workspace: w || workspace,
                 },
                 false,
             ),
@@ -245,22 +257,28 @@ impl FlushState {
     }
 }
 
+/// Coalesced delivery of the element-level `layout_changed`, `active_changed`
+/// and `workspace_changed` notifications, one of each per settled batch.
 #[derive(Default)]
-struct LayoutEmitter {
+struct WorkspaceEmitter {
     state: Cell<FlushState>,
+    dispatches: InFlight,
     layout_changed: Rc<PubSub<Vec<PanelId>>>,
     active_changed: Rc<PubSub<Option<PanelId>>>,
+    workspace_changed: Rc<PubSub<()>>,
 }
 
-impl LayoutEmitter {
-    fn mark(&self, layout: bool, active: bool, workspace: &Workspace) {
-        let (next, spawn) = self.state.get().mark(layout, active);
+impl WorkspaceEmitter {
+    fn mark(&self, layout: bool, active: bool, changed: bool, workspace: &Workspace) {
+        let (next, spawn) = self.state.get().mark(layout, active, changed);
         self.state.set(next);
         if spawn {
+            let guard = self.dispatches.guard();
             let workspace = workspace.clone();
-            spawn_owned("workspace_layout_flush", async move {
+            spawn_owned("workspace_event_flush", async move {
+                let _guard = guard;
                 workspace.effects().settle().await;
-                workspace.flush_layout_events();
+                workspace.flush_workspace_events();
                 Ok(())
             });
         }
@@ -424,9 +442,9 @@ struct WorkspaceData {
     /// Fires when [`Self::stage_error`] changes.
     stage_error_changed: Rc<PubSub<()>>,
 
-    /// Coalesced `layout_changed`/`active_changed` delivery (see
-    /// [`LayoutEmitter`]).
-    emitter: LayoutEmitter,
+    /// Coalesced `layout_changed`/`active_changed`/`workspace_changed`
+    /// delivery (see [`WorkspaceEmitter`]).
+    emitter: WorkspaceEmitter,
 }
 
 impl Default for Workspace {
@@ -454,7 +472,7 @@ impl Workspace {
             staged_changed: Rc::new(PubSub::default()),
             layout_staged: Rc::new(PubSub::default()),
             closing: Vec::new(),
-            emitter: LayoutEmitter::default(),
+            emitter: WorkspaceEmitter::default(),
             stage_error: None,
             stage_error_changed: Rc::new(PubSub::default()),
         })))
@@ -531,10 +549,34 @@ impl Workspace {
         self.0.borrow().emitter.active_changed.clone()
     }
 
+    /// Fires once per settled batch of changes to anything `saveWorkspace()`
+    /// reflects.
+    pub fn workspace_changed(&self) -> Rc<PubSub<()>> {
+        self.0.borrow().emitter.workspace_changed.clone()
+    }
+
+    /// Mark the layout geometry changed, for a change no [`Workspace`]
+    /// mutator sees (a user's gesture in `<regular-layout>`).
+    pub fn mark_layout(&self) {
+        self.0.borrow().emitter.mark(true, false, true, self);
+    }
+
+    /// Mark a change `saveWorkspace()` reflects that is neither the panel set,
+    /// the geometry nor the active panel.
+    pub fn mark_workspace(&self) {
+        self.0.borrow().emitter.mark(false, false, true, self);
+    }
+
+    /// Resolve once every queued workspace event has been emitted.
+    pub async fn settle_dispatches(&self) {
+        let dispatches = self.0.borrow().emitter.dispatches.clone();
+        dispatches.settle().await;
+    }
+
     /// Deliver whatever the queued flush recorded, outside any borrow — the
-    /// body of the task [`LayoutEmitter::mark`] spawns.
-    fn flush_layout_events(&self) {
-        let (state, panels, active_id, layout_pubsub, active_pubsub) = {
+    /// body of the task [`WorkspaceEmitter::mark`] spawns.
+    fn flush_workspace_events(&self) {
+        let (state, panels, active_id, layout_pubsub, active_pubsub, workspace_pubsub) = {
             let data = self.0.borrow();
             (
                 data.emitter.state.replace(FlushState::Idle),
@@ -545,16 +587,26 @@ impl Workspace {
                 data.active.clone(),
                 data.emitter.layout_changed.clone(),
                 data.emitter.active_changed.clone(),
+                data.emitter.workspace_changed.clone(),
             )
         };
 
-        if let FlushState::Queued { layout, active } = state {
+        if let FlushState::Queued {
+            layout,
+            active,
+            workspace,
+        } = state
+        {
             if layout {
                 layout_pubsub.emit(panels);
             }
 
             if active {
                 active_pubsub.emit(active_id);
+            }
+
+            if workspace {
+                workspace_pubsub.emit(());
             }
         }
     }
@@ -563,6 +615,7 @@ impl Workspace {
     /// pass (see [`WorkspaceData::pending_layout`]).
     pub fn set_pending_layout(&self, layout: crate::js::Layout) {
         self.0.borrow_mut().pending_layout = Some(layout);
+        self.mark_layout();
     }
 
     /// The staged layout tree, if any, without consuming it.
@@ -664,6 +717,7 @@ impl Workspace {
 
         if changed {
             pubsub.emit(());
+            self.mark_workspace();
         }
 
         payload
@@ -715,9 +769,20 @@ impl Workspace {
     /// (ids already remapped to the fresh panel ids). Ids naming no panel are
     /// dropped (the caller has already warned on them).
     pub fn set_masters(&self, ids: Vec<PanelId>) {
-        let mut data = self.0.borrow_mut();
-        for entry in data.panels.iter_mut() {
-            entry.master = ids.contains(&entry.panel.id);
+        let changed = {
+            let mut data = self.0.borrow_mut();
+            let mut changed = false;
+            for entry in data.panels.iter_mut() {
+                let master = ids.contains(&entry.panel.id);
+                changed |= entry.master != master;
+                entry.master = master;
+            }
+
+            changed
+        };
+
+        if changed {
+            self.mark_workspace();
         }
     }
 
@@ -733,14 +798,22 @@ impl Workspace {
     /// Toggle `id`'s master/detail role, returning the new state (`true` =
     /// master). `false` (no role) if `id` names no panel.
     pub fn toggle_master(&self, id: &PanelId) -> bool {
-        let mut data = self.0.borrow_mut();
-        match data.panels.iter_mut().find(|p| &p.panel.id == id) {
-            Some(entry) => {
-                entry.master = !entry.master;
-                entry.master
-            },
-            None => false,
+        let toggled = {
+            let mut data = self.0.borrow_mut();
+            data.panels
+                .iter_mut()
+                .find(|p| &p.panel.id == id)
+                .map(|entry| {
+                    entry.master = !entry.master;
+                    entry.master
+                })
+        };
+
+        if toggled.is_some() {
+            self.mark_workspace();
         }
+
+        toggled.unwrap_or(false)
     }
 
     /// Generate a fresh [`PanelId`] named for `table` (`name`, `name-2`, …),
@@ -882,7 +955,7 @@ impl Workspace {
             });
 
             Self::sync_solo_flags(&data);
-            data.emitter.mark(true, activated, self);
+            data.emitter.mark(true, activated, false, self);
             (phase == PanelPhase::Staging).then(|| data.staged_changed.clone())
         };
 
@@ -1013,7 +1086,8 @@ impl Workspace {
             }
 
             Self::sync_solo_flags(&data);
-            data.emitter.mark(removed.is_some(), deactivated, self);
+            data.emitter
+                .mark(removed.is_some(), deactivated, false, self);
             (
                 removed,
                 changed,
@@ -1081,7 +1155,7 @@ impl Workspace {
                     .set_active_flag(data.active.as_ref() == Some(&entry.panel.id));
             }
 
-            data.emitter.mark(false, changed, self);
+            data.emitter.mark(false, changed, false, self);
             true
         } else {
             false
@@ -1589,6 +1663,7 @@ impl Workspace {
     pub fn register_derived(&self, name: String, table: DerivedTable) {
         self.0.borrow_mut().derived.insert(name, table);
         self.hosted_tables_changed().emit(());
+        self.mark_workspace();
     }
 
     /// Take a derivation out of the registry so the caller can await its
@@ -1597,6 +1672,7 @@ impl Workspace {
         let derived = self.0.borrow_mut().derived.remove(name);
         if derived.is_some() {
             self.hosted_tables_changed().emit(());
+            self.mark_workspace();
         }
 
         derived
@@ -1623,6 +1699,15 @@ impl Workspace {
     }
 
     pub fn set_derived_pending(&self, pending: BTreeMap<String, DerivedTableConfig>) {
-        self.0.borrow_mut().derived.set_pending(pending);
+        let changed = {
+            let mut data = self.0.borrow_mut();
+            let changed = data.derived.pending() != pending;
+            data.derived.set_pending(pending);
+            changed
+        };
+
+        if changed {
+            self.mark_workspace();
+        }
     }
 }

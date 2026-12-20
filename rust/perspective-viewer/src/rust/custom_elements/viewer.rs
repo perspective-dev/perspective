@@ -1019,6 +1019,7 @@ impl PerspectiveViewerElement {
                     }
                 }
 
+                workspace.settle_dispatches().await;
                 if !fulfilled && workspace.effects().is_empty() {
                     return Ok(());
                 }
