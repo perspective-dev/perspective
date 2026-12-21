@@ -10,7 +10,6 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use perspective_client::config::ViewConfig;
 use perspective_js::utils::ApiFuture;
 use yew::prelude::*;
 
@@ -18,10 +17,10 @@ use yew::prelude::*;
 use crate::presentation::Presentation;
 // use crate::queries::fetch_hosted_tables;
 use crate::renderer::Renderer;
-use crate::session::{Session, SessionMetadataRc};
+use crate::session::{Session, SessionPropsStore};
 use crate::tasks::release_derived;
 // use crate::tasks::{can_derive, create_derived, release_derived};
-use crate::utils::{AddListener, PtrEqRc, Subscription, left_click, read_intl_string};
+use crate::utils::{AddListener, Subscription, Tracker, left_click, read_intl_string};
 use crate::workspace::Workspace;
 
 #[derive(Clone, Properties)]
@@ -30,8 +29,6 @@ pub struct DerivedControlProps {
     pub renderer: Renderer,
     pub presentation: Presentation,
     pub workspace: Workspace,
-    pub metadata: SessionMetadataRc,
-    pub view_config: PtrEqRc<ViewConfig>,
 
     /// The `Table` this panel is bound to, threaded as a value prop so the
     /// chain re-renders when the binding changes.
@@ -40,13 +37,14 @@ pub struct DerivedControlProps {
 
 impl PartialEq for DerivedControlProps {
     fn eq(&self, other: &Self) -> bool {
-        self.table == other.table
-            && self.metadata == other.metadata
-            && self.view_config == other.view_config
+        self.table == other.table && self.session == other.session
     }
 }
 
 pub enum DerivedControlMsg {
+    /// A store field the view read has changed.
+    StoreChanged,
+
     // Create,
     Release(bool),
 
@@ -59,6 +57,9 @@ pub struct DerivedControl {
     /// Keeps the [`Workspace::bindings_changed`] listener attached for this
     /// component's lifetime.
     _bindings_sub: Subscription,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl Component for DerivedControl {
@@ -73,11 +74,15 @@ impl Component for DerivedControl {
             .bindings_changed()
             .add_listener(move |_| link.send_message(DerivedControlMsg::Refresh));
 
-        Self { _bindings_sub }
+        Self {
+            _bindings_sub,
+            tracker: Tracker::new(ctx.link().callback(|()| DerivedControlMsg::StoreChanged)),
+        }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            DerivedControlMsg::StoreChanged => true,
             // DerivedControlMsg::Create => {
             //     let props = ctx.props().clone();
             //     ApiFuture::spawn(async move {
@@ -126,6 +131,12 @@ impl Component for DerivedControl {
 
     fn view(&self, ctx: &Context<Self>) -> Html {
         let props = ctx.props();
+        let metadata = self.tracker.track(|| {
+            let store = props.session.store();
+            store.config();
+            store.metadata()
+        });
+
         let workspace = &props.workspace;
         let bound = props.table.clone().unwrap_or_default();
         let is_derived = workspace.is_derived(&bound);
@@ -142,7 +153,7 @@ impl Component for DerivedControl {
             return html! {};
         }
 
-        let is_snapshot = !props.metadata.get_features().is_some_and(|x| x.on_update);
+        let is_snapshot = !metadata.get_features().is_some_and(|x| x.on_update);
         let mut chain = workspace.derived_ancestors(&bound);
         chain.reverse();
         if is_derived {

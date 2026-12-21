@@ -31,7 +31,7 @@ use crate::components::settings_panel::column_selector::config_selector::filter_
     FilterDropDownElement, FilterDropDownPortal,
 };
 use crate::config::PluginStaticConfig;
-use crate::presentation::{ColumnLocator, OpenColumnSettings, Presentation};
+use crate::presentation::{ColumnLocator, DragDropPropsStore, OpenColumnSettings, Presentation};
 use crate::queries::has_column_settings;
 use crate::renderer::*;
 use crate::session::drag_drop_update::*;
@@ -54,30 +54,6 @@ pub struct ConfigSelectorProps {
     #[prop_or_default]
     pub ondragenter: Callback<()>,
 
-    /// Current view config threaded as a value prop so that config changes
-    /// (group_by, sort, filter, etc.) trigger re-renders via normal prop
-    /// diffing rather than a PubSub `view_created` subscription.
-    pub view_config: PtrEqRc<ViewConfig>,
-
-    /// Snapshot of the active plugin's `columns_config` bucket, from which a
-    /// datetime filter reads the time zone its column is shown in.
-    pub columns_config: PtrEqRc<ColumnConfigMap>,
-
-    /// Column currently being dragged — threaded to show `dragdrop-highlight`
-    /// without subscribing to `dragstart_received`/`dragend_received`.
-    pub drag_column: Option<String>,
-
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
-
-    /// The ACTIVE plugin's declared contract, threaded as a VALUE prop.
-    /// Read from `renderer.metadata()` during render instead, the pivot
-    /// labels went stale: `renderer` is deliberately excluded from prop
-    /// equality, so switching Y Line back to Datagrid — same view config,
-    /// same named-slot count — re-rendered nothing and left the previous
-    /// plugin's role labels on screen until the panel was reopened.
-    pub plugin_static_config: Rc<PluginStaticConfig>,
-
     // State
     pub session: Session,
     pub renderer: Renderer,
@@ -86,30 +62,31 @@ pub struct ConfigSelectorProps {
 
 impl PartialEq for ConfigSelectorProps {
     fn eq(&self, other: &Self) -> bool {
-        self.view_config == other.view_config
-            && self.columns_config == other.columns_config
-            && self.selected_column == other.selected_column
-            && self.drag_column == other.drag_column
-            && self.metadata == other.metadata
-            && self.plugin_static_config == other.plugin_static_config
+        self.selected_column == other.selected_column
+            && self.session == other.session
+            && self.renderer == other.renderer
+            && self.presentation == other.presentation
     }
 }
 
 /// Whether the active plugin can draw a `group_by` at all.
 fn accepts_group_by(props: &ConfigSelectorProps) -> bool {
     let rollup_features = props
-        .metadata
+        .metadata()
         .get_features()
         .map(|x| x.get_group_rollup_modes())
         .unwrap_or_default();
 
     props
-        .plugin_static_config
+        .plugin_static_config()
         .accepts_group_by(&rollup_features)
 }
 
 #[derive(Debug)]
 pub enum ConfigSelectorMsg {
+    /// A store field the view read has changed.
+    StoreChanged,
+
     DragOver(usize, DragTarget),
     DragLeave(DragTarget),
     Drop(String, DragTarget, DragEffect, usize),
@@ -137,6 +114,9 @@ pub struct ConfigSelector {
     filter_dropdown: FilterDropDownElement,
     column_dropdown: ColumnDropDownElement,
     _subscriptions: [Rc<Subscription>; 1],
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Rc<Tracker>,
 }
 
 impl Component for ConfigSelector {
@@ -154,15 +134,18 @@ impl Component for ConfigSelector {
         let filter_dropdown = FilterDropDownElement::new(ctx.props().session.clone());
         let column_dropdown = ColumnDropDownElement::new(ctx.props().session.clone());
         let _subscriptions = [drop_sub];
+        let on_change = ctx.link().callback(|()| ConfigSelectorMsg::StoreChanged);
         Self {
             filter_dropdown,
             column_dropdown,
             _subscriptions,
+            tracker: Rc::new(Tracker::new(on_change)),
         }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            ConfigSelectorMsg::StoreChanged => true,
             ConfigSelectorMsg::DragOver(index, action) => {
                 let should_render = ctx.props().presentation.notify_drag_enter(action, index);
                 if should_render {
@@ -175,7 +158,7 @@ impl Component for ConfigSelector {
                 true
             },
             ConfigSelectorMsg::Close(index, DragTarget::Sort) => {
-                let mut sort = ctx.props().view_config.sort.clone();
+                let mut sort = ctx.props().view_config().sort.clone();
                 sort.remove(index);
                 let sort = Some(sort);
                 let config = ViewConfigUpdate {
@@ -227,12 +210,12 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::Close(index, DragTarget::GroupBy) => {
-                if ctx.props().view_config.group_rollup_mode == GroupRollupMode::Total {
+                if ctx.props().view_config().group_rollup_mode == GroupRollupMode::Total {
                     let requirements = ctx.props().renderer.metadata();
 
                     let rollup_features = ctx
                         .props()
-                        .metadata
+                        .metadata()
                         .get_features()
                         .map(|x| x.get_group_rollup_modes())
                         .unwrap();
@@ -245,7 +228,7 @@ impl Component for ConfigSelector {
                         ));
                     false
                 } else {
-                    let mut group_by = ctx.props().view_config.group_by.clone();
+                    let mut group_by = ctx.props().view_config().group_by.clone();
                     group_by.remove(index);
                     let config = ViewConfigUpdate {
                         group_by: Some(group_by),
@@ -265,7 +248,7 @@ impl Component for ConfigSelector {
                 }
             },
             ConfigSelectorMsg::Close(index, DragTarget::SplitBy) => {
-                let mut split_by = ctx.props().view_config.split_by.clone();
+                let mut split_by = ctx.props().view_config().split_by.clone();
                 split_by.remove(index);
                 let config = ViewConfigUpdate {
                     split_by: Some(split_by),
@@ -285,7 +268,7 @@ impl Component for ConfigSelector {
             },
             ConfigSelectorMsg::Close(index, DragTarget::Filter) => {
                 self.filter_dropdown.reset();
-                let mut filter = ctx.props().view_config.filter.clone();
+                let mut filter = ctx.props().view_config().filter.clone();
                 filter.remove(index);
                 let config = ViewConfigUpdate {
                     filter: Some(filter),
@@ -314,24 +297,24 @@ impl Component for ConfigSelector {
             {
                 let col_type = ctx
                     .props()
-                    .metadata
+                    .metadata()
                     .get_column_table_type(column.as_str())
                     .unwrap();
-                let update = ctx.props().view_config.create_drag_drop_update(
+                let update = ctx.props().view_config().create_drag_drop_update(
                     column,
                     col_type,
                     index,
                     action,
                     effect,
                     &ctx.props().renderer.metadata(),
-                    ctx.props().metadata.get_features().unwrap(),
+                    ctx.props().metadata().get_features().unwrap(),
                 );
 
                 close_column_settings_if_displaced(
                     &ctx.props().presentation,
                     &ctx.props().renderer,
-                    &ctx.props().metadata,
-                    &ctx.props().view_config,
+                    &ctx.props().metadata(),
+                    &ctx.props().view_config(),
                     &update,
                 );
 
@@ -353,7 +336,7 @@ impl Component for ConfigSelector {
             },
             ConfigSelectorMsg::Drop(..) => false,
             ConfigSelectorMsg::TransposePivots => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 std::mem::swap(&mut view_config.group_by, &mut view_config.split_by);
 
                 let update = ViewConfigUpdate {
@@ -374,7 +357,7 @@ impl Component for ConfigSelector {
             },
 
             ConfigSelectorMsg::SetFilterValue(index, input) => {
-                let mut filter = ctx.props().view_config.filter.clone();
+                let mut filter = ctx.props().view_config().filter.clone();
 
                 // TODO Can't special case these - need to make this part of the
                 // Features API.
@@ -415,7 +398,7 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::New(DragTarget::GroupBy, InPlaceColumn::Column(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 view_config.group_by.push(col);
                 let update = ViewConfigUpdate {
                     group_by: Some(view_config.group_by),
@@ -434,7 +417,7 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::New(DragTarget::SplitBy, InPlaceColumn::Column(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 view_config.split_by.push(col);
                 let update = ViewConfigUpdate {
                     split_by: Some(view_config.split_by),
@@ -459,7 +442,7 @@ impl Component for ConfigSelector {
                 _,
             ) => false,
             ConfigSelectorMsg::New(DragTarget::Filter, InPlaceColumn::Column(column)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 let op = ctx.props().default_op(column.as_str()).unwrap_or_default();
                 view_config.filter.push(Filter::new(
                     &column,
@@ -484,7 +467,7 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::New(DragTarget::Sort, InPlaceColumn::Column(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 view_config.sort.push(Sort(col, SortDir::Asc));
                 let update = ViewConfigUpdate {
                     sort: Some(view_config.sort),
@@ -503,7 +486,7 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::New(DragTarget::GroupBy, InPlaceColumn::Expression(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 view_config.group_by.push(col.name.as_ref().to_owned());
                 view_config.expressions.insert(&col);
                 let update = ViewConfigUpdate {
@@ -524,7 +507,7 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::New(DragTarget::SplitBy, InPlaceColumn::Expression(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 view_config.split_by.push(col.name.as_ref().to_owned());
                 view_config.expressions.insert(&col);
                 let update = ViewConfigUpdate {
@@ -545,7 +528,7 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::New(DragTarget::Filter, InPlaceColumn::Expression(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 let column = col.name.as_ref();
                 view_config.filter.push(Filter::new(
                     column,
@@ -574,7 +557,7 @@ impl Component for ConfigSelector {
                 false
             },
             ConfigSelectorMsg::New(DragTarget::Sort, InPlaceColumn::Expression(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
+                let mut view_config = (*ctx.props().view_config()).clone();
                 view_config
                     .sort
                     .push(Sort(col.name.as_ref().to_owned(), SortDir::Asc));
@@ -613,13 +596,15 @@ impl Component for ConfigSelector {
             session,
             ..
         } = ctx.props();
-        let config = &ctx.props().view_config;
+        self.tracker.track(|| ctx.props().track());
+        let config = &ctx.props().view_config();
+        let columns_config = ctx.props().columns_config();
 
         // What the ACTIVE plugin says these pivots draw — the same
         // declaration the agent reads through `list_plugins`, so the
         // label a user sees and the role a model is told cannot drift.
         let plugin_roles = {
-            let plugin = &ctx.props().plugin_static_config;
+            let plugin = &ctx.props().plugin_static_config();
             (
                 plugin.group_by_role.clone().map(AttrValue::from),
                 plugin.split_by_role.clone().map(AttrValue::from),
@@ -627,7 +612,7 @@ impl Component for ConfigSelector {
         };
 
         let has_config = |name: &str| {
-            has_column_settings(name, config, &ctx.props().metadata, &ctx.props().renderer)
+            has_column_settings(name, config, &ctx.props().metadata(), &ctx.props().renderer)
         };
 
         let editing_column = match &ctx.props().selected_column {
@@ -641,7 +626,7 @@ impl Component for ConfigSelector {
         let column_dropdown = self.column_dropdown.clone();
         let mut class = classes!();
 
-        if ctx.props().drag_column.is_some() {
+        if ctx.props().drag_column().is_some() {
             class.push("dragdrop-highlight");
         }
 
@@ -654,7 +639,7 @@ impl Component for ConfigSelector {
             move |_event| presentation.notify_drag_end()
         });
 
-        let metadata = &ctx.props().metadata;
+        let metadata = &ctx.props().metadata();
         let features = metadata.get_features().unwrap();
         let requirements = renderer.metadata();
         let on_group_rollup_mode = ctx
@@ -809,8 +794,6 @@ impl Component for ConfigSelector {
                                 <SortColumn
                                     idx={ idx }
                                     sort={ sort.clone() }
-                                    view_config={config.clone()}
-                                    metadata={metadata.clone()}
                                     {presentation}
                                     {renderer}
                                     {session}>
@@ -841,7 +824,7 @@ impl Component for ConfigSelector {
                                     == Some(ColumnType::Datetime);
 
                                 let time_zone = if is_datetime {
-                                    let stored = ctx.props().columns_config.get(column);
+                                    let stored = columns_config.get(column);
                                     renderer.column_time_zone(config, session, column, stored)
                                 } else {
                                     String::new()
@@ -853,9 +836,7 @@ impl Component for ConfigSelector {
                                         filter_dropdown={ &self.filter_dropdown }
                                         filter={ filter.clone() }
                                         on_keydown={ filter_keydown }
-                                        view_config={config.clone()}
                                         {time_zone}
-                                        metadata={metadata.clone()}
                                         {presentation}
                                         {renderer}
                                         {session}>
@@ -873,9 +854,39 @@ impl Component for ConfigSelector {
 }
 
 impl ConfigSelectorProps {
+    fn view_config(&self) -> PtrEqRc<ViewConfig> {
+        self.session.store().config()
+    }
+
+    fn metadata(&self) -> SessionMetadataRc {
+        self.session.store().metadata()
+    }
+
+    fn drag_column(&self) -> Option<String> {
+        self.presentation.dragdrop().column()
+    }
+
+    fn plugin_static_config(&self) -> Rc<PluginStaticConfig> {
+        self.renderer.store().config()
+    }
+
+    fn columns_config(&self) -> PtrEqRc<ColumnConfigMap> {
+        self.renderer.store().columns_config()
+    }
+
+    /// Read every store field the view depends on.
+    fn track(&self) {
+        self.view_config();
+        self.metadata();
+        self.drag_column();
+        self.plugin_static_config();
+        self.columns_config();
+    }
+
     fn default_op(&self, column: &str) -> Option<String> {
-        let features = self.metadata.get_features()?;
-        let col_type = self.metadata.get_column_table_type(column)?;
+        let metadata = self.metadata();
+        let features = metadata.get_features()?;
+        let col_type = metadata.get_column_table_type(column)?;
         let first = features.default_op(col_type)?;
         Some(first.to_string())
     }

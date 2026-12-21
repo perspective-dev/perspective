@@ -25,7 +25,7 @@ use crate::components::main_panel::status_bar::global_filter_bar::GlobalFilterBa
 use crate::components::main_panel::theme_menu::{ThemeChoice, ThemeMenu, ThemeTarget};
 use crate::components::style::StyleSurface;
 use crate::config::*;
-use crate::presentation::{Presentation, PresentationProps};
+use crate::presentation::Presentation;
 use crate::queries::WorkspaceStatus;
 use crate::renderer::*;
 use crate::session::*;
@@ -42,15 +42,6 @@ pub struct StatusBarProps {
 
     /// Fired when the reset button is clicked.
     pub on_reset: Callback<bool>,
-
-    /// Snapshots threaded from root.  Component reads `has_table`,
-    /// `has_table_cells`, `error` from session_props; `workspace_theme`,
-    /// `available_themes` from presentation_props.
-    pub session_props: SessionProps,
-
-    /// The failure of the active panel's last draw.
-    pub render_error: Option<RenderError>,
-    pub presentation_props: PresentationProps,
 
     /// The active panel's own theme, or `None` when it follows the workspace
     /// theme.
@@ -107,8 +98,9 @@ pub struct StatusBarProps {
 impl PartialEq for StatusBarProps {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
-            && self.session_props == other.session_props
-            && self.presentation_props == other.presentation_props
+            && self.session == other.session
+            && self.renderer == other.renderer
+            && self.presentation == other.presentation
             && self.panel_theme == other.panel_theme
             && self.is_settings_open == other.is_settings_open
             && self.is_empty == other.is_empty
@@ -121,6 +113,8 @@ impl PartialEq for StatusBarProps {
 }
 
 pub enum StatusBarMsg {
+    /// A store field the view read has changed.
+    StoreChanged,
     Reset(MouseEvent),
     Export,
     Copy,
@@ -146,6 +140,9 @@ pub struct StatusBar {
 
     /// The panel showing a hovered theme.
     panel_preview: Option<Renderer>,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl StatusBar {
@@ -182,12 +179,10 @@ impl StatusBar {
             ThemeTarget::Workspace => {
                 let theme = choice.and_then(|choice| match choice {
                     ThemeChoice::Named(theme) => Some(theme),
-                    ThemeChoice::Clear => ctx
-                        .props()
-                        .presentation_props
-                        .available_themes
-                        .first()
-                        .cloned(),
+                    ThemeChoice::Clear => {
+                        let presentation = ctx.props().presentation.store().peek();
+                        presentation.available_themes.first().cloned()
+                    },
                 });
 
                 if let Err(e) = ctx.props().presentation.preview_workspace_theme(theme) {
@@ -204,7 +199,7 @@ impl Component for StatusBar {
     type Message = StatusBarMsg;
     type Properties = StatusBarProps;
 
-    fn create(_ctx: &Context<Self>) -> Self {
+    fn create(ctx: &Context<Self>) -> Self {
         Self {
             copy_ref: NodeRef::default(),
             export_ref: NodeRef::default(),
@@ -214,6 +209,7 @@ impl Component for StatusBar {
             export_target: None,
             theme_target: None,
             panel_preview: None,
+            tracker: Tracker::new(ctx.link().callback(|()| StatusBarMsg::StoreChanged)),
         }
     }
 
@@ -224,6 +220,7 @@ impl Component for StatusBar {
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            StatusBarMsg::StoreChanged => true,
             StatusBarMsg::Reset(event) => {
                 let all = event.shift_key();
                 ctx.props().on_reset.emit(all);
@@ -317,10 +314,18 @@ impl Component for StatusBar {
             renderer, session, ..
         } = ctx.props();
 
-        let has_table = ctx.props().session_props.has_table.clone();
+        let (session_props, render_error, presentation_props) = self.tracker.track(|| {
+            (
+                session.store().get(),
+                renderer.store().render_error(),
+                ctx.props().presentation.store().get(),
+            )
+        });
+
+        let has_table = session_props.has_table.clone();
         let is_empty = ctx.props().is_empty;
-        let is_errored = ctx.props().session_props.is_errored()
-            || ctx.props().render_error.is_some()
+        let is_errored = session_props.is_errored()
+            || render_error.is_some()
             // At zero panels `status` carries only the stage error.
             || (is_empty && ctx.props().status.error.is_some());
         let is_settings_open = ctx.props().is_settings_open;
@@ -358,12 +363,12 @@ impl Component for StatusBar {
         }));
 
         let panel_theme = ctx.props().panel_theme.clone().filter(|_| !is_empty);
-        let shown_workspace_theme = ctx.props().presentation_props.workspace_theme.clone();
+        let shown_workspace_theme = presentation_props.workspace_theme.clone();
         let workspace_theme = shown_workspace_theme
             .clone()
-            .filter(|_| ctx.props().presentation_props.is_workspace_theme_set);
+            .filter(|_| presentation_props.is_workspace_theme_set);
 
-        let theme_button = (ctx.props().presentation_props.available_themes.len() > 1).then(|| {
+        let theme_button = (presentation_props.available_themes.len() > 1).then(|| {
             html! {
                 <span ref={&self.theme_ref} class="hover-target" onmousedown={ontheme}>
                     <span id="theme" class="button">
@@ -549,7 +554,7 @@ impl Component for StatusBar {
                         on_close={on_close_theme}
                     >
                         <ThemeMenu
-                            themes={ctx.props().presentation_props.available_themes.clone()}
+                            themes={presentation_props.available_themes.clone()}
                             has_panel={!is_empty}
                             {panel_theme}
                             {workspace_theme}

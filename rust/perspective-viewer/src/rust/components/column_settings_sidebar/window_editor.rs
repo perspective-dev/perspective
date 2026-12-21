@@ -29,14 +29,12 @@ use crate::components::columns::column_dropdown::{
 use crate::components::columns::dragdrop_list::{DragDropList, DragListEvent};
 use crate::components::columns::pivot_column::PivotColumn;
 use crate::presentation::Presentation;
-use crate::session::{Session, SessionMetadataRc};
+use crate::session::{Session, SessionMetadataRc, SessionPropsStore};
 use crate::ui::{IntlLabel, Select, SelectItem};
 use crate::utils::{AddListener, DragEffect, DragTarget, Subscription, left_click};
 
 #[derive(Clone, Properties)]
 pub struct WindowEditorProps {
-    pub metadata: SessionMetadataRc,
-
     /// The saved spec under edit, or `None` for the "new column" drawer.
     pub initial: Option<WindowSpec>,
 
@@ -58,11 +56,15 @@ pub struct WindowEditorProps {
     pub session: Session,
 }
 
+impl WindowEditorProps {
+    fn metadata(&self) -> SessionMetadataRc {
+        self.session.store().metadata()
+    }
+}
+
 impl PartialEq for WindowEditorProps {
     fn eq(&self, other: &Self) -> bool {
-        self.metadata == other.metadata
-            && self.initial == other.initial
-            && self.reset_count == other.reset_count
+        self.initial == other.initial && self.reset_count == other.reset_count
     }
 }
 
@@ -121,7 +123,7 @@ impl WindowEditor {
     }
 
     fn emit(&mut self, ctx: &Context<Self>) {
-        match self.draft.validate(&ctx.props().metadata) {
+        match self.draft.validate(&ctx.props().metadata()) {
             Ok(spec) => {
                 self.error = None;
                 ctx.props().on_change.emit(Some(spec));
@@ -214,7 +216,7 @@ impl Component for WindowEditor {
                 // list already showed the invalid-X overlay during hover).
                 let is_table_column = ctx
                     .props()
-                    .metadata
+                    .metadata()
                     .get_table_columns()
                     .into_iter()
                     .flatten()
@@ -230,11 +232,11 @@ impl Component for WindowEditor {
                         // the new source coerces to that set's first entry.
                         let available = ctx
                             .props()
-                            .metadata
+                            .metadata()
                             .get_column_table_type(&self.draft.source)
                             .and_then(|ty| {
                                 ctx.props()
-                                    .metadata
+                                    .metadata()
                                     .get_features()
                                     .map(|x| x.get_window_aggregates(ty))
                             })
@@ -264,7 +266,7 @@ impl Component for WindowEditor {
                 // does not accept the current frame kind coerces to its
                 // first declared one (the dropdown omits the rest).
                 if let Some(declared) =
-                    op_spec(&ctx.props().metadata, &self.draft.source, &self.draft.op)
+                    op_spec(&ctx.props().metadata(), &self.draft.source, &self.draft.op)
                     && !declared.frames.is_empty()
                     && !declared
                         .frames
@@ -315,7 +317,7 @@ impl Component for WindowEditor {
     }
 
     fn view(&self, ctx: &Context<Self>) -> Html {
-        let declared = op_spec(&ctx.props().metadata, &self.draft.source, &self.draft.op);
+        let declared = op_spec(&ctx.props().metadata(), &self.draft.source, &self.draft.op);
 
         // The op selector renders the FEATURE-DECLARED window aggregates
         // for the source column's type, in the server's declared order -
@@ -323,11 +325,11 @@ impl Component for WindowEditor {
         // (`GetFeaturesResp::window_aggregates`), not a hardcoded list.
         let ops: Rc<Vec<SelectItem<String>>> = Rc::new(
             ctx.props()
-                .metadata
+                .metadata()
                 .get_column_table_type(&self.draft.source)
                 .and_then(|ty| {
                     ctx.props()
-                        .metadata
+                        .metadata()
                         .get_features()
                         .map(|x| x.get_window_aggregates(ty))
                 })
@@ -371,9 +373,9 @@ impl Component for WindowEditor {
         // them, and an invalid hover shows the X overlay below.
         let non_table: HashSet<String> = ctx
             .props()
-            .metadata
+            .metadata()
             .get_expression_columns()
-            .chain(ctx.props().metadata.get_window_columns())
+            .chain(ctx.props().metadata().get_window_columns())
             .cloned()
             .collect();
 
@@ -406,7 +408,7 @@ impl Component for WindowEditor {
                 { for (!self.draft.source.is_empty()).then(|| yew::html_nested! {
                         <WindowSlotColumn
                             column={self.draft.source.clone()}
-                            column_type={ctx.props().metadata.get_column_table_type(&self.draft.source)}
+                            column_type={ctx.props().metadata().get_column_table_type(&self.draft.source)}
                             action={DragTarget::WindowSource}
                             presentation={ctx.props().presentation.clone()}
                             aggregate={html! {
@@ -456,7 +458,7 @@ impl Component for WindowEditor {
                         yew::html_nested! {
                             <WindowSlotColumn
                                 column={self.draft.order_by.clone()}
-                                column_type={ctx.props().metadata.get_column_table_type(&self.draft.order_by)}
+                                column_type={ctx.props().metadata().get_column_table_type(&self.draft.order_by)}
                                 action={DragTarget::WindowOrderBy}
                                 presentation={ctx.props().presentation.clone()}
                                 trailing={html! {
@@ -492,7 +494,7 @@ impl Component for WindowEditor {
                 { for self.draft.partition_by.iter().map(|col| yew::html_nested! {
                         <PivotColumn
                             column={col.clone()}
-                            column_type={ctx.props().metadata.get_column_table_type(col)}
+                            column_type={ctx.props().metadata().get_column_table_type(col)}
                             action={DragTarget::WindowPartitionBy}
                             presentation={ctx.props().presentation.clone()}
                         />

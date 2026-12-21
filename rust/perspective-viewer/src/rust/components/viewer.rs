@@ -47,10 +47,10 @@ use self::msg::PerspectiveViewerMsg::*;
 use self::settings::SettingsGeometry;
 use self::wiring::*;
 use self::workspace_drawer::WorkspaceDrawer;
-use crate::presentation::{Presentation, PresentationProps};
+use crate::presentation::Presentation;
 use crate::queries::{WorkspaceStatus, workspace_status};
-use crate::renderer::{RendererProps, *};
-use crate::session::{SessionProps, *};
+use crate::renderer::*;
+use crate::session::*;
 use crate::tasks::*;
 use crate::ui::{FontLoaderProps, FontLoaderStatus};
 use crate::utils::*;
@@ -141,14 +141,6 @@ pub struct PerspectiveViewer {
     /// [`settings::SettingsGeometry`].
     settings_geometry: SettingsGeometry,
 
-    /// Value-semantic state snapshots (Step 4 scaffold).
-    /// Populated by `UpdateSession` / `UpdateRenderer` / `UpdatePresentation` /
-    /// `UpdateDragDrop` messages dispatched from async engine tasks.
-    session_props: SessionProps,
-    renderer_props: RendererProps,
-    presentation_props: PresentationProps,
-    dragdrop_props: crate::presentation::DragDropProps,
-
     /// Window listeners that toggle the `.shift-active` class on the host
     /// element while the Shift key is held, making Shift-modified affordances
     /// (e.g. inactive column add, active column remove, status-bar reset)
@@ -187,9 +179,12 @@ impl Component for PerspectiveViewer {
         let subscriptions = create_shared_subscriptions(ctx);
         let active_subscriptions =
             create_active_subscriptions(ctx, &active_session, &active_renderer);
-        let session_props = active_session.to_props();
-        let renderer_props = active_renderer.to_props();
-        let presentation_props = ctx.props().presentation.to_props(PtrEqRc::new(vec![]));
+        active_session.store().swap(active_session.to_props());
+        active_renderer.store().swap(active_renderer.to_props());
+        let presentation = &ctx.props().presentation;
+        presentation
+            .store()
+            .swap(presentation.to_props(PtrEqRc::new(vec![])));
         let on_close_column_settings = ctx.link().callback(|_| OpenColumnSettings {
             target: None,
             tab: None,
@@ -251,10 +246,6 @@ impl Component for PerspectiveViewer {
             global_filters: Vec::new(),
             registry_plugins: std::cell::RefCell::new(PtrEqRc::new(vec![])),
             settings_geometry: Default::default(),
-            session_props,
-            renderer_props,
-            presentation_props,
-            dragdrop_props: Default::default(),
             _shift_listeners: shift_listeners,
         }
     }

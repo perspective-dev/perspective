@@ -185,7 +185,8 @@ impl MainPanel {
                         .is_some()
                 });
 
-                let config = &props.session_props.config;
+                let session_props = props.session.store().peek();
+                let config = &session_props.config;
                 let column = index.and_then(|index| {
                     let name = config.columns.get(index)?.clone()?;
                     let is_fillable = config
@@ -325,12 +326,13 @@ impl MainPanel {
             },
             PanelCommand::DuplicateColumn(index, column) => {
                 let props = ctx.props();
-                let config = &props.session_props.config;
+                let session_props = props.session.store().peek();
+                let config = &session_props.config;
                 let plugin = props.renderer.metadata();
                 let update = config.create_duplicate_column_update(
                     &column,
                     config.duplicate_column_index(index, &plugin),
-                    &props.session_props.metadata,
+                    &session_props.metadata,
                     &plugin,
                 );
 
@@ -341,9 +343,10 @@ impl MainPanel {
             PanelCommand::FillColumns(column) => {
                 let props = ctx.props();
                 let plugin = props.renderer.metadata();
-                let update = props.session_props.config.create_fill_columns_update(
+                let session_props = props.session.store().peek();
+                let update = session_props.config.create_fill_columns_update(
                     &column,
-                    &props.session_props.metadata,
+                    &session_props.metadata,
                     &plugin,
                 );
 

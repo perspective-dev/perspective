@@ -49,6 +49,9 @@ anyhow = "1.0.66"
 [dependencies]
 perspective-client = { version = "~5.13.1" }
 perspective-js = { version = "~5.13.1" }
+perspective-ui = { version = "~5.10.0", path = "../perspective-ui", features = [
+  "yew",
+] }
 
 # Provides async `Mutex` for locked sections such as `render`
 async-lock = "2.5.0"

@@ -15,7 +15,6 @@
 //! config map. The schema comes from `plugin.plugin_config_schema()`;
 //! field updates are dispatched through `tasks::send_plugin_config`.
 
-use perspective_client::config::ViewConfig;
 use yew::prelude::*;
 
 use crate::components::style_fields::alignment_field::AlignmentField;
@@ -27,38 +26,14 @@ use crate::components::style_fields::number_field::NumberFieldPrimitive;
 use crate::config::{Alignment, ControlSpec, FontToggle};
 use crate::presentation::Presentation;
 use crate::queries::get_plugin_config_schema;
-use crate::renderer::{ConfigDefaultsSlots, Renderer};
-use crate::session::Session;
+use crate::renderer::{Renderer, RendererPropsStore};
+use crate::session::{Session, SessionPropsStore};
 use crate::tasks::send_plugin_config;
 use crate::ui::ControlGroup;
-use crate::utils::PtrEqRc;
+use crate::utils::use_tracker;
 
 #[derive(Clone, PartialEq, Properties)]
 pub struct PluginTabProps {
-    /// View config snapshot — passed to the plugin schema callback in
-    /// case the plugin wants to gate fields based on it.
-    pub view_config: PtrEqRc<ViewConfig>,
-
-    /// Active plugin's `plugin_config` bucket — threaded as a value
-    /// snapshot from `RendererProps`. Changes on every mutation path
-    /// that fires `plugin_config_changed` (in-tab edit,
-    /// `restore` JSON paste, `reset_all` with `all=true`)
-    /// AND on plugin switch (the active bucket is keyed by plugin
-    /// name, so `to_props()` produces a fresh `Rc` after
-    /// a restore or edit commit). PluginTab is a pure function of this
-    /// prop — no `Renderer::get_plugin_config()` reads against the
-    /// interior-mutable handle.
-    pub plugin_config: PtrEqRc<serde_json::Map<String, serde_json::Value>>,
-
-    /// The page-wide config defaults the schema applies.
-    pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
-
-    /// The theme capture the plugin's schema defaults were read under.
-    pub theme_capture: Option<PtrEqRc<Option<String>>>,
-
-    /// Whether the panel broadcasts, which locks its `edit_mode`.
-    pub is_broadcast: bool,
-
     // State
     pub presentation: Presentation,
     pub renderer: Renderer,
@@ -69,27 +44,39 @@ pub struct PluginTabProps {
 pub fn PluginTab(props: &PluginTabProps) -> Html {
     // Memoize the JS-side `plugin_config_schema` call. The schema is a
     // function of (active plugin, current plugin_config values,
-    // view_config); each of those arrives as a prop so the deps tuple
-    // uses cheap pointer-equality / value-equality. Yew re-runs the
-    // closure only when one of them actually changed, so the JS
-    // round-trip doesn't fire on unrelated re-renders.
+    // view_config); each of those is read from the engine stores so the
+    // deps tuple uses cheap pointer-equality / value-equality. Yew
+    // re-runs the closure only when one of them actually changed, so the
+    // JS round-trip doesn't fire on unrelated re-renders.
     //
     // The closure captures `renderer` to dispatch `_plugin_config_schema`
-    // through the active plugin handle, but resolves it via the props
+    // through the active plugin handle, but resolves it via the stores
     // at call time so the schema query is bound to the same atomic
     // snapshot the rendered controls read from. No race window between
     // a plugin swap and the schema fetch — both observe the same
     // `RendererProps` value.
+    let tracker = use_tracker();
+    let (view_config, plugin_config, config_defaults, theme_capture, is_broadcast) =
+        tracker.track(|| {
+            (
+                props.session.store().config(),
+                props.renderer.store().plugin_config(),
+                props.renderer.store().config_defaults(),
+                props.renderer.store().theme_capture(),
+                props.renderer.store().is_broadcast(),
+            )
+        });
+
     let schema = {
         let renderer = props.renderer.clone();
-        let view_config = props.view_config.clone();
-        let plugin_config = props.plugin_config.clone();
+        let view_config = view_config.clone();
+        let plugin_config = plugin_config.clone();
         use_memo(
             (
-                props.plugin_config.clone(),
-                props.view_config.clone(),
-                props.config_defaults.clone(),
-                props.theme_capture.clone(),
+                plugin_config.clone(),
+                view_config.clone(),
+                config_defaults,
+                theme_capture,
             ),
             move |_| match get_plugin_config_schema(&renderer, &view_config, Some(&plugin_config)) {
                 Ok(schema) => schema.fields,
@@ -108,8 +95,8 @@ pub fn PluginTab(props: &PluginTabProps) -> Html {
             // `send_plugin_config` emits `plugin_config_changed`,
             // which the root component's subscription
             // (`create_active_subscriptions`) turns into an `UpdateRenderer`
-            // dispatch carrying a fresh `RendererProps`. Yew's prop
-            // diff propagates the new `plugin_config` into this
+            // dispatch carrying a fresh `RendererProps`. The renderer
+            // store propagates the new `plugin_config` into this
             // component automatically — no manual revision bump.
             send_plugin_config(&session, &renderer, update);
         })
@@ -122,12 +109,10 @@ pub fn PluginTab(props: &PluginTabProps) -> Html {
         })
     };
 
-    let raw_config = if props.is_broadcast {
-        props
-            .renderer
-            .plugin_config_materialized(&props.view_config)
+    let raw_config = if is_broadcast {
+        props.renderer.plugin_config_materialized(&view_config)
     } else {
-        (*props.plugin_config).clone()
+        (*plugin_config).clone()
     };
 
     let components = render_specs(

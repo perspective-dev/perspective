@@ -22,7 +22,7 @@ use crate::utils::PtrEqRc;
 ///
 /// The actual plugin JS objects, draw lock, and render timer live in
 /// `RendererEngine` and are not passed as props.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, perspective_ui::Store)]
 pub struct RendererProps {
     /// Name of the currently active plugin (e.g. `"Datagrid"`).
     pub plugin_name: Option<String>,

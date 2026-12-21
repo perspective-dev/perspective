@@ -28,8 +28,10 @@ use self::empty_placeholder::EmptyPlaceholder;
 use self::plugin_selector::PluginSelector;
 use self::plugin_tab::PluginTab;
 use crate::components::error_dialog::ErrorDialog;
-use crate::config::{PluginStaticConfig, PluginUpdate};
-use crate::presentation::{ColumnLocator, ColumnSettingsTarget, OpenColumnSettings, Presentation};
+use crate::config::PluginUpdate;
+use crate::presentation::{
+    ColumnLocator, ColumnSettingsTarget, OpenColumnSettings, Presentation, PresentationPropsStore,
+};
 use crate::queries::{StatusError, classify_column, is_pivot_column};
 use crate::renderer::*;
 use crate::session::column_defaults_update::*;
@@ -63,51 +65,7 @@ pub struct SettingsPanelProps {
     pub on_debug: Callback<()>,
     pub is_debug: bool,
 
-    /// Value props threaded from the root's `RendererProps` / `SessionProps`.
-    pub plugin_name: Option<String>,
     pub available_plugins: PtrEqRc<Vec<String>>,
-    pub has_table: Option<TableLoadState>,
-    pub named_column_count: usize,
-
-    /// The ACTIVE plugin's declared contract, threaded as a value prop so
-    /// that switching plugins re-renders the panes that read it. The
-    /// renderer handle cannot serve this: it is excluded from prop
-    /// equality (it is a handle, not a value), so a plugin swap that
-    /// leaves the view config untouched — Y Line back to Datagrid, both
-    /// of which name one column slot — would otherwise change nothing any
-    /// component compares.
-    pub plugin_static_config: Rc<PluginStaticConfig>,
-    pub view_config: PtrEqRc<ViewConfig>,
-
-    /// Snapshot of the active plugin's `plugin_config` bucket, threaded
-    /// from `RendererProps`. Forwarded into `PluginTab` so the tab is
-    /// prop-driven instead of reading `Renderer` directly.
-    pub plugin_config: PtrEqRc<serde_json::Map<String, serde_json::Value>>,
-
-    /// Snapshot of the active plugin's `columns_config` bucket, threaded
-    /// from `RendererProps` into `ColumnSelector`.
-    pub columns_config: PtrEqRc<ColumnConfigMap>,
-
-    /// The page-wide config defaults, forwarded into `PluginTab`.
-    pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
-
-    /// The theme capture the plugin's schema defaults were read under.
-    pub theme_capture: Option<PtrEqRc<Option<String>>>,
-
-    /// Whether the panel broadcasts, forwarded into `PluginTab`.
-    pub is_broadcast: bool,
-
-    /// Column currently being dragged (if any) — threaded to show drag
-    /// highlights without per-component `DragDrop` PubSub subscriptions.
-    pub drag_column: Option<String>,
-
-    /// Cloned session metadata snapshot — threaded from `SessionProps`
-    /// so that metadata changes trigger re-renders via prop diffing.
-    pub metadata: SessionMetadataRc,
-
-    /// Snapshot of the column-settings sidebar state — threaded from
-    /// `PresentationProps` so that open/close triggers re-renders.
-    pub open_column_settings: OpenColumnSettings,
 
     /// Controlled: the currently selected tab. Lifted to `PerspectiveViewer`
     /// so that messages like `OpenColumnSettings` can revert the tab without
@@ -144,22 +102,39 @@ impl PartialEq for SettingsPanelProps {
             && self.is_empty == rhs.is_empty
             && self.error == rhs.error
             && self.can_reconnect == rhs.can_reconnect
-            && self.plugin_name == rhs.plugin_name
             && self.available_plugins == rhs.available_plugins
-            && self.has_table == rhs.has_table
-            && self.named_column_count == rhs.named_column_count
-            && self.plugin_static_config == rhs.plugin_static_config
-            && self.view_config == rhs.view_config
-            && self.plugin_config == rhs.plugin_config
-            && self.columns_config == rhs.columns_config
-            && self.config_defaults == rhs.config_defaults
-            && self.theme_capture == rhs.theme_capture
-            && self.is_broadcast == rhs.is_broadcast
-            && self.drag_column == rhs.drag_column
-            && self.metadata == rhs.metadata
-            && self.open_column_settings == rhs.open_column_settings
             && self.selected_tab == rhs.selected_tab
             && self.auto_width == rhs.auto_width
+            && self.session == rhs.session
+            && self.renderer == rhs.renderer
+            && self.presentation == rhs.presentation
+    }
+}
+
+impl SettingsPanelProps {
+    fn plugin_name(&self) -> Option<String> {
+        self.renderer.store().plugin_name()
+    }
+
+    fn view_config(&self) -> PtrEqRc<ViewConfig> {
+        self.session.store().config()
+    }
+
+    fn metadata(&self) -> SessionMetadataRc {
+        self.session.store().metadata()
+    }
+
+    fn open_column_settings(&self) -> OpenColumnSettings {
+        self.presentation.store().open_column_settings()
+    }
+
+    /// Read every store field the view depends on.
+    fn track(&self) {
+        self.plugin_name();
+        self.view_config();
+        self.metadata();
+        self.open_column_settings();
+        self.renderer.store().config();
     }
 }
 
@@ -179,6 +154,9 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
         session,
         ..
     } = &props;
+
+    let tracker = use_tracker();
+    tracker.track(|| props.track());
 
     let error = props.error.clone().filter(|_| !props.is_empty);
     let on_reconnect = props.can_reconnect.then(|| {
@@ -203,15 +181,15 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
     });
 
     let selected_column = {
-        let config = &props.view_config;
+        let config = &props.view_config();
         props
-            .open_column_settings
+            .open_column_settings()
             .target
             .as_ref()
             .and_then(|target| match target {
                 ColumnSettingsTarget::NewExpression => Some(ColumnLocator::NewExpression),
                 ColumnSettingsTarget::Column(n) => {
-                    let locator = classify_column(n, config, &props.metadata)?;
+                    let locator = classify_column(n, config, &props.metadata())?;
                     if !matches!(locator, ColumnLocator::Table(_)) {
                         return Some(locator);
                     }
@@ -222,7 +200,7 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
                         || config.filter.iter().any(|col| col.column() == n)
                         || config.sort.iter().any(|col| &col.0 == n);
                     ((used && props.renderer.can_render_column_styles())
-                        || props.metadata.get_column_metadata(n).is_some())
+                        || props.metadata().get_column_metadata(n).is_some())
                     .then_some(locator)
                 },
             })
@@ -244,7 +222,7 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
             .clone()
             .or_else(|| available_plugins.first().cloned())
     } else {
-        props.plugin_name.clone()
+        props.plugin_name()
     };
 
     let selected = props.selected_tab;
@@ -260,8 +238,8 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
     // hands the apply+draw work to `tasks::pipeline`.
     let on_select_plugin = {
         clone!(renderer, session, presentation);
-        let session_metadata = props.metadata.clone();
-        let view_config = props.view_config.clone();
+        let session_metadata = props.metadata();
+        let view_config = props.view_config();
         let is_empty = props.is_empty;
         let empty_pick = empty_pick.clone();
         Callback::from(move |plugin_name: String| {
@@ -405,13 +383,6 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
                     on_resize={&props.on_resize}
                     {on_open_expr_panel}
                     {selected_column}
-                    has_table={props.has_table.clone()}
-                    named_column_count={props.named_column_count}
-                    plugin_static_config={props.plugin_static_config.clone()}
-                    view_config={props.view_config.clone()}
-                    columns_config={props.columns_config.clone()}
-                    drag_column={props.drag_column.clone()}
-                    metadata={props.metadata.clone()}
                     presentation={presentation.clone()}
                     renderer={renderer.clone()}
                     session={session.clone()}
@@ -422,11 +393,6 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
                 />
             } else if selected == SelectedTab::Plugin {
                 <PluginTab
-                    view_config={props.view_config.clone()}
-                    plugin_config={props.plugin_config.clone()}
-                    config_defaults={props.config_defaults.clone()}
-                    theme_capture={props.theme_capture.clone()}
-                    is_broadcast={props.is_broadcast}
                     presentation={presentation.clone()}
                     renderer={renderer.clone()}
                     session={session.clone()}

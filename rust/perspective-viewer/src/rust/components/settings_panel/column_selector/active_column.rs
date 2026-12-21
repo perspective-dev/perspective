@@ -96,13 +96,10 @@ pub struct ActiveColumnProps {
     #[prop_or_default]
     pub on_clear: Option<Callback<()>>,
 
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
-
-    /// View config snapshot — threaded from parent as a value prop.
+    /// State
+    /// The view config as the column selector shows it.
     pub view_config: PtrEqRc<ViewConfig>,
 
-    /// State
     pub session: Session,
     pub presentation: Presentation,
     pub renderer: Renderer,
@@ -120,8 +117,8 @@ impl PartialEq for ActiveColumnProps {
             && self.show_edit_btn == rhs.show_edit_btn
             && self.on_clear.is_some() == rhs.on_clear.is_some()
             && self.col_type == rhs.col_type
-            && self.metadata == rhs.metadata
             && self.view_config == rhs.view_config
+            && self.session == rhs.session
     }
 }
 
@@ -130,6 +127,9 @@ pub enum ActiveColumnMsg {
     MouseEnter(bool),
     MouseLeave(bool),
     New(InPlaceColumn),
+
+    /// A store field the view read has changed.
+    StoreChanged,
 }
 
 use ActiveColumnMsg::*;
@@ -141,21 +141,26 @@ use ActiveColumnMsg::*;
 pub struct ActiveColumn {
     add_expression_ref: NodeRef,
     mouseover: bool,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl Component for ActiveColumn {
     type Message = ActiveColumnMsg;
     type Properties = ActiveColumnProps;
 
-    fn create(_ctx: &Context<Self>) -> Self {
+    fn create(ctx: &Context<Self>) -> Self {
         Self {
             add_expression_ref: NodeRef::default(),
             mouseover: false,
+            tracker: Tracker::new(ctx.link().callback(|()| StoreChanged)),
         }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: ActiveColumnMsg) -> bool {
         match msg {
+            StoreChanged => true,
             DeactivateColumn(column, shift_key) => {
                 ctx.props().deactivate_column(column, shift_key);
                 ctx.props().onselect.emit(());
@@ -176,7 +181,7 @@ impl Component for ActiveColumn {
                     view_config.create_duplicate_column_update(
                         &col,
                         ctx.props().idx,
-                        &ctx.props().metadata,
+                        &ctx.props().session.store().metadata(),
                         &ctx.props().renderer.metadata(),
                     )
                 } else {
@@ -240,6 +245,10 @@ impl Component for ActiveColumn {
             Invalid,
             Named(String),
         }
+
+        let metadata = self
+            .tracker
+            .track(|| ctx.props().session.store().metadata());
 
         let mut classes = classes![];
 
@@ -394,7 +403,7 @@ impl Component for ActiveColumn {
                 let is_expression = ctx.props().is_expression;
                 let is_window = ctx.props().is_window;
                 let show_edit_btn = ctx.props().show_edit_btn;
-                let has_info = ctx.props().metadata.get_column_metadata(&name).is_some();
+                let has_info = metadata.get_column_metadata(&name).is_some();
                 let mut class = ctx.props().renderer.metadata().select_mode.css();
                 if is_required {
                     class.push("required");
@@ -427,8 +436,6 @@ impl Component for ActiveColumn {
                                     <AggregateSelector
                                         column={name.clone()}
                                         aggregate={ctx.props().get_aggregate(&name)}
-                                        view_config={ctx.props().view_config.clone()}
-                                        metadata={ctx.props().metadata.clone()}
                                         renderer={&ctx.props().renderer}
                                         session={&ctx.props().session}
                                     />
@@ -507,7 +514,7 @@ impl ActiveColumnProps {
     fn hint_aggregates(&self, update: &mut ViewConfigUpdate) {
         let plugin = self.renderer.metadata();
         update.set_update_aggregate_hints(
-            &self.metadata,
+            &self.session.store().metadata(),
             &self.view_config,
             Some(&plugin),
             &plugin,

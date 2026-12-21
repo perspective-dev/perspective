@@ -29,7 +29,9 @@ use yew::prelude::*;
 pub use self::column_locator::{
     ColumnLocator, ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings,
 };
-pub use self::props::{DragDropProps, PresentationProps};
+pub use self::props::{
+    DragDropProps, DragDropPropsStore, PresentationProps, PresentationPropsStore,
+};
 use crate::config::CommandLocation;
 pub use crate::ui::{DragDropContainer, DragEndCallback};
 use crate::ui::{
@@ -83,6 +85,12 @@ enum WorkspaceTheme {
 /// Actual presentations tate struct with some fields hidden.
 pub struct PresentationHandle {
     viewer_elem: HtmlElement,
+
+    /// The snapshot components read, written by the root component.
+    store: perspective_ui::Store<PresentationProps>,
+
+    /// The drag snapshot components read, written by the root component.
+    dragdrop: perspective_ui::Store<DragDropProps>,
 
     /// The embedded LLM agent's shared model (runtime + chat transcript) —
     /// carried here so the settings sidebar can render the chat tab without
@@ -205,6 +213,8 @@ impl Presentation {
     pub fn new(elem: &HtmlElement) -> Self {
         let theme = Self(Rc::new(PresentationHandle {
             viewer_elem: elem.clone(),
+            store: Default::default(),
+            dragdrop: Default::default(),
             #[cfg(feature = "llm-agent")]
             agent: Default::default(),
             themes: Default::default(),
@@ -250,6 +260,16 @@ impl Presentation {
 
     pub fn viewer_elem(&self) -> &HtmlElement {
         &self.viewer_elem
+    }
+
+    /// The snapshot of the element's presentation state which components read.
+    pub fn store(&self) -> &perspective_ui::Store<PresentationProps> {
+        &self.0.store
+    }
+
+    /// The snapshot of the drag in progress which components read.
+    pub fn dragdrop(&self) -> &perspective_ui::Store<DragDropProps> {
+        &self.0.dragdrop
     }
 
     /// The app's command schema function, when `location` is in its scopes.

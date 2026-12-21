@@ -48,6 +48,7 @@ pub use number_format::*;
 pub use pending_effects::*;
 pub use perspective_client::clone;
 pub use perspective_client::config::viewer::css::*;
+pub use perspective_ui::interop::yew::{Tracker, use_tracker};
 pub use plugin_host_state::*;
 pub use ptr_eq_rc::*;
 pub use pubsub::*;

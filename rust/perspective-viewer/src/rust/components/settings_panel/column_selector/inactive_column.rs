@@ -47,13 +47,6 @@ pub struct InactiveColumnProps {
     #[prop_or_default]
     pub is_window: bool,
 
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
-
-    /// View config snapshot — threaded from parent so we avoid
-    /// `session.get_view_config()` calls.
-    pub view_config: PtrEqRc<ViewConfig>,
-
     /// `dragend` event`.
     pub ondragend: Callback<()>,
 
@@ -62,6 +55,9 @@ pub struct InactiveColumnProps {
 
     /// Fires when this column's expression/config button is clicked.
     pub on_open_expr_panel: Callback<OpenColumnSettings>,
+
+    /// The view config as the column selector shows it.
+    pub view_config: PtrEqRc<ViewConfig>,
 
     // State
     pub presentation: Presentation,
@@ -77,8 +73,8 @@ impl PartialEq for InactiveColumnProps {
             && self.is_editing == rhs.is_editing
             && self.is_expression == rhs.is_expression
             && self.is_window == rhs.is_window
-            && self.metadata == rhs.metadata
             && self.view_config == rhs.view_config
+            && self.session == rhs.session
     }
 }
 
@@ -86,6 +82,9 @@ pub enum InactiveColumnMsg {
     ActivateColumn(bool),
     MouseEnter(bool),
     MouseLeave(bool),
+
+    /// A store field the view read has changed.
+    StoreChanged,
 }
 
 use InactiveColumnMsg::*;
@@ -93,21 +92,26 @@ use InactiveColumnMsg::*;
 pub struct InactiveColumn {
     add_expression_ref: NodeRef,
     mouseover: bool,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl Component for InactiveColumn {
     type Message = InactiveColumnMsg;
     type Properties = InactiveColumnProps;
 
-    fn create(_ctx: &Context<Self>) -> Self {
+    fn create(ctx: &Context<Self>) -> Self {
         Self {
             add_expression_ref: NodeRef::default(),
             mouseover: false,
+            tracker: Tracker::new(ctx.link().callback(|()| StoreChanged)),
         }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: InactiveColumnMsg) -> bool {
         match msg {
+            StoreChanged => true,
             ActivateColumn(shift_key) => {
                 ctx.props()
                     .activate_column(ctx.props().name.to_owned(), shift_key);
@@ -126,9 +130,11 @@ impl Component for InactiveColumn {
     }
 
     fn view(&self, ctx: &Context<Self>) -> Html {
-        let col_type = ctx
-            .props()
-            .metadata
+        let metadata = self
+            .tracker
+            .track(|| ctx.props().session.store().metadata());
+
+        let col_type = metadata
             .get_column_table_type(&ctx.props().name)
             .unwrap_or(ColumnType::String);
 
@@ -157,11 +163,7 @@ impl Component for InactiveColumn {
 
         let is_expression = ctx.props().is_expression;
         let is_window = ctx.props().is_window;
-        let has_info = ctx
-            .props()
-            .metadata
-            .get_column_metadata(&ctx.props().name)
-            .is_some();
+        let has_info = metadata.get_column_metadata(&ctx.props().name).is_some();
 
         let mut is_active_class = ctx.props().renderer.metadata().select_mode.css();
         is_active_class.push("shift-alt-icon");
@@ -247,7 +249,7 @@ impl InactiveColumnProps {
 
         let plugin = self.renderer.metadata();
         config.set_update_aggregate_hints(
-            &self.metadata,
+            &self.session.store().metadata(),
             &self.view_config,
             Some(&plugin),
             &plugin,

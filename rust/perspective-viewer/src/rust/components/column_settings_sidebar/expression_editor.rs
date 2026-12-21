@@ -16,7 +16,7 @@ use perspective_client::{ExprValidationError, clone};
 use yew::prelude::*;
 
 use crate::components::editors::code_editor::CodeEditor;
-use crate::session::{Session, SessionMetadataRc};
+use crate::session::Session;
 use crate::tasks::{ExprValidation, validate_expression};
 
 #[derive(Properties, PartialEq, Clone)]
@@ -32,9 +32,6 @@ pub struct ExpressionEditorProps {
 
     #[prop_or_default]
     pub reset_count: u8,
-
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
 
     // State
     pub session: Session,
@@ -107,7 +104,11 @@ impl Component for ExpressionEditor {
                     let _: Option<bool> = try {
                         let alias = ctx.props().alias.as_ref()?;
                         let session = &ctx.props().session;
-                        let old = ctx.props().metadata.get_expression_by_alias(alias)?;
+                        let old = session
+                            .store()
+                            .peek()
+                            .metadata
+                            .get_expression_by_alias(alias)?;
                         let is_edited = *self.expr != old;
                         session
                             .metadata_mut()

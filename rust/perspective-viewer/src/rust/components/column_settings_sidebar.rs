@@ -37,13 +37,13 @@ use crate::components::column_settings_sidebar::window_tab::{WindowTab, WindowTa
 use crate::components::columns::type_icon::TypeIconType;
 use crate::presentation::{ColumnLocator, ColumnSettingsTab, Presentation};
 use crate::queries::{column_settings_tabs, is_pivot_only_column};
-use crate::renderer::{ConfigDefaultsSlots, Renderer};
-use crate::session::{Session, SessionMetadataRc};
+use crate::renderer::{Renderer, RendererPropsStore};
+use crate::session::{Session, SessionMetadataRc, SessionPropsStore};
 use crate::tasks::{
     delete_expr, delete_window, save_expr, save_window, update_expr, update_window,
 };
 use crate::ui::{SaveSettingsProps, Sidebar, TabList};
-use crate::utils::PtrEqRc;
+use crate::utils::{PtrEqRc, Tracker};
 use crate::workspace::Workspace;
 
 #[derive(Clone, Properties)]
@@ -69,24 +69,6 @@ pub struct ColumnSettingsPanelProps {
     #[prop_or_default]
     pub on_toggle_pin: Callback<()>,
 
-    /// Active plugin name.
-    pub plugin_name: Option<String>,
-
-    /// The page-wide config defaults the Style tab's schema applies.
-    pub config_defaults: PtrEqRc<ConfigDefaultsSlots>,
-
-    /// The theme capture the plugin's schema defaults were read under.
-    pub theme_capture: Option<PtrEqRc<Option<String>>>,
-
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
-
-    /// View config snapshot — threaded from `SessionProps`.
-    pub view_config: PtrEqRc<ViewConfig>,
-
-    /// Per-column stats snapshot — threaded from `SessionProps`.
-    pub column_stats: PtrEqRc<std::collections::HashMap<String, crate::session::ColumnStats>>,
-
     // State
     pub presentation: Presentation,
 
@@ -109,11 +91,6 @@ impl std::fmt::Debug for ColumnSettingsPanelProps {
             .field("on_auto_width", &self.on_auto_width)
             .field("is_pinned", &self.is_pinned)
             .field("on_toggle_pin", &self.on_toggle_pin)
-            .field("plugin_name", &self.plugin_name)
-            .field("theme_capture", &self.theme_capture)
-            .field("metadata", &self.metadata)
-            .field("view_config", &self.view_config)
-            .field("column_stats", &self.column_stats)
             .finish()
     }
 }
@@ -122,18 +99,35 @@ impl PartialEq for ColumnSettingsPanelProps {
     fn eq(&self, other: &Self) -> bool {
         self.selected_column == other.selected_column
             && self.selected_tab == other.selected_tab
-            && self.plugin_name == other.plugin_name
-            && self.config_defaults == other.config_defaults
-            && self.theme_capture == other.theme_capture
-            && self.metadata == other.metadata
-            && self.view_config == other.view_config
-            && self.column_stats == other.column_stats
             && self.auto_width == other.auto_width
             && self.is_pinned == other.is_pinned
+            && self.session == other.session
+            && self.renderer == other.renderer
+            && self.presentation == other.presentation
     }
 }
 
-#[derive(Clone, PartialEq)]
+impl ColumnSettingsPanelProps {
+    fn metadata(&self) -> SessionMetadataRc {
+        self.session.store().metadata()
+    }
+
+    fn view_config(&self) -> PtrEqRc<ViewConfig> {
+        self.session.store().config()
+    }
+
+    /// Read every store field the view depends on.
+    fn track(&self) {
+        self.metadata();
+        self.view_config();
+        self.session.store().column_stats();
+        self.renderer.store().plugin_name();
+        self.renderer.store().config_defaults();
+        self.renderer.store().theme_capture();
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 struct Initials {
     column_name: String,
     expr: Rc<String>,
@@ -143,14 +137,12 @@ struct Initials {
 
 impl Initials {
     fn of(props: &ColumnSettingsPanelProps) -> Self {
-        let column_name = props
-            .metadata
-            .locator_name_or_default(&props.selected_column);
-
-        let expr = props
-            .metadata
+        let metadata = props.metadata();
+        let view_config = props.view_config();
+        let column_name = metadata.locator_name_or_default(&props.selected_column);
+        let expr = metadata
             .get_expression_by_alias(&column_name)
-            .or_else(|| props.view_config.expressions.get(&column_name).cloned())
+            .or_else(|| view_config.expressions.get(&column_name).cloned())
             .unwrap_or_default();
 
         let expr = Rc::new(expr);
@@ -159,7 +151,7 @@ impl Initials {
         let window = props
             .selected_column
             .name()
-            .and_then(|name| props.view_config.windows.get(name))
+            .and_then(|name| view_config.windows.get(name))
             .cloned();
 
         Self {
@@ -173,6 +165,9 @@ impl Initials {
 
 #[derive(Debug)]
 pub enum ColumnSettingsPanelMsg {
+    /// A store field the view read has changed.
+    StoreChanged,
+
     SetExprValue(Rc<String>),
     SetExprValid(bool),
     SetHeaderValue(Option<String>),
@@ -204,6 +199,12 @@ pub struct ColumnSettingsPanel {
     initial_window_value: Option<WindowSpec>,
     window_value: Option<WindowSpec>,
     tabs: Vec<ColumnSettingsTab>,
+
+    /// The initial values this panel was last reset to.
+    initials: Initials,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl Component for ColumnSettingsPanel {
@@ -232,6 +233,11 @@ impl Component for ColumnSettingsPanel {
                 .link()
                 .callback(ColumnSettingsPanelMsg::OnSaveAttributes),
             on_validate: ctx.link().callback(ColumnSettingsPanelMsg::SetExprValid),
+            initials: Initials::of(ctx.props()),
+            tracker: Tracker::new(
+                ctx.link()
+                    .callback(|()| ColumnSettingsPanelMsg::StoreChanged),
+            ),
         };
 
         this.reset_to(ctx, Initials::of(ctx.props()));
@@ -240,9 +246,7 @@ impl Component for ColumnSettingsPanel {
 
     fn changed(&mut self, ctx: &yew::prelude::Context<Self>, old_props: &Self::Properties) -> bool {
         let next = Initials::of(ctx.props());
-        if ctx.props().selected_column != old_props.selected_column
-            || next != Initials::of(old_props)
-        {
+        if ctx.props().selected_column != old_props.selected_column || next != self.initials {
             self.reset_to(ctx, next);
         } else {
             self.refresh_derived(ctx);
@@ -253,6 +257,16 @@ impl Component for ColumnSettingsPanel {
 
     fn update(&mut self, ctx: &yew::prelude::Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            ColumnSettingsPanelMsg::StoreChanged => {
+                let next = Initials::of(ctx.props());
+                if next != self.initials {
+                    self.reset_to(ctx, next);
+                } else {
+                    self.refresh_derived(ctx);
+                }
+
+                true
+            },
             ColumnSettingsPanelMsg::SetExprValue(val) => {
                 if self.expr_value != val {
                     self.expr_value = val;
@@ -402,6 +416,7 @@ impl Component for ColumnSettingsPanel {
     }
 
     fn view(&self, ctx: &yew::prelude::Context<Self>) -> Html {
+        self.tracker.track(|| ctx.props().track());
         let is_window_tab = matches!(ctx.props().selected_tab, Some(ColumnSettingsTab::Window));
 
         let header_placeholder = if is_window_tab {
@@ -431,7 +446,7 @@ impl Component for ColumnSettingsPanel {
                     ColumnSettingsPanelMsg::SetHeaderValid(valid),
                 ]
             }),
-            metadata: ctx.props().metadata.clone(),
+            metadata: ctx.props().metadata(),
         });
 
         let expr_editor = props!(ExpressionEditorProps {
@@ -442,7 +457,6 @@ impl Component for ColumnSettingsPanel {
             initial_expr: self.initial_expr_value.clone(),
             disabled: !ctx.props().selected_column.is_expr(),
             reset_count: self.reset_count,
-            metadata: ctx.props().metadata.clone(),
             session: &ctx.props().session
         });
 
@@ -451,7 +465,7 @@ impl Component for ColumnSettingsPanel {
             .selected_column
             .name()
             .map(|name| {
-                let config = &ctx.props().view_config;
+                let config = &ctx.props().view_config();
                 config.columns.iter().any(|maybe_col| {
                     maybe_col
                         .as_ref()
@@ -488,7 +502,6 @@ impl Component for ColumnSettingsPanel {
             || self.header_value != self.initial_header_value;
         let window_tab = WindowTabProps {
             editor: WindowEditorProps {
-                metadata: ctx.props().metadata.clone(),
                 initial: self.initial_window_value.clone(),
                 on_change: ctx.link().callback(ColumnSettingsPanelMsg::SetWindowValue),
                 reset_count: self.reset_count,
@@ -505,12 +518,7 @@ impl Component for ColumnSettingsPanel {
         let style_tab = StyleTabProps {
             ty: self.maybe_ty,
             column_name: self.column_name.clone(),
-            group_by_depth: ctx.props().view_config.group_by.len() as u32,
-            view_config: ctx.props().view_config.clone(),
-            metadata: ctx.props().metadata.clone(),
-            column_stats: ctx.props().column_stats.clone(),
-            config_defaults: ctx.props().config_defaults.clone(),
-            theme_capture: ctx.props().theme_capture.clone(),
+            group_by_depth: ctx.props().view_config().group_by.len() as u32,
             presentation: ctx.props().presentation.clone(),
             renderer: ctx.props().renderer.clone(),
             session: ctx.props().session.clone(),
@@ -519,7 +527,7 @@ impl Component for ColumnSettingsPanel {
 
         let description: Rc<str> = ctx
             .props()
-            .metadata
+            .metadata()
             .get_column_metadata(&self.column_name)
             .and_then(|x| x.description.as_deref())
             .unwrap_or_default()
@@ -575,25 +583,28 @@ impl ColumnSettingsPanel {
     fn refresh_derived(&mut self, ctx: &yew::prelude::Context<Self>) {
         let view_ty = ctx
             .props()
-            .metadata
+            .metadata()
             .locator_view_type(&ctx.props().selected_column);
 
         self.maybe_ty = match ctx.props().selected_column.name() {
-            Some(name) if is_pivot_only_column(name, &ctx.props().view_config) => {
-                ctx.props().metadata.get_column_table_type(name).or(view_ty)
-            },
+            Some(name) if is_pivot_only_column(name, &ctx.props().view_config()) => ctx
+                .props()
+                .metadata()
+                .get_column_table_type(name)
+                .or(view_ty),
             _ => view_ty,
         };
 
         self.tabs = column_settings_tabs(
             &ctx.props().selected_column,
-            &ctx.props().view_config,
-            &ctx.props().metadata,
+            &ctx.props().view_config(),
+            &ctx.props().metadata(),
             &ctx.props().renderer,
         );
     }
 
     fn reset_to(&mut self, ctx: &yew::prelude::Context<Self>, initials: Initials) {
+        self.initials = initials.clone();
         let Initials {
             column_name,
             expr,

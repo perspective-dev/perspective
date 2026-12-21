@@ -15,7 +15,7 @@ mod datetime_column_style;
 mod number_series_style;
 mod number_string_format;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use perspective_client::config::ColumnType;
@@ -40,11 +40,11 @@ use crate::config::{
 };
 use crate::presentation::Presentation;
 use crate::queries::{fetch_column_abs_max, get_column_config_schema, named_values};
-use crate::renderer::Renderer;
-use crate::session::Session;
+use crate::renderer::{Renderer, RendererPropsStore};
+use crate::session::{Session, SessionPropsStore};
 use crate::tasks::send_column_config;
 use crate::ui::ControlGroup;
-use crate::utils::{CssKind, NamedValue, PtrEqRc};
+use crate::utils::{CssKind, NamedValue, use_tracker};
 use crate::workspace::Workspace;
 
 #[derive(Clone, PartialEq, Properties)]
@@ -52,21 +52,6 @@ pub struct StyleTabProps {
     pub ty: Option<ColumnType>,
     pub column_name: String,
     pub group_by_depth: u32,
-
-    /// View config snapshot — threaded from parent.
-    pub view_config: PtrEqRc<perspective_client::config::ViewConfig>,
-
-    /// Session metadata snapshot — threaded from parent.
-    pub metadata: PtrEqRc<crate::session::SessionMetadata>,
-
-    /// Per-column stats snapshot — threaded from `SessionProps`.
-    pub column_stats: PtrEqRc<HashMap<String, crate::session::ColumnStats>>,
-
-    /// The page-wide config defaults the schema applies.
-    pub config_defaults: PtrEqRc<crate::renderer::ConfigDefaultsSlots>,
-
-    /// The theme capture the plugin's schema defaults were read under.
-    pub theme_capture: Option<PtrEqRc<Option<String>>>,
 
     // State
     pub presentation: Presentation,
@@ -83,13 +68,22 @@ pub fn StyleTab(props: &StyleTabProps) -> Html {
     // `string_color_mode != none`) wouldn't surface until the user
     // closed and reopened the sidebar.
     let revision = yew::use_state(|| 0u32);
+    let tracker = use_tracker();
+    let view_config = tracker.track(|| {
+        let session = props.session.store();
+        session.metadata();
+        session.column_stats();
+        props.renderer.store().config_defaults();
+        props.renderer.store().theme_capture();
+        session.config()
+    });
 
     // `abs_max` lives in `Session`'s shared cache, propagated as a
-    // value-semantic snapshot through `props.column_stats`. The cache
-    // is cleared on `view_config_changed`; on cache miss we spawn the
-    // fetch and let `column_stats_changed` drive the re-render via
-    // `SessionProps`.
-    yew::use_effect_with((props.column_name.clone(), props.view_config.clone()), {
+    // value-semantic snapshot through the session store's `column_stats`.
+    // The cache is cleared on `view_config_changed`; on cache miss we
+    // spawn the fetch and let `column_stats_changed` drive the re-render
+    // via `SessionProps`.
+    yew::use_effect_with((props.column_name.clone(), view_config.clone()), {
         let session = props.session.clone();
         let column_name = props.column_name.clone();
         move |_| {
@@ -119,7 +113,7 @@ pub fn StyleTab(props: &StyleTabProps) -> Html {
     };
     let schema = get_column_config_schema(
         &props.renderer,
-        &props.view_config,
+        &view_config,
         &props.session,
         &props.column_name,
         raw_config.as_ref(),

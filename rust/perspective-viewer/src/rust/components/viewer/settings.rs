@@ -20,7 +20,7 @@ use super::dividers::DividerPump;
 use super::msg::PerspectiveViewerMsg::*;
 use crate::components::settings_panel::SelectedTab;
 use crate::config::*;
-use crate::presentation::{ColumnSettingsTarget, OpenColumnSettings};
+use crate::presentation::{ColumnSettingsTarget, OpenColumnSettings, PresentationPropsStore};
 use crate::session::TableLoadState;
 use crate::tasks::*;
 use crate::ui::FontLoaderStatus;
@@ -135,7 +135,10 @@ impl PerspectiveViewer {
                     .presentation
                     .set_open_column_settings(ocs.clone());
                 if let Some(ocs) = ocs {
-                    self.presentation_props.open_column_settings = ocs;
+                    ctx.props()
+                        .presentation
+                        .store()
+                        .set_open_column_settings(ocs);
                 }
 
                 self.settings_open = force;
@@ -264,9 +267,12 @@ impl PerspectiveViewer {
         settings_open
             || drawer_open
             || ctx.props().workspace.is_empty_stage()
-            || !matches!(self.session_props.has_table, Some(TableLoadState::Loaded))
-            || self.session_props.is_errored()
-            || self.renderer_props.render_error.is_some()
+            || !matches!(
+                self.active_session.store().peek().has_table,
+                Some(TableLoadState::Loaded)
+            )
+            || self.active_session.store().peek().is_errored()
+            || self.active_renderer.store().peek().render_error.is_some()
     }
 
     pub(super) fn resize_for_ratchet(&self, ctx: &Context<Self>) {

@@ -38,13 +38,21 @@ impl MainPanel {
             ..
         } = ctx.props();
 
+        let (session_props, renderer_props, presentation_props) = self.tracker.track(|| {
+            (
+                session.store().get(),
+                renderer.store().get(),
+                presentation.store().get(),
+            )
+        });
+
         let is_settings_open = ctx.props().is_settings_open;
         let mut class = classes!();
         if !is_settings_open {
             class.push("settings-closed");
         }
 
-        if ctx.props().is_title() {
+        if session_props.title.is_some() {
             class.push("titled");
         }
 
@@ -211,12 +219,9 @@ impl MainPanel {
             };
             let is_bar_docked = is_settings_open
                 || ctx.props().is_workspace_open
-                || !matches!(
-                    ctx.props().session_props.has_table,
-                    Some(TableLoadState::Loaded)
-                )
-                || ctx.props().session_props.is_errored()
-                || ctx.props().renderer_props.render_error.is_some();
+                || !matches!(session_props.has_table, Some(TableLoadState::Loaded))
+                || session_props.is_errored()
+                || renderer_props.render_error.is_some();
 
             let status_tab = (!is_bar_docked && ctx.props().show_status)
                 .then(|| {
@@ -238,7 +243,7 @@ impl MainPanel {
                 let theme = panel
                     .renderer
                     .theme()
-                    .or_else(|| ctx.props().presentation_props.workspace_theme.clone());
+                    .or_else(|| presentation_props.workspace_theme.clone());
                 Some((id, panel.session, title, theme, true))
             });
             let tabs = ctx
@@ -376,7 +381,7 @@ impl MainPanel {
                         presentation={ctx.props().presentation.clone()}
                         {maximized}
                         is_settings_open={ctx.props().is_settings_open}
-                        open_column={ctx.props().presentation_props.open_column_settings.name()}
+                        open_column={presentation_props.open_column_settings.name()}
                         commands={self.context_menu_commands.clone()}
                         on_custom={ctx.link().callback(MainPanelMsg::CustomCommand)}
                         on_command={ctx.link().callback(MainPanelMsg::Command)}
@@ -391,9 +396,6 @@ impl MainPanel {
                 <StatusBar
                     id="status_bar"
                     on_reset={ctx.props().on_reset.clone()}
-                    session_props={ctx.props().session_props.clone()}
-                    render_error={ctx.props().renderer_props.render_error.clone()}
-                    presentation_props={ctx.props().presentation_props.clone()}
                     panel_theme={ctx.props().renderer.theme()}
                     is_settings_open={ctx.props().is_settings_open}
                     is_empty={ctx.props().is_empty}

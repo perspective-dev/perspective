@@ -77,6 +77,9 @@ pub struct MenuRequest {
 
 #[derive(Debug)]
 pub enum MainPanelMsg {
+    /// A store field the view read has changed.
+    StoreChanged,
+
     PointerEvent(web_sys::PointerEvent),
 
     /// A panel's `PanelPhase` changed (`staged_changed` PubSub — see

@@ -65,20 +65,23 @@ impl PerspectiveViewer {
         let presentation = &ctx.props().presentation;
         let renderer = &self.active_renderer;
         let session = &self.active_session;
+        let session_props = session.store().peek();
+        let renderer_props = renderer.store().peek();
+        let presentation_props = presentation.store().peek();
 
         // EMPTY STAGE: zero panels and no pending `load()`. The chrome binds
         // the detached `empty_*` engines, which have no table — so the
         // table-loaded gates below also admit this mode explicitly.
         let is_empty = ctx.props().workspace.is_empty_stage();
         let is_settings_open = self.settings_open
-            && (is_empty || matches!(self.session_props.has_table, Some(TableLoadState::Loaded)));
+            && (is_empty || matches!(session_props.has_table, Some(TableLoadState::Loaded)));
 
         let mut class = classes!();
         if !is_settings_open {
             class.push("settings-closed");
         }
 
-        if self.session_props.title.is_some() {
+        if session_props.title.is_some() {
             class.push("titled");
         }
 
@@ -96,28 +99,21 @@ impl PerspectiveViewer {
             .callback(|()| ToggleSettingsInit(None, true, None));
         let on_debug = ctx.link().callback(|_| ToggleDebug);
         let selected_column = get_current_column_locator(
-            &self.presentation_props.open_column_settings,
+            &presentation_props.open_column_settings,
             renderer,
-            &self.session_props.config,
-            &self.session_props.metadata,
+            &session_props.config,
+            &session_props.metadata,
         );
 
-        let selected_tab = self.presentation_props.open_column_settings.tab;
-        let plugin_name = self.renderer_props.plugin_name.clone();
+        let selected_tab = presentation_props.open_column_settings.tab;
         // The empty renderer never selects a plugin (selecting before the
         // real plugins register pins its store to `Debug`), so its props
         // carry no plugin list — read the registry instead.
         let available_plugins = if is_empty {
             self.registry_plugin_names()
         } else {
-            self.renderer_props.available_plugins.clone()
+            renderer_props.available_plugins.clone()
         };
-        let has_table = self.session_props.has_table.clone();
-        let named_column_count = self.renderer_props.config.config_column_names.len();
-
-        let view_config = self.session_props.config.clone();
-        let drag_column = self.dragdrop_props.column.clone();
-        let metadata = self.session_props.metadata.clone();
         let on_select_tab = ctx.link().callback(SettingsPanelTabChanged);
         let on_auto_width = ctx.link().callback(SettingsPanelAutoWidth);
         let active_id = ctx.props().workspace.active_id();
@@ -147,20 +143,7 @@ impl PerspectiveViewer {
                     on_select_column={on_open_expr_panel}
                     is_debug={self.debug_open}
                     {on_debug}
-                    {plugin_name}
                     {available_plugins}
-                    {has_table}
-                    {named_column_count}
-                    plugin_static_config={self.renderer_props.config.clone()}
-                    {view_config}
-                    plugin_config={self.renderer_props.plugin_config.clone()}
-                    columns_config={self.renderer_props.columns_config.clone()}
-                    config_defaults={self.renderer_props.config_defaults.clone()}
-                    is_broadcast={self.renderer_props.is_broadcast}
-                    theme_capture={self.renderer_props.theme_capture.clone()}
-                    {drag_column}
-                    metadata={metadata.clone()}
-                    open_column_settings={self.presentation_props.open_column_settings.clone()}
                     selected_tab={self.settings_geometry.selected_tab}
                     auto_width={self.settings_geometry.auto_width}
                     on_dimensions_reset={&self.on_settings_panel_dimensions_reset}
@@ -213,12 +196,6 @@ impl PerspectiveViewer {
                         {is_pinned}
                         on_toggle_pin={ctx.link().callback(|()| ToggleColumnSettingsPin)}
                         {on_select_tab}
-                        plugin_name={self.renderer_props.plugin_name.clone()}
-                        config_defaults={self.renderer_props.config_defaults.clone()}
-                        theme_capture={self.renderer_props.theme_capture.clone()}
-                        {metadata}
-                        view_config={self.session_props.config.clone()}
-                        column_stats={self.session_props.column_stats.clone()}
                         {presentation}
                         {renderer}
                         {session}
@@ -335,9 +312,6 @@ impl PerspectiveViewer {
                         | PanelCommand::FillColumns(..) => vec![],
                     }
                 })}
-                session_props={self.session_props.clone()}
-                renderer_props={self.renderer_props.clone()}
-                presentation_props={self.presentation_props.clone()}
                 {is_settings_open}
                 {is_empty}
                 has_clients={!ctx.props().workspace.clients().is_empty()}

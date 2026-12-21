@@ -47,7 +47,7 @@ pub use self::op_queue::{
 };
 use self::panel_state::effective;
 pub use self::panel_state::{Binding, OverlayClause, PanelState};
-pub use self::props::{SessionProps, TableLoadState};
+pub use self::props::{SessionProps, SessionPropsStore, TableLoadState};
 pub use self::staged::{SessionEdit, StagedSessionEdit};
 use self::view_subscription::*;
 pub use self::view_subscription::{ViewStats, ViewSubscription};
@@ -67,6 +67,10 @@ pub struct ColumnStats {
 #[derive(Default)]
 pub struct SessionHandle {
     session_data: RefCell<SessionData>,
+
+    /// The snapshot components read, written by the root component for the
+    /// active panel.
+    store: perspective_ui::Store<SessionProps>,
     pub table_updated: PubSub<()>,
     pub table_loaded: PubSub<()>,
     pub table_unloaded: PubSub<bool>,
@@ -467,6 +471,11 @@ impl Session {
     /// The committed state, which is what a restore starts from.
     pub(crate) fn state(&self) -> Rc<PanelState> {
         self.borrow().state.clone()
+    }
+
+    /// The snapshot of this session which components read.
+    pub fn store(&self) -> &perspective_ui::Store<SessionProps> {
+        &self.0.store
     }
 
     pub(crate) fn metadata(&self) -> MetadataRef {

@@ -46,11 +46,11 @@ use self::msg::{ChromeColumn, ChromeMenu, ChromeSurface, MainPanelMsg, MenuOrigi
 pub(crate) use self::panel_tab::TAB_TAG as PANEL_TAB_TAG;
 use crate::components::panel_command::PanelCommand;
 use crate::js::RegularLayout;
-use crate::presentation::{Presentation, PresentationProps};
+use crate::presentation::Presentation;
 use crate::queries::ResolvedCommands;
 use crate::renderer::*;
-use crate::session::{Session, SessionProps};
-use crate::utils::{PtrEqRc, create_scoped_element, internal_registry};
+use crate::session::Session;
+use crate::utils::{PtrEqRc, Tracker, create_scoped_element, internal_registry};
 use crate::workspace::{PanelId, Workspace};
 
 #[derive(Clone, Properties)]
@@ -83,12 +83,6 @@ pub struct MainPanelProps {
     /// element), and Export/Copy end-to-end by
     /// [`PanelMenu`](self::panel_menu::PanelMenu) itself.
     pub on_panel_command: Callback<(String, PanelCommand)>,
-
-    /// Snapshots threaded from root.  Read for `has_table`, `title` here in
-    /// the panel itself; threaded wholesale to `StatusBar`/`StatusIndicator`.
-    pub session_props: SessionProps,
-    pub renderer_props: RendererProps,
-    pub presentation_props: PresentationProps,
 
     /// Derived from root: `settings_open && (has_table_loaded || is_empty)`.
     pub is_settings_open: bool,
@@ -154,10 +148,7 @@ pub struct MainPanelProps {
 
 impl PartialEq for MainPanelProps {
     fn eq(&self, rhs: &Self) -> bool {
-        self.session_props == rhs.session_props
-            && self.renderer_props == rhs.renderer_props
-            && self.presentation_props == rhs.presentation_props
-            && self.is_settings_open == rhs.is_settings_open
+        self.is_settings_open == rhs.is_settings_open
             && self.is_empty == rhs.is_empty
             && self.has_clients == rhs.has_clients
             && self.status == rhs.status
@@ -176,16 +167,13 @@ impl PartialEq for MainPanelProps {
 }
 
 impl MainPanelProps {
-    fn is_title(&self) -> bool {
-        self.session_props.title.is_some()
-    }
-
+    /// The theme of panel `id`: its own, else the registry default.
     pub(super) fn effective_panel_theme(&self, id: &str) -> Option<String> {
         self.panel_themes
             .iter()
             .find(|(pid, _)| pid == id)
             .and_then(|(_, theme)| theme.clone())
-            .or_else(|| self.presentation_props.workspace_theme.clone())
+            .or_else(|| self.presentation.store().peek().workspace_theme.clone())
     }
 }
 
@@ -287,6 +275,9 @@ pub struct MainPanel {
 
     /// `Workspace::layout_staged` → [`MainPanelMsg::LayoutStaged`].
     _layout_staged_sub: crate::utils::Subscription,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl Component for MainPanel {
@@ -498,12 +489,14 @@ impl Component for MainPanel {
             maximized: None,
             _staged_sub: staged_sub,
             _layout_staged_sub: layout_staged_sub,
+            tracker: Tracker::new(ctx.link().callback(|()| MainPanelMsg::StoreChanged)),
         }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
             MainPanelMsg::PointerEvent(event) => self.on_pointer_event(ctx, event),
+            MainPanelMsg::StoreChanged => true,
             MainPanelMsg::StagedChanged => true,
             MainPanelMsg::LayoutStaged => true,
             MainPanelMsg::LayoutUpdated => self.on_layout_updated(ctx),

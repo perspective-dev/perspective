@@ -38,7 +38,7 @@ pub enum TableLoadState {
 /// This does not hold any async handles (`Table`, `View`, `Client`).  Those
 /// live inside `Session(Rc<SessionHandle>)` and are accessed directly when
 /// needed by async tasks.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, perspective_ui::Store)]
 pub struct SessionProps {
     /// The current `ViewConfig` driving the active `View`.
     pub config: PtrEqRc<ViewConfig>,

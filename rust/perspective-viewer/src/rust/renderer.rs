@@ -48,7 +48,7 @@ pub use self::plugin_config::{
     ValidatedPluginConfig, replace_bucket,
 };
 use self::plugin_store::*;
-pub use self::props::RendererProps;
+pub use self::props::{RendererProps, RendererPropsStore};
 pub use self::registry::*;
 use self::render_timer::*;
 pub use self::state::{PluginRef, RenderError, RendererState, Staged, StagedEdit};
@@ -108,6 +108,10 @@ impl Drop for ContextPin {
 /// Immutable state
 pub struct RendererData {
     state: RefCell<Rc<RendererState>>,
+
+    /// The snapshot components read, written by the root component for the
+    /// active panel.
+    store: perspective_ui::Store<RendererProps>,
     outcome: RefCell<RenderOutcome>,
 
     /// Fires when a render failure is raised or cleared.
@@ -295,6 +299,7 @@ impl Renderer {
         let draw_lock = DebounceMutex::default();
         Self(Rc::new(RendererData {
             state: RefCell::default(),
+            store: Default::default(),
             outcome: RefCell::default(),
             failure_changed: Default::default(),
             staged: Rc::default(),
@@ -334,6 +339,11 @@ impl Renderer {
             is_broadcast: Cell::new(false),
             data_stale: Cell::new(false),
         }))
+    }
+
+    /// The snapshot of this renderer which components read.
+    pub fn store(&self) -> &perspective_ui::Store<RendererProps> {
+        &self.0.store
     }
 
     /// Set the layout slot name (panel id) under which this renderer mounts its

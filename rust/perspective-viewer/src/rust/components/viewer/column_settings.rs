@@ -17,7 +17,9 @@ use yew::prelude::*;
 use super::PerspectiveViewer;
 use super::msg::PerspectiveViewerMsg::*;
 use crate::components::settings_panel::SelectedTab;
-use crate::presentation::{ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings};
+use crate::presentation::{
+    ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings, PresentationPropsStore,
+};
 use crate::queries::{column_settings_tabs, get_current_column_locator};
 use crate::tasks::*;
 
@@ -33,7 +35,7 @@ impl PerspectiveViewer {
             (_, Some(tab)) => tab,
             (Some(ColumnSettingsTarget::NewExpression), None) => ColumnSettingsTab::Attributes,
             (Some(ColumnSettingsTarget::Column(name)), None) => {
-                if self.session_props.is_column_active(name) {
+                if self.active_session.store().peek().is_column_active(name) {
                     ColumnSettingsTab::Style
                 } else {
                     ColumnSettingsTab::Attributes
@@ -42,17 +44,18 @@ impl PerspectiveViewer {
         };
 
         let settings = OpenColumnSettings { target, tab: None };
+        let session = self.active_session.store().peek();
         let tabs = get_current_column_locator(
             &settings,
             &self.active_renderer,
-            &self.session_props.config,
-            &self.session_props.metadata,
+            &session.config,
+            &session.metadata,
         )
         .map(|locator| {
             column_settings_tabs(
                 &locator,
-                &self.session_props.config,
-                &self.session_props.metadata,
+                &session.config,
+                &session.metadata,
                 &self.active_renderer,
             )
         })
@@ -199,11 +202,12 @@ impl PerspectiveViewer {
     /// replacing it in `columns`) and unmount the drawer without any
     /// `UpdateColumnSettings` traffic.
     pub(super) fn is_column_settings_mounted(&self, ocs: &OpenColumnSettings) -> bool {
+        let session = self.active_session.store().peek();
         get_current_column_locator(
             ocs,
             &self.active_renderer,
-            &self.session_props.config,
-            &self.session_props.metadata,
+            &session.config,
+            &session.metadata,
         )
         .is_some()
     }
@@ -221,22 +225,23 @@ impl PerspectiveViewer {
         ocs: OpenColumnSettings,
     ) -> bool {
         self.refresh_session_snapshot(ctx);
+        let store = ctx.props().presentation.store();
+        let shown = store.peek();
         let effective = self
             .settings_geometry
             .column_settings_target
             .as_ref()
-            .unwrap_or(&self.presentation_props.open_column_settings);
+            .unwrap_or(&shown.open_column_settings);
         if ocs == *effective {
             return false;
         }
 
-        let was_mounted =
-            self.is_column_settings_mounted(&self.presentation_props.open_column_settings);
+        let was_mounted = self.is_column_settings_mounted(&shown.open_column_settings);
         let will_mount = self.is_column_settings_mounted(&ocs);
         let needs_presize =
             self.settings_geometry.column_settings_pinned && was_mounted != will_mount;
         if !needs_presize && !self.settings_geometry.column_settings_commit_pending {
-            self.presentation_props.open_column_settings = ocs;
+            store.set_open_column_settings(ocs);
             return true;
         }
 
@@ -276,7 +281,7 @@ impl PerspectiveViewer {
         self.settings_geometry.column_settings_commit_pending = false;
         self.on_rendered.push(resolve);
         if let Some(ocs) = self.settings_geometry.column_settings_target.take() {
-            self.presentation_props.open_column_settings = ocs;
+            self.host.presentation.store().set_open_column_settings(ocs);
         }
 
         true

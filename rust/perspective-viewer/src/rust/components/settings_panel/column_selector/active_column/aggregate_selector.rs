@@ -20,7 +20,7 @@ use crate::renderer::*;
 use crate::session::*;
 use crate::tasks::apply_and_render;
 use crate::ui::{Select, SelectItem};
-use crate::utils::{PtrEqRc, spawn_owned};
+use crate::utils::{Tracker, spawn_owned};
 
 #[derive(Properties)]
 pub struct AggregateSelectorProps {
@@ -30,12 +30,6 @@ pub struct AggregateSelectorProps {
     /// Which aggregate is currently selected.
     pub aggregate: Option<Aggregate>,
 
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
-
-    /// View config snapshot — threaded from parent as a value prop.
-    pub view_config: PtrEqRc<ViewConfig>,
-
     // State
     pub renderer: Renderer,
     pub session: Session,
@@ -43,20 +37,23 @@ pub struct AggregateSelectorProps {
 
 impl PartialEq for AggregateSelectorProps {
     fn eq(&self, rhs: &Self) -> bool {
-        self.column == rhs.column
-            && self.aggregate == rhs.aggregate
-            && self.metadata == rhs.metadata
-            && self.view_config == rhs.view_config
+        self.column == rhs.column && self.aggregate == rhs.aggregate && self.session == rhs.session
     }
 }
 
 pub enum AggregateSelectorMsg {
     SetAggregate(Aggregate),
+
+    /// A store field the view read has changed.
+    StoreChanged,
 }
 
 pub struct AggregateSelector {
     aggregates: Rc<Vec<SelectItem<Aggregate>>>,
     aggregate: Option<Aggregate>,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl Component for AggregateSelector {
@@ -67,6 +64,7 @@ impl Component for AggregateSelector {
         let mut selector = Self {
             aggregates: Rc::new(vec![]),
             aggregate: ctx.props().aggregate.clone(),
+            tracker: Tracker::new(ctx.link().callback(|()| AggregateSelectorMsg::StoreChanged)),
         };
 
         selector.aggregates = Rc::new(selector.get_dropdown_aggregates(ctx));
@@ -79,6 +77,10 @@ impl Component for AggregateSelector {
                 self.set_aggregate(ctx, aggregate);
                 false
             },
+            AggregateSelectorMsg::StoreChanged => {
+                self.aggregates = Rc::new(self.get_dropdown_aggregates(ctx));
+                true
+            },
         }
     }
 
@@ -89,16 +91,18 @@ impl Component for AggregateSelector {
 
     fn view(&self, ctx: &Context<Self>) -> Html {
         let callback = ctx.link().callback(AggregateSelectorMsg::SetAggregate);
+        let metadata = self
+            .tracker
+            .track(|| ctx.props().session.store().metadata());
         let selected_agg = ctx
             .props()
             .aggregate
             .clone()
             .or_else(|| {
-                ctx.props()
-                    .metadata
+                metadata
                     .get_column_table_type(&ctx.props().column)
                     .and_then(|x| {
-                        ctx.props().metadata.get_features().and_then(|y| {
+                        metadata.get_features().and_then(|y| {
                             y.aggregates.get(&(x as u32)).and_then(|z| {
                                 z.aggregates
                                     .first()
@@ -134,7 +138,7 @@ impl Component for AggregateSelector {
 impl AggregateSelector {
     pub fn set_aggregate(&mut self, ctx: &Context<Self>, aggregate: Aggregate) {
         self.aggregate = Some(aggregate.clone());
-        let mut aggregates = ctx.props().view_config.aggregates.clone();
+        let mut aggregates = ctx.props().session.store().peek().config.aggregates.clone();
         aggregates.insert(ctx.props().column.clone(), aggregate);
         let config = ViewConfigUpdate {
             aggregates: Some(aggregates),
@@ -151,6 +155,9 @@ impl AggregateSelector {
     pub fn get_dropdown_aggregates(&self, ctx: &Context<Self>) -> Vec<SelectItem<Aggregate>> {
         let aggregates = ctx
             .props()
+            .session
+            .store()
+            .peek()
             .metadata
             .get_column_aggregates(&ctx.props().column)
             .map(|x| x.collect::<Vec<_>>())

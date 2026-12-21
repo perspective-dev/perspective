@@ -403,8 +403,8 @@ impl PerspectiveViewer {
         clear_active_callbacks(&self.active_session, &self.active_renderer);
         inject_active_callbacks(ctx, &session, &renderer);
         self._active_subscriptions = create_active_subscriptions(ctx, &session, &renderer);
-        self.session_props = session.to_props();
-        self.renderer_props = renderer.to_props();
+        session.store().swap(session.to_props());
+        renderer.store().swap(renderer.to_props());
         self.active_session = session;
         self.active_renderer = renderer;
     }

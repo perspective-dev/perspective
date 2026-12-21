@@ -30,7 +30,9 @@ use self::derived_control::DerivedControl;
 use self::inactive_column::*;
 use crate::components::columns::column_dropdown::{ColumnDropDownElement, ColumnDropDownPortal};
 use crate::config::PluginStaticConfig;
-use crate::presentation::{ColumnLocator, DragDropContainer, OpenColumnSettings, Presentation};
+use crate::presentation::{
+    ColumnLocator, DragDropContainer, DragDropPropsStore, OpenColumnSettings, Presentation,
+};
 use crate::queries::{ActiveColumnState, ActiveColumnStateData, ColumnsIteratorSet};
 use crate::renderer::*;
 use crate::session::aggregate_hints_update::*;
@@ -49,24 +51,6 @@ pub struct ColumnSelectorProps {
 
     /// This is passed to the add_expression_button for styling.
     pub selected_column: Option<ColumnLocator>,
-
-    /// Value props threaded from root's `SessionProps` / `RendererProps`.
-    pub has_table: Option<TableLoadState>,
-    pub named_column_count: usize,
-
-    /// The ACTIVE plugin's declared contract — see the identically named
-    /// prop on `SettingsPanelProps`.
-    pub plugin_static_config: Rc<PluginStaticConfig>,
-    pub view_config: PtrEqRc<ViewConfig>,
-
-    /// Snapshot of the active plugin's `columns_config` bucket, whose
-    /// non-empty entries mark their active columns as modified.
-    pub columns_config: PtrEqRc<ColumnConfigMap>,
-    pub drag_column: Option<String>,
-
-    /// Cloned session metadata snapshot — threaded from `SessionProps`
-    /// so that metadata changes trigger re-renders via prop diffing.
-    pub metadata: SessionMetadataRc,
 
     // State
     pub session: Session,
@@ -96,22 +80,61 @@ pub struct ColumnSelectorProps {
     pub on_dimensions_reset: Option<Rc<PubSub<()>>>,
 }
 
+impl ColumnSelectorProps {
+    fn has_table(&self) -> Option<TableLoadState> {
+        self.session.store().has_table()
+    }
+
+    fn view_config(&self) -> PtrEqRc<ViewConfig> {
+        self.session.store().config()
+    }
+
+    fn metadata(&self) -> SessionMetadataRc {
+        self.session.store().metadata()
+    }
+
+    fn plugin_static_config(&self) -> Rc<PluginStaticConfig> {
+        self.renderer.store().config()
+    }
+
+    fn named_column_count(&self) -> usize {
+        self.plugin_static_config().config_column_names.len()
+    }
+
+    fn columns_config(&self) -> PtrEqRc<ColumnConfigMap> {
+        self.renderer.store().columns_config()
+    }
+
+    fn drag_column(&self) -> Option<String> {
+        self.presentation.dragdrop().column()
+    }
+
+    /// Read every store field the view depends on.
+    fn track(&self) {
+        self.has_table();
+        self.view_config();
+        self.metadata();
+        self.plugin_static_config();
+        self.columns_config();
+        self.drag_column();
+    }
+}
+
 impl PartialEq for ColumnSelectorProps {
     fn eq(&self, rhs: &Self) -> bool {
         self.selected_column == rhs.selected_column
-            && self.has_table == rhs.has_table
-            && self.named_column_count == rhs.named_column_count
-            && self.plugin_static_config == rhs.plugin_static_config
-            && self.view_config == rhs.view_config
-            && self.columns_config == rhs.columns_config
-            && self.drag_column == rhs.drag_column
-            && self.metadata == rhs.metadata
+            && self.session == rhs.session
+            && self.renderer == rhs.renderer
+            && self.presentation == rhs.presentation
             && self.initial_width == rhs.initial_width
     }
 }
 
 #[derive(Debug)]
 pub enum ColumnSelectorMsg {
+    /// A store field the view read has changed.
+    StoreChanged,
+
     /// Triggers a plain re-render; used as `onselect`/`ondragenter` callbacks
     /// from `ConfigSelector` after it mutates the view config.
     Redraw,
@@ -134,15 +157,18 @@ pub struct ColumnSelector {
     drag_container: DragDropContainer,
     column_dropdown: ColumnDropDownElement,
     on_reset: Rc<PubSub<()>>,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 /// Commit a duplicate of the column `source` at `index` of the active
 /// columns.
 fn duplicate_column(props: &ColumnSelectorProps, source: &str, index: usize) {
-    let update = props.view_config.create_duplicate_column_update(
+    let update = props.view_config().create_duplicate_column_update(
         source,
         index,
-        &props.metadata,
+        &props.metadata(),
         &props.renderer.metadata(),
     );
 
@@ -192,7 +218,12 @@ fn with_all_columns(
 
 fn hint_aggregates(props: &ColumnSelectorProps, update: &mut ViewConfigUpdate) {
     let plugin = props.renderer.metadata();
-    update.set_update_aggregate_hints(&props.metadata, &props.view_config, Some(&plugin), &plugin);
+    update.set_update_aggregate_hints(
+        &props.metadata(),
+        &props.view_config(),
+        Some(&plugin),
+        &plugin,
+    );
 }
 
 /// Commit `columns` as the active columns, closing the column settings of a
@@ -207,8 +238,8 @@ fn apply_columns(props: &ColumnSelectorProps, columns: Vec<Option<String>>) {
     close_column_settings_if_displaced(
         &props.presentation,
         &props.renderer,
-        &props.metadata,
-        &props.view_config,
+        &props.metadata(),
+        &props.view_config(),
         &update,
     );
 
@@ -251,11 +282,13 @@ impl Component for ColumnSelector {
             drag_container,
             column_dropdown,
             on_reset,
+            tracker: Tracker::new(ctx.link().callback(|()| StoreChanged)),
         }
     }
 
     fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
         match msg {
+            StoreChanged => true,
             Redraw => true,
             HoverActiveIndex(Some(to_index)) => ctx
                 .props()
@@ -269,7 +302,7 @@ impl Component for ColumnSelector {
             },
             Drop((column, DragTarget::Active, DragEffect::Move(DragTarget::Active), index)) => {
                 let is_invalid = {
-                    let config = &ctx.props().view_config;
+                    let config = &ctx.props().view_config();
                     let from_index = config
                         .columns
                         .iter()
@@ -290,26 +323,26 @@ impl Component for ColumnSelector {
                 if !is_invalid {
                     let col_type = ctx
                         .props()
-                        .metadata
+                        .metadata()
                         .get_column_table_type(column.as_str())
                         .unwrap();
 
-                    let mut update = ctx.props().view_config.create_drag_drop_update(
+                    let mut update = ctx.props().view_config().create_drag_drop_update(
                         column,
                         col_type,
                         index,
                         DragTarget::Active,
                         DragEffect::Move(DragTarget::Active),
                         &ctx.props().renderer.metadata(),
-                        ctx.props().metadata.get_features().unwrap(),
+                        ctx.props().metadata().get_features().unwrap(),
                     );
 
                     hint_aggregates(ctx.props(), &mut update);
                     close_column_settings_if_displaced(
                         &ctx.props().presentation,
                         &ctx.props().renderer,
-                        &ctx.props().metadata,
-                        &ctx.props().view_config,
+                        &ctx.props().metadata(),
+                        &ctx.props().view_config(),
                         &update,
                     );
 
@@ -334,25 +367,25 @@ impl Component for ColumnSelector {
             Drop((column, DragTarget::Active, effect, index)) => {
                 let col_type = ctx
                     .props()
-                    .metadata
+                    .metadata()
                     .get_column_table_type(column.as_str())
                     .unwrap();
-                let mut update = ctx.props().view_config.create_drag_drop_update(
+                let mut update = ctx.props().view_config().create_drag_drop_update(
                     column,
                     col_type,
                     index,
                     DragTarget::Active,
                     effect,
                     &ctx.props().renderer.metadata(),
-                    ctx.props().metadata.get_features().unwrap(),
+                    ctx.props().metadata().get_features().unwrap(),
                 );
 
                 hint_aggregates(ctx.props(), &mut update);
                 close_column_settings_if_displaced(
                     &ctx.props().presentation,
                     &ctx.props().renderer,
-                    &ctx.props().metadata,
-                    &ctx.props().view_config,
+                    &ctx.props().metadata(),
+                    &ctx.props().view_config(),
                     &update,
                 );
 
@@ -367,8 +400,8 @@ impl Component for ColumnSelector {
             Drop((_, _, DragEffect::Move(DragTarget::Active), _)) => true,
             Drop((..)) => true,
             ClearColumns => {
-                let columns = &ctx.props().view_config.columns;
-                let keep = kept_columns(&ctx.props().plugin_static_config);
+                let columns = &ctx.props().view_config().columns;
+                let keep = kept_columns(&ctx.props().plugin_static_config());
                 if columns.len() > keep {
                     apply_columns(ctx.props(), columns[..keep].to_vec());
                 }
@@ -377,9 +410,11 @@ impl Component for ColumnSelector {
             },
             AddAllColumns => {
                 let props = ctx.props();
+                let view_config = props.view_config();
+                let metadata = props.metadata();
                 let iter = ColumnsIteratorSet::new(
-                    &props.view_config,
-                    &props.metadata,
+                    &view_config,
+                    &metadata,
                     &props.renderer,
                     &props.presentation,
                 );
@@ -395,8 +430,8 @@ impl Component for ColumnSelector {
                     apply_columns(
                         props,
                         with_all_columns(
-                            &props.view_config.columns,
-                            &props.plugin_static_config,
+                            &props.view_config().columns,
+                            &props.plugin_static_config(),
                             added,
                         ),
                     );
@@ -414,12 +449,13 @@ impl Component for ColumnSelector {
             presentation,
             ..
         } = ctx.props();
-        let metadata = &ctx.props().metadata;
+        self.tracker.track(|| ctx.props().track());
+        let metadata = &ctx.props().metadata();
 
         // When `config.columns` is empty but the table has columns (transient
         // state during `load()` after `reset()` clears the config), fill in
         // all table columns as active — matching `validate_view_config()`.
-        let prop_config = &ctx.props().view_config;
+        let prop_config = &ctx.props().view_config();
         let config = if prop_config.columns.is_empty() {
             if let Some(table_cols) = metadata.get_table_columns() {
                 ViewConfig {
@@ -435,7 +471,7 @@ impl Component for ColumnSelector {
         };
 
         let is_last_column = config.columns.len() == 1;
-        let can_clear = config.columns.len() > kept_columns(&ctx.props().plugin_static_config);
+        let can_clear = config.columns.len() > kept_columns(&ctx.props().plugin_static_config());
         let is_aggregated = config.is_aggregated();
         let columns_iter = ColumnsIteratorSet::new(&config, metadata, renderer, presentation);
         let onselect = ctx.link().callback(|()| Redraw);
@@ -455,7 +491,7 @@ impl Component for ColumnSelector {
         });
 
         let mut active_classes = classes!("scrollable");
-        if ctx.props().drag_column.is_some() {
+        if ctx.props().drag_column().is_some() {
             active_classes.push("dragdrop-highlight");
         };
 
@@ -500,8 +536,6 @@ impl Component for ColumnSelector {
                     renderer={ctx.props().renderer.clone()}
                     presentation={ctx.props().presentation.clone()}
                     workspace={ctx.props().workspace.clone()}
-                    metadata={ctx.props().metadata.clone()}
-                    view_config={ctx.props().view_config.clone()}
                     table={ctx.props().session.get_table().map(|x| x.get_name().to_owned())}
                 />
             </ScrollPanelItem>
@@ -514,11 +548,6 @@ impl Component for ColumnSelector {
                     on_open_expr_panel={ctx.props().on_open_expr_panel.clone()}
                     selected_column={ctx.props().selected_column.clone()}
                     ondragenter={ctx.link().callback(|()| Redraw)}
-                    view_config={ctx.props().view_config.clone()}
-                    columns_config={ctx.props().columns_config.clone()}
-                    drag_column={ctx.props().drag_column.clone()}
-                    metadata={metadata.clone()}
-                    plugin_static_config={ctx.props().plugin_static_config.clone()}
                     {presentation}
                     {renderer}
                     {session}
@@ -526,7 +555,7 @@ impl Component for ColumnSelector {
             </ScrollPanelItem>
         };
 
-        let mut named_count = ctx.props().named_column_count;
+        let mut named_count = ctx.props().named_column_count();
         let mut active_columns: Vec<_> = columns_iter
             .active()
             .enumerate()
@@ -582,9 +611,10 @@ impl Component for ColumnSelector {
                     .is_some_and(|n| metadata.get_column_metadata(n).is_some());
 
                 let show_edit_btn = is_expression || is_window || can_render_styles || has_info;
+                let columns_config = ctx.props().columns_config();
                 let is_modified = name
                     .get_name()
-                    .and_then(|n| ctx.props().columns_config.get(n))
+                    .and_then(|n| columns_config.get(n))
                     .is_some_and(|entry| !entry.is_empty());
 
                 let on_open_expr_panel = &ctx.props().on_open_expr_panel;
@@ -605,14 +635,13 @@ impl Component for ColumnSelector {
                             {show_edit_btn}
                             {col_type}
                             {is_last_column}
-                            view_config={config.clone()}
-                            metadata={metadata.clone()}
                             {name}
                             {on_open_expr_panel}
                             {ondragenter}
                             ondragend={&ondragend}
                             onselect={&onselect}
                             {presentation}
+                            view_config={config.clone()}
                             {renderer}
                             {session}
                         />
@@ -646,12 +675,11 @@ impl Component for ColumnSelector {
                             {is_editing}
                             {is_expression}
                             {is_window}
-                            view_config={config.clone()}
-                            metadata={metadata.clone()}
                             onselect={&onselect}
                             ondragend={&ondragend}
                             on_open_expr_panel={&ctx.props().on_open_expr_panel}
                             {presentation}
+                            view_config={config.clone()}
                             {renderer}
                             {session}
                         />

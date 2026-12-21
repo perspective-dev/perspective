@@ -12,7 +12,7 @@
 
 //! Value-semantic snapshot plumbing: the mechanical `Update*` handlers that
 //! copy fresh engine-state snapshots (dispatched by the [`super::wiring`]
-//! subscriptions/callbacks) into the root's props fields, re-rendering only
+//! subscriptions/callbacks) into the engine-hosted stores, re-rendering only
 //! on an actual change.
 
 use futures::channel::oneshot::channel;
@@ -20,7 +20,7 @@ use perspective_js::utils::ApiFuture;
 use yew::prelude::*;
 
 use super::PerspectiveViewer;
-use crate::presentation::{DragDropProps, PresentationProps};
+use crate::presentation::{DragDropProps, PresentationProps, PresentationPropsStore};
 use crate::renderer::RendererProps;
 use crate::session::{SessionProps, TableLoadState};
 use crate::tasks::{resize_visible_panels, restyle_followers};
@@ -28,18 +28,17 @@ use crate::tasks::{resize_visible_panels, restyle_followers};
 impl PerspectiveViewer {
     pub(super) fn refresh_session_snapshot(&mut self, ctx: &Context<Self>) {
         let props = self.active_session.to_props();
-        if props != self.session_props {
+        if props != *self.active_session.store().peek() {
             self.on_update_session(ctx, props);
         }
     }
 
     pub(super) fn on_update_session(&mut self, ctx: &Context<Self>, props: SessionProps) -> bool {
-        let changed = props != self.session_props;
-        let was_mounted =
-            self.is_column_settings_mounted(&self.presentation_props.open_column_settings);
-        self.session_props = props;
-        let now_mounted =
-            self.is_column_settings_mounted(&self.presentation_props.open_column_settings);
+        let changed = props != *self.active_session.store().peek();
+        let shown = ctx.props().presentation.store().peek();
+        let was_mounted = self.is_column_settings_mounted(&shown.open_column_settings);
+        self.active_session.store().swap(props);
+        let now_mounted = self.is_column_settings_mounted(&shown.open_column_settings);
         if self.settings_geometry.column_settings_pinned
             && was_mounted != now_mounted
             && !self.settings_geometry.column_settings_commit_pending
@@ -62,16 +61,22 @@ impl PerspectiveViewer {
         has_table_cells: bool,
         has_table: Option<TableLoadState>,
     ) -> bool {
-        let changed = has_table_cells != self.session_props.has_table_cells
-            || has_table != self.session_props.has_table;
-        self.session_props.has_table_cells = has_table_cells;
-        self.session_props.has_table = has_table;
+        let current = self.active_session.store().peek();
+        let changed = has_table_cells != current.has_table_cells || has_table != current.has_table;
+        if changed {
+            self.active_session.store().swap(SessionProps {
+                has_table_cells,
+                has_table,
+                ..(*current).clone()
+            });
+        }
+
         changed
     }
 
     pub(super) fn on_update_renderer(&mut self, props: RendererProps) -> bool {
-        let changed = props != self.renderer_props;
-        self.renderer_props = props;
+        let changed = props != *self.active_renderer.store().peek();
+        self.active_renderer.store().swap(props);
         changed
     }
 
@@ -80,30 +85,34 @@ impl PerspectiveViewer {
         ctx: &Context<Self>,
         props: PresentationProps,
     ) -> bool {
-        if self.presentation_props.workspace_theme != props.workspace_theme {
+        let current = ctx.props().presentation.store().peek();
+        if current.workspace_theme != props.workspace_theme {
             restyle_followers(&ctx.props().workspace);
         }
 
-        let changed = props != self.presentation_props;
-        self.presentation_props = props;
+        let changed = props != *current;
+        ctx.props().presentation.store().swap(props);
         changed
     }
 
     pub(super) fn on_update_settings_open(&mut self, open: bool) -> bool {
-        let changed = open != self.presentation_props.is_settings_open;
-        self.presentation_props.is_settings_open = open;
+        let store = self.host.presentation.store();
+        let changed = open != store.peek().is_settings_open;
+        store.set_is_settings_open(open);
         changed
     }
 
     pub(super) fn on_update_is_workspace(&mut self, is_workspace: bool) -> bool {
-        let changed = is_workspace != self.presentation_props.is_workspace;
-        self.presentation_props.is_workspace = is_workspace;
+        let store = self.host.presentation.store();
+        let changed = is_workspace != store.peek().is_workspace;
+        store.set_is_workspace(is_workspace);
         changed
     }
 
     pub(super) fn on_update_dragdrop(&mut self, props: DragDropProps) -> bool {
-        let changed = props != self.dragdrop_props;
-        self.dragdrop_props = props;
+        let store = self.host.presentation.dragdrop();
+        let changed = props != *store.peek();
+        store.swap(props);
         changed
     }
 

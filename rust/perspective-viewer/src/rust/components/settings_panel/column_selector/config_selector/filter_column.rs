@@ -37,11 +37,6 @@ pub struct FilterColumnProps {
     pub filter_dropdown: FilterDropDownElement,
     pub on_keydown: Callback<String>,
 
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
-    /// Current view config threaded as a value prop.
-    pub view_config: PtrEqRc<ViewConfig>,
-
     /// The time zone the active plugin shows this filter's column in.
     pub time_zone: String,
 
@@ -56,8 +51,7 @@ impl PartialEq for FilterColumnProps {
         self.idx == rhs.idx
             && self.filter == rhs.filter
             && self.on_keydown == rhs.on_keydown
-            && self.metadata == rhs.metadata
-            && self.view_config == rhs.view_config
+            && self.session == rhs.session
             && self.time_zone == rhs.time_zone
     }
 }
@@ -76,6 +70,9 @@ pub enum FilterColumnMsg {
     Close,
     FilterOpSelect(String),
     FilterKeyDown(u32),
+
+    /// A store field the view read has changed.
+    StoreChanged,
 }
 
 /// A control for a single filter condition.
@@ -83,6 +80,9 @@ pub struct FilterColumn {
     input: String,
     input_ref: NodeRef,
     filter_ops: Rc<Vec<SelectItem<String>>>,
+
+    /// Re-renders this component when a store field its view read changes.
+    tracker: Tracker,
 }
 
 impl Component for FilterColumn {
@@ -95,6 +95,7 @@ impl Component for FilterColumn {
             input: "".to_string(),
             input_ref,
             filter_ops: Rc::default(),
+            tracker: Tracker::new(ctx.link().callback(|()| FilterColumnMsg::StoreChanged)),
         };
 
         let col_type = ctx.props().get_current_filter_type();
@@ -105,7 +106,7 @@ impl Component for FilterColumn {
 
         this.filter_ops = Rc::new(
             try {
-                get_filter_ops(&ctx.props().metadata, col_type?)?
+                get_filter_ops(&ctx.props().session.store().peek().metadata, col_type?)?
                     .into_iter()
                     .map(SelectItem::Option)
                     .collect::<Vec<_>>()
@@ -122,6 +123,13 @@ impl Component for FilterColumn {
 
     fn update(&mut self, ctx: &Context<Self>, msg: FilterColumnMsg) -> bool {
         match msg {
+            FilterColumnMsg::StoreChanged => {
+                if let Some(input) = ctx.props().get_filter_input() {
+                    self.input = input;
+                }
+
+                true
+            },
             FilterColumnMsg::FilterInput(column, input) => {
                 let Some(target) = self.input_ref.cast::<HtmlInputElement>() else {
                     return false;
@@ -191,12 +199,12 @@ impl Component for FilterColumn {
     fn changed(&mut self, ctx: &Context<Self>, old: &Self::Properties) -> bool {
         let col_type = ctx.props().get_current_filter_type();
         let old_col_type = ctx.props().get_filter_type(&old.filter);
-        let mut changed = false;
+        let mut changed = ctx.props().session != old.session;
         if col_type != old_col_type {
             changed = true;
             self.filter_ops = Rc::new(
                 try {
-                    get_filter_ops(&ctx.props().metadata, col_type?)?
+                    get_filter_ops(&ctx.props().session.store().peek().metadata, col_type?)?
                         .into_iter()
                         .map(SelectItem::Option)
                         .collect::<Vec<_>>()
@@ -217,7 +225,13 @@ impl Component for FilterColumn {
         let idx = ctx.props().idx;
         let filter = ctx.props().filter.clone();
         let column = filter.column().to_owned();
-        let col_type = ctx.props().metadata.get_column_table_type(&column);
+        let metadata = self.tracker.track(|| {
+            let store = ctx.props().session.store();
+            store.config();
+            store.metadata()
+        });
+
+        let col_type = metadata.get_column_table_type(&column);
         let select = ctx.link().callback(FilterColumnMsg::FilterOpSelect);
         let noderef = &self.input_ref;
         let input = ctx.link().callback({
@@ -415,7 +429,8 @@ impl FilterColumnProps {
 
     /// Get this filter's type, e.g. the type of the column.
     fn get_filter_type(&self, filter: &Filter) -> Option<ColumnType> {
-        self.metadata.get_column_table_type(filter.column())
+        let session = self.session.store().peek();
+        session.metadata.get_column_table_type(filter.column())
     }
 
     fn get_filter_input(&self) -> Option<String> {
@@ -438,7 +453,7 @@ impl FilterColumnProps {
     /// # Arguments
     /// - `op` The new `FilterOp`.
     fn update_filter_op(&self, idx: usize, op: String) {
-        let mut filter = self.view_config.filter.clone();
+        let mut filter = self.session.store().peek().config.filter.clone();
         let filter_column = &mut filter.get_mut(idx).expect("Filter on no column");
         *filter_column.op_mut() = op;
         let update = ViewConfigUpdate {
@@ -456,7 +471,7 @@ impl FilterColumnProps {
     /// # Arguments
     /// - `val` The new filter value.
     fn update_filter_input(&self, val: String) {
-        let mut filters = self.view_config.filter.clone();
+        let mut filters = self.session.store().peek().config.filter.clone();
         let filter_column = &mut filters.get_mut(self.idx).expect("Filter on no column");
 
         // TODO This belongs in the Features API.
