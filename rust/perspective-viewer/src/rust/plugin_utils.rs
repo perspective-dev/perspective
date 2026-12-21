@@ -403,6 +403,18 @@ pub fn time_zones() -> Vec<String> {
     LOCALE_DATA.with(|x| x.time_zones())
 }
 
+/// The `datetime-local` input value of the instant `epoch_ms` in the time
+/// zone `zone`.
+pub fn datetime_input_value(zone: &str, epoch_ms: f64) -> Option<String> {
+    LOCALE_DATA.with(|x| format::datetime_input_value(&**x, zone, epoch_ms))
+}
+
+/// The instant the `datetime-local` input value `value` names in the time zone
+/// `zone`.
+pub fn parse_datetime_input_value(zone: &str, value: &str) -> Option<f64> {
+    LOCALE_DATA.with(|x| format::parse_datetime_input_value(&**x, zone, value))
+}
+
 fn optional<T: serde::de::DeserializeOwned>(value: JsValue) -> ApiResult<Option<T>> {
     if value.is_undefined() || value.is_null() {
         Ok(None)

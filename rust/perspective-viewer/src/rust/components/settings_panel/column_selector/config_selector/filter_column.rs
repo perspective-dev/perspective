@@ -13,7 +13,6 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use perspective_client::config::*;
 use wasm_bindgen::JsCast;
 use web_sys::*;
@@ -22,6 +21,8 @@ use yew::prelude::*;
 use crate::components::columns::dragdrop_list::*;
 use crate::components::columns::type_icon::TypeIcon;
 use crate::components::settings_panel::column_selector::config_selector::filter_dropdown::FilterDropDownElement;
+use crate::format::{date_input_value, parse_date_input_value};
+use crate::plugin_utils::{datetime_input_value, parse_datetime_input_value};
 use crate::presentation::Presentation;
 use crate::renderer::*;
 use crate::session::*;
@@ -41,6 +42,9 @@ pub struct FilterColumnProps {
     /// Current view config threaded as a value prop.
     pub view_config: PtrEqRc<ViewConfig>,
 
+    /// The time zone the active plugin shows this filter's column in.
+    pub time_zone: String,
+
     // State
     pub session: Session,
     pub renderer: Renderer,
@@ -54,6 +58,7 @@ impl PartialEq for FilterColumnProps {
             && self.on_keydown == rhs.on_keydown
             && self.metadata == rhs.metadata
             && self.view_config == rhs.view_config
+            && self.time_zone == rhs.time_zone
     }
 }
 
@@ -416,20 +421,9 @@ impl FilterColumnProps {
     fn get_filter_input(&self) -> Option<String> {
         let filter_type = self.get_current_filter_type()?;
         match (&filter_type, &self.filter.term()) {
-            (ColumnType::Date, FilterTerm::Scalar(Scalar::Float(x))) => {
-                if *x > 0_f64 {
-                    Some(
-                        Utc.timestamp_opt(*x as i64 / 1000, (*x as u32 % 1000) * 1000)
-                            .earliest()?
-                            .format("%Y-%m-%d")
-                            .to_string(),
-                    )
-                } else {
-                    None
-                }
-            },
+            (ColumnType::Date, FilterTerm::Scalar(Scalar::Float(x))) => date_input_value(*x),
             (ColumnType::Datetime, FilterTerm::Scalar(Scalar::Float(x))) => {
-                posix_to_utc_str(*x).ok()
+                datetime_input_value(&self.time_zone, *x)
             },
             (ColumnType::Boolean, FilterTerm::Scalar(Scalar::Bool(x))) => {
                 Some((if *x { "true" } else { "false" }).to_owned())
@@ -493,19 +487,11 @@ impl FilterColumnProps {
                         None
                     }
                 },
-                Some(ColumnType::Date) => match NaiveDate::parse_from_str(&val, "%Y-%m-%d") {
-                    Ok(ref posix) => Some(FilterTerm::Scalar(Scalar::String(format!(
-                        "{:0>4}-{:0>2}-{:0>2}",
-                        posix.year(),
-                        posix.month(),
-                        posix.day(),
-                    )))),
-                    _ => None,
+                Some(ColumnType::Date) => {
+                    parse_date_input_value(&val).map(|x| FilterTerm::Scalar(Scalar::String(x)))
                 },
-                Some(ColumnType::Datetime) => match str_to_utc_posix(&val) {
-                    Ok(x) => Some(FilterTerm::Scalar(Scalar::Float(x))),
-                    _ => None,
-                },
+                Some(ColumnType::Datetime) => parse_datetime_input_value(&self.time_zone, &val)
+                    .map(|x| FilterTerm::Scalar(Scalar::Float(x))),
                 Some(ColumnType::Boolean) => Some(FilterTerm::Scalar(match val.as_str() {
                     "true" => Scalar::Bool(true),
                     _ => Scalar::Bool(false),

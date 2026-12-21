@@ -2466,7 +2466,6 @@ dependencies = [
  "anyhow",
  "async-lock",
  "base64",
- "chrono",
  "fixed_decimal",
  "futures",
  "glob",

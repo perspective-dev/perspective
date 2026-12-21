@@ -712,6 +712,39 @@ impl Renderer {
         self.projected_bucket(&n).columns.get(column_name).cloned()
     }
 
+    /// The time zone the active plugin shows `column`'s datetimes in, given its
+    /// stored per-column config `stored`.
+    pub fn column_time_zone(
+        &self,
+        view_config: &ViewConfig,
+        session: &Session,
+        column: &str,
+        stored: Option<&ConfigMap>,
+    ) -> String {
+        let plugin_config = self.committed_plugin_config();
+        self.query_column_config_schema_with(view_config, session, column, stored, &plugin_config)
+            .ok()
+            .and_then(|schema| {
+                schema
+                    .leaf_fields()
+                    .into_iter()
+                    .find_map(|spec| match spec {
+                        ControlSpec::DatetimeFormat { default } => {
+                            Some(default.clone().unwrap_or_default())
+                        },
+                        _ => None,
+                    })
+            })
+            .and_then(|default| {
+                let stored = stored
+                    .map(|entry| stored_format::<DatetimeFormat>(entry, "date_format"))
+                    .unwrap_or_default();
+
+                default.overlay(&stored).time_zone
+            })
+            .unwrap_or_else(|| crate::plugin_utils::local_time_zone().to_owned())
+    }
+
     /// Wholesale update the active plugin's per-column config map:
     /// [`validate_columns_config`] against the active target, then
     /// [`Renderer::apply_columns_config`].

@@ -56,9 +56,6 @@ async-lock = "2.5.0"
 # Encode HTML export
 base64 = "0.22.1"
 
-# Timezone correction
-chrono = "0.4"
-
 fixed_decimal = { version = "=0.7.3", features = ["ryu"] }
 icu_calendar = { version = "=2.4.0" }
 icu_datetime = { version = "=2.4.0" }
