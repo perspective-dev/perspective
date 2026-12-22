@@ -271,4 +271,100 @@ test.describe("workspace events", () => {
 
         expect(fired).toBe(1);
     });
+
+    const UPDATES = {
+        global_filters: { global_filters: [["Region", "==", "West"]] },
+        masters: { masters: ["a"] },
+        derived_tables: {
+            derived_tables: { d: { table: TABLE, group_by: ["Region"] } },
+        },
+        palette: { palette: { "--psp-user--color-hot": "#ff0000" } },
+        theme: { theme: "Pro Dark" },
+        panels: { panels: { c: { table: TABLE } } },
+    };
+
+    for (const [name, update] of Object.entries(UPDATES)) {
+        test(`restoreWorkspace of ${name} fires one workspace-update`, async ({
+            page,
+        }) => {
+            await restoreSplit(page, {
+                type: "tab-layout",
+                tabs: ["a", "b"],
+                selected: 0,
+            });
+
+            await record(page);
+            await page.evaluate(async (update) => {
+                // @ts-ignore
+                await document
+                    .querySelector("perspective-viewer")!
+                    .restoreWorkspace(update);
+            }, update);
+
+            await drain(page);
+            expect(await count(page, "perspective-workspace-update")).toBe(1);
+        });
+    }
+
+    test("addPanel fires one workspace-update", async ({ page }) => {
+        await record(page);
+        await page.evaluate(async (table) => {
+            // @ts-ignore
+            await document
+                .querySelector("perspective-viewer")!
+                .addPanel({ table });
+        }, TABLE);
+
+        await drain(page);
+        expect(await count(page, "perspective-workspace-update")).toBe(1);
+    });
+
+    test("resetThemes fires workspace-update when it drops the workspace theme", async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")!;
+            // @ts-ignore
+            await viewer.restoreWorkspace({ theme: "Pro Dark" });
+        });
+
+        await drain(page);
+        await record(page);
+        await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")!;
+            // @ts-ignore
+            await viewer.resetThemes(["Pro Light"]);
+        });
+
+        await drain(page);
+        expect(await count(page, "perspective-workspace-update")).toBe(1);
+    });
+});
+
+test("load() rejects a second client with a loaded client's name", async ({
+    page,
+}) => {
+    const messages = await page.evaluate(async () => {
+        const url =
+            "/node_modules/@perspective-dev/client/dist/cdn/perspective.js";
+        const { default: perspective } = await import(url);
+        const viewer = document.querySelector("perspective-viewer")!;
+        const messages: string[] = [];
+        const first = await perspective.worker(undefined, { name: "twin" });
+        const second = await perspective.worker(undefined, { name: "twin" });
+        for (const client of [first, first, second]) {
+            try {
+                // @ts-ignore
+                await viewer.load(client);
+                messages.push("loaded");
+            } catch (e) {
+                messages.push(String(e));
+            }
+        }
+
+        return messages;
+    });
+
+    expect(messages.slice(0, 2)).toEqual(["loaded", "loaded"]);
+    expect(messages[2]).toContain("twin");
 });

@@ -22,4 +22,4 @@ mod url_template;
 
 pub use runtime::AgentRuntime;
 pub use slot::{AgentSlot, ChatEntry};
-pub use tools::{Entitlement, EntitlementState};
+pub use tools::EntitlementState;

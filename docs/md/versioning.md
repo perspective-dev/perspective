@@ -39,7 +39,7 @@ Use the same version of every Perspective package in an application. Within a
   without waiting for the answer. A server of another `major.minor` (or one that
   does not report its release) is still used, and the `Client` logs one warning.
   If a request then fails, its error names both releases as the likely cause.
-- **Python and Jupyter.** `PerspectiveWidget` loads the
+- **Python and Jupyter.** `PerspectiveViewer` loads the
   `@perspective-dev/viewer` release matching the installed `perspective-python`,
   and treats `version` stamps of the same `major.minor` as equal.
 

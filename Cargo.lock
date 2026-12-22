@@ -2095,6 +2095,7 @@ dependencies = [
  "perspective-viewer",
  "schemars",
  "serde_json",
+ "syn 2.0.111",
 ]
 
 [[package]]

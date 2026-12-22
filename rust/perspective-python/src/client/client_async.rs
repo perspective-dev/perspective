@@ -11,6 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::pin::pin;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -30,6 +31,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
 use pythonize::depythonize;
 
+use super::name_registry::NameGuard;
 use super::pandas::arrow_to_pandas;
 use super::polars::arrow_to_polars;
 use super::table_data::{TableDataExt, psp_type_from_py_type};
@@ -192,28 +194,34 @@ fn parse_map_flatten(value: Option<String>) -> PyResult<Option<MapFlatten>> {
 #[derive(Clone)]
 pub struct AsyncClient {
     pub(crate) client: Client,
+    pub(crate) name: Arc<NameGuard>,
     close_cb: Arc<Option<Py<PyAny>>>,
 }
 
-/// The [`ClientInitOptions`] of a Python `name` and `metadata` dict.
+/// The [`ClientInitOptions`] of a Python `name` and `metadata` dict, and the
+/// hold on the name they use.
 pub(crate) fn client_init_options(
     py: Python<'_>,
     name: Option<String>,
     metadata: Option<Py<PyAny>>,
-) -> PyResult<ClientInitOptions> {
-    Ok(ClientInitOptions {
-        name,
+) -> PyResult<(ClientInitOptions, NameGuard)> {
+    let name = NameGuard::claim(name)?;
+    let options = ClientInitOptions {
+        name: Some(name.name().to_owned()),
         metadata: metadata
             .filter(|x| !x.is_none(py))
             .map(|x| depythonize(x.bind(py)))
             .transpose()?,
-    })
+    };
+
+    Ok((options, name))
 }
 
 impl AsyncClient {
-    pub fn new_from_client(client: Client) -> Self {
+    pub fn new_from_client(client: Client, name: NameGuard) -> Self {
         AsyncClient {
             client,
+            name: Arc::new(name),
             close_cb: Arc::default(),
         }
     }
@@ -230,7 +238,7 @@ impl AsyncClient {
         name: Option<String>,
         metadata: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
-        let options = client_init_options(py, name, metadata)?;
+        let (options, name) = client_init_options(py, name, metadata)?;
         let handle_request = Arc::new(handle_request);
         let client = Client::new_with_callback(
             options,
@@ -257,6 +265,7 @@ impl AsyncClient {
 
         Ok(AsyncClient {
             client: client.into_pyerr()?,
+            name: Arc::new(name),
             close_cb: handle_close.into(),
         })
     }
@@ -554,12 +563,25 @@ impl AsyncClient {
     /// [`Client`] has open as well as its callbacks, and freeing its name for
     /// a new [`Client`].
     pub fn terminate(&self, py: Python<'_>) -> PyResult<()> {
-        self.client.release_name();
+        self.name.release();
         if let Some(cb) = &*self.close_cb {
             cb.call0(py)?;
         }
 
         Ok(())
+    }
+
+    /// Whether `other` is a handle to this same [`Client`].
+    pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<AsyncClient>()
+            .is_ok_and(|other| other.borrow().client == self.client)
+    }
+
+    pub fn __hash__(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.get_name().hash(&mut hasher);
+        hasher.finish()
     }
 
     /// The name of this [`Client`], unique among this process's live
@@ -644,6 +666,7 @@ impl AsyncTable {
     pub async fn get_client(&self) -> AsyncClient {
         AsyncClient {
             client: self.table.get_client(),
+            name: self.client.name.clone(),
             close_cb: self.client.close_cb.clone(),
         }
     }

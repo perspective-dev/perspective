@@ -25,6 +25,9 @@ import type { PluginUtils } from "./plugin_utils/index.ts";
 
 export { PerspectiveSelectDetail } from "./select-detail.ts";
 export type {
+    AgentConfig,
+    AgentDocsEntry,
+    AgentDocsSource,
     AgentFunctionTool,
     AgentTool,
     AgentToolContext,

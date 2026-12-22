@@ -242,7 +242,10 @@ pub(crate) fn create_panel_model(
 
     update.theme = OptionalUpdate::Missing;
     if let Some(client) = client.or_else(|| workspace.default_client()) {
-        workspace.register_client(client.clone());
+        if let Err(error) = workspace.register_client(client.clone()) {
+            tracing::error!("{}", error);
+        }
+
         session.set_client(client);
     }
 

@@ -161,7 +161,7 @@ impl From<perspective_client::Client> for Client {
 
 impl PartialEq for Client {
     fn eq(&self, other: &Self) -> bool {
-        self.client.get_name() == other.client.get_name()
+        self.client == other.client
     }
 }
 
@@ -478,8 +478,7 @@ impl Client {
         ))
     }
 
-    /// The name of this [`Client`], unique among this page's live
-    /// [`Client`]s.
+    /// The name of this [`Client`], as passed to its constructor or generated.
     #[wasm_bindgen]
     pub fn get_name(&self) -> String {
         self.client.get_name().to_owned()
@@ -507,11 +506,9 @@ impl Client {
     }
 
     /// Terminates this [`Client`], cleaning up any [`crate::View`] handles the
-    /// [`Client`] has open as well as its callbacks, and freeing its name for
-    /// a new [`Client`].
+    /// [`Client`] has open as well as its callbacks.
     #[wasm_bindgen]
     pub fn terminate(&self) -> ApiResult<JsValue> {
-        self.client.release_name();
         if let Some(f) = self.close.clone() {
             Ok(f.call0(&JsValue::UNDEFINED)?)
         } else {

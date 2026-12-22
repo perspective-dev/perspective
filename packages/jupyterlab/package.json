@@ -1,7 +1,7 @@
 {
     "name": "@perspective-dev/jupyterlab",
     "version": "5.13.1",
-    "description": "JupyterLab file renderers for the Perspective library (CSV, JSON, Arrow). The PerspectiveWidget itself ships via the perspective-python wheel using anywidget.",
+    "description": "JupyterLab file renderers for the Perspective library (CSV, JSON, Arrow). The PerspectiveViewer widget itself ships via the perspective-python wheel using anywidget.",
     "repository": {
         "type": "git",
         "url": "git+https://github.com/perspective-dev/perspective.git",

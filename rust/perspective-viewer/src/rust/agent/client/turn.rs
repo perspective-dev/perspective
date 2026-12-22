@@ -18,8 +18,8 @@ use serde_json::json;
 
 use super::protocol::{ChatMessage, ChatRequest};
 use super::transport::{AgentTransport, OnDelta};
-use crate::agent::config::SystemRole;
 use crate::agent::tools::{ToolCtx, tool_definitions, tool_dispatch};
+use crate::config::SystemRole;
 use crate::custom_elements::viewer::PerspectiveViewerElement;
 
 /// Appended (transiently — never committed to the durable transcript) to

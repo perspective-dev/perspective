@@ -41,7 +41,7 @@ are available on GitHub.
 The `perspective` module exports several tools:
 
 - `Server` the constructor for a new instance of the Perspective data engine.
-- The `perspective.widget` module exports `PerspectiveWidget`, the JupyterLab
+- The `perspective.widget` module exports `PerspectiveViewer`, the JupyterLab
   widget for interactive visualization in a notebook cell.
 - The `perspective.handlers` modules exports web frameworks handlers that
   interface with a `perspective-client` in JavaScript.
@@ -65,7 +65,7 @@ interaction/API calls.
 
 ### Notebooks
 
-`PerspectiveWidget` is an [AnyWidget](https://anywidget.dev) that implements
+`PerspectiveViewer` is an [AnyWidget](https://anywidget.dev) that implements
 the same API as `<perspective-viewer>`, and runs such a viewer in either
 server or client (via WebAssembly) mode.
 

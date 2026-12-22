@@ -67,6 +67,22 @@ pub fn typescript(bundle: &Bundle) -> Result<BTreeMap<String, String>, Error> {
     Ok(ts::emit(&ir::Model::parse(bundle)?))
 }
 
+/// One key of a `TypedDict` in a generated Python module.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PythonField {
+    /// The key.
+    pub name: String,
+
+    /// Its type without `None`, unless that is an inline object.
+    pub ty: Option<String>,
+}
+
+/// Every name the Python module of `bundle` declares, with its keys when it is
+/// a `TypedDict`.
+pub fn python_names(bundle: &Bundle) -> Result<BTreeMap<String, Vec<PythonField>>, Error> {
+    Ok(py::names(&ir::Model::parse(bundle)?))
+}
+
 /// A Python module declaring a `TypedDict` or alias per definition reachable
 /// from the roots.
 pub fn python(bundle: &Bundle) -> Result<String, Error> {

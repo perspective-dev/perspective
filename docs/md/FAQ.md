@@ -226,9 +226,9 @@ Apply two filters on the same date column for a range.
 
 ## Notebooks
 
-### `PerspectiveWidget` is not loading
+### `PerspectiveViewer` is not loading
 
-`PerspectiveWidget` is an [AnyWidget](https://anywidget.dev), shipped entirely
+`PerspectiveViewer` is an [AnyWidget](https://anywidget.dev), shipped entirely
 inside the `perspective-python` wheel. There is no separate JupyterLab
 extension to install or version-match for the widget, so
 `jupyter labextension list` is not where to look.
@@ -240,13 +240,13 @@ pip install "perspective-python[jupyter]"
 ```
 
 Then restart the kernel — and, for JupyterLab, reload the browser page. See
-the [`PerspectiveWidget` guide](./how_to/python/jupyterlab.md).
+the [`PerspectiveViewer` guide](./how_to/python/jupyterlab.md).
 
 <!-- _Related: [#1392](https://github.com/perspective-dev/perspective/issues/1392),
 [#2059](https://github.com/perspective-dev/perspective/issues/2059),
 [#2307](https://github.com/perspective-dev/perspective/issues/2307)_ -->
 
-### Does `PerspectiveWidget` work outside JupyterLab?
+### Does `PerspectiveViewer` work outside JupyterLab?
 
 Yes. Because the widget is an AnyWidget bundled into the wheel rather than a
 JupyterLab labextension, it runs in any AnyWidget-compatible host —

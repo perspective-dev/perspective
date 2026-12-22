@@ -12,7 +12,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{Bundle, Schema, python, typescript};
+use crate::{Bundle, PythonField, Schema, python, python_names, typescript};
 
 fn bundle(roots: &[&str], definitions: Value) -> Bundle {
     Bundle {
@@ -96,6 +96,19 @@ fn python_object_fields() {
          list[Union[str, Literal[\"==\", \"!=\"], \"JsonValue\"]]]\n"
     ));
     assert!(!module.contains("Unused"));
+}
+
+#[test]
+fn python_names_list_each_key_and_its_type() {
+    let names = python_names(&panel()).unwrap();
+    let field = |name: &str, ty: Option<&str>| PythonField {
+        name: name.to_owned(),
+        ty: ty.map(str::to_owned),
+    };
+
+    assert!(names["Panel"].contains(&field("title", Some("str"))));
+    assert!(names["Filter"].is_empty());
+    assert!(!names.contains_key("Unused"));
 }
 
 #[test]

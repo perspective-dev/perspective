@@ -32,6 +32,10 @@ features = ["preserve_order"]
 [dependencies.serde_json]
 version = "1.0.107"
 
+[dependencies.syn]
+version = "2.0.111"
+features = ["full"]
+
 [dependencies.perspective-client]
 features = ["generate-proto", "omit_metadata", "protoc-bin-vendored"]
 path = "../perspective-client"

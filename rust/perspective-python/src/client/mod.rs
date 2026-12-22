@@ -12,6 +12,7 @@
 
 pub mod client_async;
 pub mod client_sync;
+pub mod name_registry;
 mod pandas;
 mod polars;
 pub mod proxy_session;

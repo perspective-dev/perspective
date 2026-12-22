@@ -12,7 +12,8 @@
 
 use yew::prelude::*;
 
-use crate::agent::{AgentSlot, Entitlement, EntitlementState};
+use crate::agent::{AgentSlot, EntitlementState};
+use crate::config::Entitlement;
 
 #[derive(Properties, PartialEq)]
 pub struct ChatHeaderProps {

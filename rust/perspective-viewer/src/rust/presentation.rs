@@ -625,6 +625,10 @@ impl Presentation {
         }
 
         self.stamp_workspace_theme()?;
+        if unknown {
+            self.workspace_theme_changed.emit(());
+        }
+
         Ok(self.workspace_theme_name_sync())
     }
 

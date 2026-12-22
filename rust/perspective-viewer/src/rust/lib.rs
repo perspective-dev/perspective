@@ -86,6 +86,7 @@ import type {
     ViewConfigUpdate,
     ViewWindow,
 } from "@perspective-dev/client";
+import type { AgentConfigFields } from "../types/AgentConfigFields.d.ts";
 
 export type * from "../types/ViewerConfig.d.ts";
 export type * from "../types/ViewerConfigUpdate.d.ts";
@@ -123,6 +124,14 @@ export type * from "../types/AgentRequestTool.d.ts";
 export type * from "../types/AgentRequest.d.ts";
 export type * from "../types/AgentRequestMethod.d.ts";
 export type * from "../types/AgentRequestCredentials.d.ts";
+export type * from "../types/ResizeOptions.d.ts";
+export type * from "../types/ResizeDimensions.d.ts";
+export type * from "../types/RenderTimerStats.d.ts";
+export type * from "../types/PluginConfigDefaultsSlot.d.ts";
+export type * from "../types/ColumnConfigDefaultsSlot.d.ts";
+export type * from "../types/AgentConfigFields.d.ts";
+export type * from "../types/AgentEntitlement.d.ts";
+export type * from "../types/AgentSystemRole.d.ts";
 
 export type ExportData =
     | string
@@ -159,6 +168,10 @@ import type {CommandLocation} from "../types/CommandLocation.d.ts";
 import type {CommandSchemaOptions} from "../types/CommandSchemaOptions.d.ts";
 import type {PerspectiveHit} from "../types/PerspectiveHit.d.ts";
 import type {PerspectiveHitRef} from "../types/PerspectiveHitRef.d.ts";
+import type {ResizeOptions} from "../types/ResizeOptions.d.ts";
+import type {RenderTimerStats} from "../types/RenderTimerStats.d.ts";
+import type {PluginConfigDefaultsSlot} from "../types/PluginConfigDefaultsSlot.d.ts";
+import type {ColumnConfigDefaultsSlot} from "../types/ColumnConfigDefaultsSlot.d.ts";
 
 /** A column of formatted values: one string and the UTF-16 end offset of each value in it. */
 export interface FormattedColumn {
@@ -318,6 +331,32 @@ export interface AgentToolContext {
 
 /** The `agentConfig({tools})` field: host tools keyed by tool name. */
 export type AgentTools = Record<string, AgentTool>;
+
+/** One inline `agentConfig({docs})` entry. */
+export interface AgentDocsEntry {
+    title?: string;
+    text: string;
+}
+
+/** An `agentConfig({docs})` source: the packaged docs asset in any fetchable form, or inline entries. */
+export type AgentDocsSource =
+    | string
+    | ArrayBuffer
+    | Response
+    | AgentDocsEntry[]
+    | Record<string, unknown>;
+
+/** The `agentConfig()` argument, requiring exactly one of `url` or `engine`. */
+export interface AgentConfig extends AgentConfigFields {
+    /** An in-page engine with an OpenAI-compatible `chat.completions.create(request)` method. */
+    engine?: object;
+
+    /** What `search_docs` searches and the rich tool parameter schemas come from. */
+    docs?: AgentDocsSource | Promise<AgentDocsSource>;
+
+    /** Host-defined tools offered to the agent alongside its own. */
+    tools?: AgentTools;
+}
 "#;
 
 /// Register a plugin globally, skipping a tag name which is already
@@ -349,15 +388,10 @@ extern "C" {
     #[wasm_bindgen(typescript_type = "ColumnConfigDefaultsOptions")]
     pub type JsColumnConfigDefaultsOptions;
 
-    #[wasm_bindgen(
-        typescript_type = "Array<{ plugin?: string; defaults: Record<string, unknown> }>"
-    )]
+    #[wasm_bindgen(typescript_type = "PluginConfigDefaultsSlot[]")]
     pub type JsPluginConfigDefaultsSlots;
 
-    #[wasm_bindgen(
-        typescript_type = "Array<{ plugin?: string; type?: ColumnType; defaults: Record<string, \
-                           unknown> }>"
-    )]
+    #[wasm_bindgen(typescript_type = "ColumnConfigDefaultsSlot[]")]
     pub type JsColumnConfigDefaultsSlots;
 }
 

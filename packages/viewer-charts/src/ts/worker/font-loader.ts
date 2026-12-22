@@ -10,6 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+import { resolveThemeFromVars, type ThemeSnapshot } from "../theme/theme.ts";
 import type { FontFaceDescriptor } from "../transport/protocol.ts";
 
 /**
@@ -110,4 +111,32 @@ export async function loadFontDeduped(d: FontFaceDescriptor): Promise<void> {
 
     FONT_LOADS.set(key, p);
     await p;
+}
+
+/**
+ * Load every font in `faces`, resolving once those the theme `vars` names have
+ * settled, as a page's unrelated fonts may never load in a `Worker`.
+ */
+export async function loadThemeFonts(
+    faces: FontFaceDescriptor[],
+    vars: ThemeSnapshot,
+): Promise<void> {
+    const { fontFamily, labelFontFamily } = resolveThemeFromVars(vars);
+    const families = new Set(
+        `${fontFamily},${labelFontFamily}`.split(",").map(familyKey),
+    );
+
+    const loads = faces.map((face) => ({
+        used: families.has(familyKey(face.family)),
+        done: loadFontDeduped(face),
+    }));
+
+    await Promise.all(loads.filter((x) => x.used).map((x) => x.done));
+}
+
+function familyKey(family: string): string {
+    return family
+        .trim()
+        .replace(/^(["'])(.*)\1$/, "$2")
+        .toLowerCase();
 }

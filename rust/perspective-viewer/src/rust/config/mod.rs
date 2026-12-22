@@ -13,6 +13,7 @@
 //! A collection of (de-)serializable structs which capture the application
 //! state, suitable for persistence, history, etc. features.
 
+mod agent_config;
 mod agent_tools;
 mod column_config_schema;
 mod command_schema;
@@ -22,9 +23,11 @@ mod number_series_style;
 mod number_string_format;
 mod options;
 mod plugin_static_config;
+mod results;
 pub mod view_config;
 mod viewer_config;
 
+pub use agent_config::*;
 pub use agent_tools::*;
 pub use column_config_schema::*;
 pub use command_schema::*;
@@ -35,5 +38,6 @@ pub use number_string_format::*;
 pub use options::*;
 pub use perspective_client::config::viewer::*;
 pub use plugin_static_config::*;
+pub use results::*;
 pub use view_config::*;
 pub use viewer_config::*;

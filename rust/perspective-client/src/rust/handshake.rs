@@ -28,8 +28,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Options for [`crate::Client::new`] and [`crate::Client::new_with_callback`].
 #[derive(Clone, Debug, Default, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct ClientInitOptions {
-    /// A name unique among this process's live `Client`s, generated when
-    /// omitted.
+    /// The `Client`'s name, generated when omitted. A Python process and a
+    /// `<perspective-viewer>` each require the names they hold to be unique.
     #[serde(default)]
     pub name: Option<String>,
 

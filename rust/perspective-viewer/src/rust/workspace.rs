@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 use perspective_client::config::Filter;
 use perspective_client::{Client, ClientError};
+use perspective_js::utils::{ApiError, ApiResult};
 
 use crate::config::{DerivedTableConfig, TableRef, UnknownKeys, ViewerConfig};
 use crate::derived::{DerivedRegistry, DerivedTable};
@@ -337,20 +338,25 @@ struct ClientRegistry {
 }
 
 impl ClientRegistry {
-    /// Add `client` if a client with the same (globally unique) name isn't
-    /// already present, returning — for a genuinely-new client — the pubsub
-    /// for the caller to emit OUTSIDE its borrow.
-    fn register(&mut self, client: Client) -> Option<Rc<PubSub<Client>>> {
-        if self
+    /// Add `client` unless already present, returning — for a genuinely-new
+    /// client — the pubsub for the caller to emit OUTSIDE its borrow, or an
+    /// error when another client holds its name.
+    fn register(&mut self, client: Client) -> ApiResult<Option<Rc<PubSub<Client>>>> {
+        match self
             .clients
             .iter()
-            .any(|c| c.get_name() == client.get_name())
+            .find(|c| c.get_name() == client.get_name())
         {
-            return None;
+            Some(held) if *held == client => Ok(None),
+            Some(_) => Err(ApiError::new(format!(
+                "A different `Client` named \"{}\" is already loaded",
+                client.get_name()
+            ))),
+            None => {
+                self.clients.push(client);
+                Ok(Some(self.client_registered.clone()))
+            },
         }
-
-        self.clients.push(client);
-        Some(self.client_registered.clone())
     }
 
     /// Drop the client named `name`, clearing the default designation if it
@@ -1174,7 +1180,7 @@ impl Workspace {
     }
 
     /// The ids of every panel whose session is bound to the [`Client`] named
-    /// `name` (client names are globally unique), in insertion order.
+    /// `name` (client names are unique per viewer), in insertion order.
     pub fn panels_for_client(&self, name: &str) -> Vec<PanelId> {
         self.0
             .borrow()
@@ -1204,10 +1210,11 @@ impl Workspace {
     /// registers the client (see [`Workspace::register_client`]) — first-wins
     /// applies only to the *default* designation, which is assigned BEFORE
     /// the registration event fires, so listeners observe both together.
-    pub fn set_default_client(&self, client: Client) {
+    /// Fails when another loaded client holds the name.
+    pub fn set_default_client(&self, client: Client) -> ApiResult<()> {
         let pubsub = {
             let mut data = self.0.borrow_mut();
-            let pubsub = data.clients.register(client.clone());
+            let pubsub = data.clients.register(client.clone())?;
             if data.clients.default.is_none() {
                 data.clients.default = Some(client.clone());
             }
@@ -1218,16 +1225,20 @@ impl Workspace {
         if let Some(pubsub) = pubsub {
             pubsub.emit(client);
         }
+
+        Ok(())
     }
 
-    /// Add a [`Client`] to the loaded-clients registry, if a client with the
-    /// same (globally unique) name isn't already present. Emits
-    /// `client_registered` — outside the borrow — for a genuinely-new client.
-    pub fn register_client(&self, client: Client) {
-        let pubsub = self.0.borrow_mut().clients.register(client.clone());
+    /// Add a [`Client`] to the loaded-clients registry unless already present,
+    /// failing when another client holds its name. Emits `client_registered` —
+    /// outside the borrow — for a genuinely-new client.
+    pub fn register_client(&self, client: Client) -> ApiResult<()> {
+        let pubsub = self.0.borrow_mut().clients.register(client.clone())?;
         if let Some(pubsub) = pubsub {
             pubsub.emit(client);
         }
+
+        Ok(())
     }
 
     /// A handle to the `client_registered` PubSub (see [`ClientRegistry`]).

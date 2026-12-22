@@ -71,7 +71,7 @@ current screen, this runtime mode allows _ludicrously-sized_ datasets with
 instant-load after they've been manifest on the server (at the expense of
 network latency on UI interaction).
 
-The included `PerspectiveWidget` allows running such a viewer in
+The included `PerspectiveViewer` allows running such a viewer in
 [JupyterLab](https://jupyterlab.readthedocs.io/en/stable/) in either server or
 client (via WebAssembly) mode, and the included `PerspectiveTornadoHandler`
 makes it simple to extend a Tornado server with virtual Perspective support.
@@ -79,7 +79,7 @@ makes it simple to extend a Tornado server with virtual Perspective support.
 The `perspective` module exports several tools:
 
 -   `Server` the constructor for a new isntance of the Perspective data engine.
--   The `perspective.widget` module exports `PerspectiveWidget`, the JupyterLab
+-   The `perspective.widget` module exports `PerspectiveViewer`, the JupyterLab
     widget for interactive visualization in a notebook cell.
 -   The `perspective.handlers` modules exports web frameworks handlers that
     interface with a `perspective-client` in JavaScript.
@@ -350,8 +350,6 @@ document.getElementById("viewer").load(table);
 """
 
 
-import functools
-
 from .perspective import (
     Client,
     PerspectiveError,
@@ -375,36 +373,12 @@ from .perspective import (
 
 GLOBAL_SERVER = Server()
 GLOBAL_CLIENT = GLOBAL_SERVER.new_local_client()
-
-
-@functools.wraps(Client.table)
-def table(*args, **kwargs):
-    return GLOBAL_CLIENT.table(*args, **kwargs)
-
-
-@functools.wraps(Client.open_table)
-def open_table(*args, **kwargs):
-    return GLOBAL_CLIENT.table(*args, **kwargs)
-
-
-@functools.wraps(Client.get_hosted_table_names)
-def get_hosted_table_names(*args, **kwargs):
-    return GLOBAL_CLIENT.get_hosted_table_names(*args, **kwargs)
-
-
-@functools.wraps(Client.get_hosted_table_metadata)
-def get_hosted_table_metadata(*args, **kwargs):
-    return GLOBAL_CLIENT.get_hosted_table_metadata(*args, **kwargs)
-
-
-@functools.wraps(Client.join)
-def join(*args, **kwargs):
-    return GLOBAL_CLIENT.join(*args, **kwargs)
-
-
-@functools.wraps(Client.system_info)
-def system_info(*args, **kwargs):
-    return GLOBAL_CLIENT.system_info(*args, **kwargs)
+table = GLOBAL_CLIENT.table
+open_table = GLOBAL_CLIENT.open_table
+get_hosted_table_names = GLOBAL_CLIENT.get_hosted_table_names
+get_hosted_table_metadata = GLOBAL_CLIENT.get_hosted_table_metadata
+join = GLOBAL_CLIENT.join
+system_info = GLOBAL_CLIENT.system_info
 
 
 def _jupyter_labextension_paths():

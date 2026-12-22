@@ -10,12 +10,13 @@
 #  ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 #  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+from perspective import Client, Server, Table
 from perspective.types import (
     ViewConfigUpdate,
     ViewerConfigUpdate,
     WorkspaceConfigUpdate,
 )
-from perspective.widget import PerspectiveWidget, PerspectiveWidgetOptions
+from perspective.widget import PerspectiveViewer
 
 restore: ViewerConfigUpdate = {
     "plugin": "Y Bar",
@@ -34,12 +35,6 @@ workspace: WorkspaceConfigUpdate = {
     "panels": {"one": {"table": "superstore", "group_by": ["Region"]}},
 }
 
-options: PerspectiveWidgetOptions = {
-    "plugin": "Datagrid",
-    "theme": None,
-    "filter": [["Sales", ">", 100]],
-}
-
 unknown_key: ViewerConfigUpdate = {"group_bye": []}  # pyright: ignore[reportAssignmentType]
 
 wrong_value: ViewerConfigUpdate = {"group_by": "State"}  # pyright: ignore[reportAssignmentType]
@@ -47,13 +42,50 @@ wrong_value: ViewerConfigUpdate = {"group_by": "State"}  # pyright: ignore[repor
 wrong_literal: ViewerConfigUpdate = {"group_rollup_mode": "sideways"}  # pyright: ignore[reportAssignmentType]
 
 
-def widget(data: dict[str, list[int]]) -> PerspectiveWidget:
-    return PerspectiveWidget(data, group_by=["a"], sort=[["a", "desc"]])
+
+async def viewer(client: Client, table: Table) -> str | bytes | None:
+    viewer = PerspectiveViewer(workspace=workspace)
+    viewer.load(client, mirror=["superstore"])
+    viewer.load(table)
+    viewer.restore(restore, panel="one")
+    await viewer.restore_workspace(viewer.save_workspace())
+    active: str | None = await viewer.get_active_panel()
+    viewer.set_active_panel(active or await viewer.add_panel({"table": "orders"}))
+    exported = await viewer.export(method="csv")
+    return None if isinstance(exported, dict) else exported
 
 
-def widget_from_options(data: dict[str, list[int]]) -> PerspectiveWidget:
-    return PerspectiveWidget(data, **options)
+def table(client: Client) -> Table:
+    return client.table({"a": [1]}, name="a", index=["a"])
 
 
-def unknown_keyword(data: dict[str, list[int]]) -> PerspectiveWidget:
-    return PerspectiveWidget(data, group_bye=["a"])  # pyright: ignore[reportCallIssue]
+def load_server(viewer: PerspectiveViewer, server: Server) -> None:
+    viewer.load(server)  # pyright: ignore[reportArgumentType]
+
+
+def sources(client: Client, table: Table) -> PerspectiveViewer:
+    return PerspectiveViewer(client, table, {"a": [1]}, workspace=workspace)
+
+
+def unknown_option() -> None:
+    PerspectiveViewer({"a": [1]}, plugin="Y Bar")  # pyright: ignore[reportCallIssue]
+
+
+def saved(viewer: PerspectiveViewer) -> PerspectiveViewer:
+    return PerspectiveViewer(workspace=viewer.save_workspace())
+
+
+def invalid_workspace() -> None:
+    PerspectiveViewer(workspace={"panels": []})  # pyright: ignore[reportArgumentType]
+
+
+def invalid_config(viewer: PerspectiveViewer) -> None:
+    viewer.restore({"group_by": "State"})  # pyright: ignore[reportArgumentType]
+
+
+async def wrong_reply(viewer: PerspectiveViewer) -> int:
+    return await viewer.add_panel({"table": "a"})  # pyright: ignore[reportReturnType]
+
+
+def not_awaited(viewer: PerspectiveViewer) -> str:
+    return viewer.add_panel({"table": "a"})  # pyright: ignore[reportReturnType]

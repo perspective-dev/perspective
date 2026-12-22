@@ -12,7 +12,6 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::str::FromStr;
 
 use futures::future::LocalBoxFuture;
 use perspective_js::utils::ApiError;
@@ -24,76 +23,12 @@ use super::client::protocol::{FunctionDef, ToolDef};
 use super::docs::{DocsBundle, DocsCell};
 use super::host_tools::{HostTool, HostTools};
 use super::sandbox::AgentSandbox;
-use crate::config::{Alignment, ColumnConfigSchema, ControlSpec};
+use crate::config::{Alignment, ColumnConfigSchema, ControlSpec, Entitlement};
 use crate::custom_elements::viewer::PerspectiveViewerElement;
 use crate::queries::{
     get_column_config_schema, get_plugin_config_schema, get_viewer_config, validate_expr,
 };
 use crate::workspace::{Panel, PanelId};
-
-/// Host-grantable access classes (`agentConfig({entitlements})`). A tool
-/// whose entitlement is withheld is neither advertised nor dispatchable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Entitlement {
-    ReadView,
-    ConfigureView,
-    ManageLayout,
-    ReadDocs,
-    ExecuteCode,
-    HostTools,
-
-    // TODO(texodus): unused
-    ReadData,
-}
-
-impl Entitlement {
-    /// Every entitlement a host can grant by name, in canonical order.
-    pub const ALL: [Self; 6] = [
-        Self::ReadView,
-        Self::ConfigureView,
-        Self::ManageLayout,
-        Self::ReadDocs,
-        Self::ExecuteCode,
-        Self::ReadData,
-    ];
-
-    /// The default grant: everything except code execution and raw data access.
-    pub fn default_set() -> Vec<Self> {
-        vec![
-            Self::ReadView,
-            Self::ConfigureView,
-            Self::ManageLayout,
-            Self::ReadDocs,
-        ]
-    }
-
-    /// The `agentConfig({entitlements})` name of this entitlement.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::ReadView => "read_view",
-            Self::ConfigureView => "configure_view",
-            Self::ManageLayout => "manage_layout",
-            Self::ReadDocs => "read_docs",
-            Self::ExecuteCode => "execute_code",
-            Self::HostTools => "host_tools",
-            Self::ReadData => "read_data",
-        }
-    }
-}
-
-impl FromStr for Entitlement {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|x| x.as_str() == value)
-            .ok_or_else(|| {
-                let valid = Self::ALL.map(|x| x.as_str()).join(", ");
-                format!("Unknown entitlement `{value}` - valid entitlements: {valid}")
-            })
-    }
-}
 
 /// The host's entitlement grant, which the user may narrow but never widen.
 pub struct EntitlementGrant(Vec<(Entitlement, bool)>);

@@ -86,10 +86,17 @@ include = [
     { path = "perspective/widget/static/perspective-anywidget.js", format = "wheel" },
     { path = "perspective/widget/static/perspective-anywidget.css", format = "wheel" },
     { path = "perspective/types.py", format = "wheel" },
+    { path = "perspective/perspective.pyi", format = "wheel" },
+    { path = "perspective/widget/_calls.py", format = "wheel" },
 ]
 
 [tool.pyright]
-include = ["perspective/types.py", "perspective/tests/typegen"]
+include = [
+    "perspective/perspective.pyi",
+    "perspective/tests/typegen",
+    "perspective/types.py",
+    "perspective/widget",
+]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
 reportUnnecessaryTypeIgnoreComment = "error"

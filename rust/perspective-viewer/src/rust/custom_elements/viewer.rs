@@ -97,6 +97,26 @@ extern "C" {
     #[wasm_bindgen(typescript_type = "SaveWorkspaceOptions")]
     pub type JsSaveWorkspaceOptions;
 
+    /// `resize()` options dict (`{ dimensions?: { width, height } }`).
+    #[wasm_bindgen(typescript_type = "ResizeOptions")]
+    pub type JsResizeOptions;
+
+    /// `resetThemes()` argument: the theme names to offer.
+    #[wasm_bindgen(typescript_type = "string[]")]
+    pub type JsThemeNames;
+
+    /// `agentConfig()` argument.
+    #[wasm_bindgen(typescript_type = "AgentConfig")]
+    pub type JsAgentConfig;
+
+    /// `getRenderStats()` return.
+    #[wasm_bindgen(typescript_type = "RenderTimerStats | null")]
+    pub type JsRenderTimerStats;
+
+    /// `getActivePanel()` return.
+    #[wasm_bindgen(typescript_type = "string | null")]
+    pub type JsPanelName;
+
     /// `save()` return: a single-panel config.
     #[wasm_bindgen(typescript_type = "ViewerConfig")]
     pub type JsViewerConfig;
@@ -156,17 +176,6 @@ ts_promise! {
 struct MenuPoint {
     x: f64,
     y: f64,
-}
-
-#[derive(serde::Deserialize, Default)]
-struct ResizeOptions {
-    dimensions: Option<ResizeDimensions>,
-}
-
-#[derive(serde::Deserialize, Clone, Copy)]
-struct ResizeDimensions {
-    width: f64,
-    height: f64,
 }
 
 /// Leniently deserialize an optional JS options dict into a serde struct,
@@ -489,9 +498,11 @@ impl PerspectiveViewerElement {
                 if let Ok(Some(client)) =
                     try_from_js_option::<perspective_js::Client>(table.clone())
                 {
-                    self.workspace
+                    let registered = self
+                        .workspace
                         .set_default_client(client.get_client().clone());
-                    return Ok(ApiFuture::new(async { Ok(()) }));
+
+                    return Ok(ApiFuture::new(async { registered }));
                 }
 
                 let panel = self.workspace.reserved_panel().unwrap_or_else(|| {
@@ -524,6 +535,7 @@ impl PerspectiveViewerElement {
         enum Discard {
             Unclaimed(Panel),
             Evicted(Panel),
+            Rejected(ApiError, Option<Box<Discard>>),
         }
 
         let table_known = matches!(
@@ -561,7 +573,7 @@ impl PerspectiveViewerElement {
 
                                     let client = table.get_client().await;
                                     let inner_client = client.get_client().clone();
-                                    workspace.set_default_client(inner_client.clone());
+                                    workspace.set_default_client(inner_client.clone())?;
                                     let name = table.get_name().await;
                                     tracing::debug!(
                                         "Loading {:.0} rows from `Table` {}",
@@ -648,8 +660,14 @@ impl PerspectiveViewerElement {
                                         None
                                     };
 
-                                    workspace.set_default_client(client.get_client().clone());
-                                    Ok(discard)
+                                    match workspace.set_default_client(client.get_client().clone())
+                                    {
+                                        Ok(()) => Ok(discard),
+                                        Err(error) => Ok(Some(Discard::Rejected(
+                                            error,
+                                            discard.map(Box::new),
+                                        ))),
+                                    }
                                 } else {
                                     Err(ApiError::new("Invalid argument"))
                                 }
@@ -673,6 +691,15 @@ impl PerspectiveViewerElement {
                         Ok(Some(Discard::Evicted(panel))) => {
                             eject_panel(panel, Disposal::Resolve).await?;
                             Err(ApiError::new(CREATE_REQUIRES_TABLE))
+                        },
+                        Ok(Some(Discard::Rejected(error, discard))) => {
+                            if let Some(Discard::Unclaimed(panel) | Discard::Evicted(panel)) =
+                                discard.map(|x| *x)
+                            {
+                                eject_panel(panel, Disposal::Reject).await?;
+                            }
+
+                            Err(error)
                         },
                         Ok(None) => Ok(None),
                     }
@@ -960,12 +987,11 @@ impl PerspectiveViewerElement {
     /// const {virtual_fps, actual_fps} = await viewer.getRenderStats();
     /// ```
     #[wasm_bindgen]
-    pub fn getRenderStats(&self, options: Option<JsPanelOptions>) -> ApiResult<JsValue> {
+    pub fn getRenderStats(&self, options: Option<JsPanelOptions>) -> ApiResult<JsRenderTimerStats> {
         let PanelOptions { panel: name } = parse_options(options)?;
         let panel = self.resolve_panel(name)?;
-        Ok(JsValue::from_serde_ext(
-            &panel.renderer.render_timer().get_stats(),
-        )?)
+        let stats = JsValue::from_serde_ext(&panel.renderer.render_timer().get_stats())?;
+        Ok(stats.unchecked_into())
     }
 
     /// Flush any pending modifications to this `<perspective-viewer>`.  Since
@@ -1613,7 +1639,7 @@ impl PerspectiveViewerElement {
     /// await viewer.resize({dimensions: {width: 800, height: 600}})
     /// ```
     #[wasm_bindgen]
-    pub fn resize(&self, options: Option<JsValue>) -> ApiFuture<()> {
+    pub fn resize(&self, options: Option<JsResizeOptions>) -> ApiFuture<()> {
         let opts: ResizeOptions = options
             .map(|v| v.into_serde_ext())
             .transpose()
@@ -1819,7 +1845,7 @@ impl PerspectiveViewerElement {
     /// viewer.resetThemes(["Pro Light", "Pro Dark"])
     /// ```
     #[wasm_bindgen]
-    pub fn resetThemes(&self, themes: Option<Box<[JsValue]>>) -> ApiFuture<()> {
+    pub fn resetThemes(&self, themes: Option<JsThemeNames>) -> ApiFuture<()> {
         clone!(self.workspace, self.presentation);
         let effect = workspace.effects().guard();
         ApiFuture::new(async move {
@@ -1829,7 +1855,7 @@ impl PerspectiveViewerElement {
             // from JavaScript at all.
             let themes: Option<Vec<String>> = match themes {
                 None => None,
-                Some(themes) => themes.iter().map(|x| x.as_string()).collect(),
+                Some(themes) => Array::from(&themes).iter().map(|x| x.as_string()).collect(),
             };
 
             presentation.reset_themes(themes).await?;
@@ -2039,11 +2065,12 @@ impl PerspectiveViewerElement {
     /// The id of the active panel — the one the settings panel and status-bar
     /// toolbar target — or `null` when the element has zero panels.
     #[wasm_bindgen]
-    pub fn getActivePanel(&self) -> JsValue {
+    pub fn getActivePanel(&self) -> JsPanelName {
         self.workspace
             .active_id()
             .map(|id| JsValue::from_str(id.as_str()))
             .unwrap_or(JsValue::NULL)
+            .unchecked_into()
     }
 
     /// Make the panel with id `name` the active panel, re-targeting the
@@ -2410,7 +2437,7 @@ impl PerspectiveViewerElement {
     /// });
     /// ```
     #[wasm_bindgen(js_name = "agentConfig")]
-    pub fn agent_config(&self, config: JsValue) -> ApiResult<ApiFuture<()>> {
+    pub fn agent_config(&self, config: JsAgentConfig) -> ApiResult<ApiFuture<()>> {
         let runtime = AgentRuntime::new(&config, self.clone())?;
         let agent = self.presentation.agent.clone();
         agent.configure(runtime);
@@ -2432,25 +2459,19 @@ impl PerspectiveViewerElement {
     /// await viewer.agentPrompt("Show me sales by region as a bar chart");
     /// ```
     #[wasm_bindgen(js_name = "agentPrompt")]
-    pub fn agent_prompt(&self, prompt: String) -> js_sys::Promise {
+    pub fn agent_prompt(&self, prompt: String) -> ApiFuture<String> {
         let presentation = self.presentation.clone();
-        let fut = ApiFuture::new(async move {
-            Ok(JsValue::from(presentation.agent.run_prompt(prompt).await?))
-        });
-
-        js_sys::Promise::from(fut)
+        ApiFuture::new(async move { presentation.agent.run_prompt(prompt).await })
     }
 
     /// Clear the agent's conversation (history and chat transcript), keeping
     /// its configuration. Cancels any in-flight turn.
     #[wasm_bindgen(js_name = "agentReset")]
-    pub fn agent_reset(&self) -> js_sys::Promise {
+    pub fn agent_reset(&self) -> ApiFuture<()> {
         let presentation = self.presentation.clone();
-        let fut = ApiFuture::new(async move {
+        ApiFuture::new(async move {
             presentation.agent.reset().await;
-            Ok(JsValue::UNDEFINED)
-        });
-
-        js_sys::Promise::from(fut)
+            Ok(())
+        })
     }
 }

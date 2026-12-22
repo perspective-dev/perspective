@@ -37,7 +37,7 @@ import type {
 } from "../transport/protocol.ts";
 import { viewToColumnDataMap } from "../data/view-reader.ts";
 import { TILE_SOURCES, type TileSourceSpec } from "../map/tile-source.ts";
-import { loadFontDeduped } from "./font-loader.ts";
+import { loadThemeFonts } from "./font-loader.ts";
 import { installSessionHost } from "./session-host.ts";
 import { bind_plugin_utils } from "../plugin_utils.ts";
 import { deferIfDraining, unregister } from "../render/scheduler.ts";
@@ -880,7 +880,7 @@ async function bootstrapWorker(
     // Register every `@font-face` the host found in its document so
     // Canvas2D `ctx.font` lookups inside this worker resolve correctly.
     if (msg.fontFaces?.length) {
-        await Promise.all(msg.fontFaces.map(loadFontDeduped));
+        await loadThemeFonts(msg.fontFaces, msg.themeVars);
     }
 
     const proxyPort = msg.proxyPort;

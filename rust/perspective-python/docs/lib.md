@@ -42,7 +42,7 @@ current screen, this runtime mode allows _ludicrously-sized_ datasets with
 instant-load after they've been manifest on the server (at the expense of
 network latency on UI interaction).
 
-The included `PerspectiveWidget` allows running such a viewer in
+The included `PerspectiveViewer` allows running such a viewer in
 [JupyterLab](https://jupyterlab.readthedocs.io/en/stable/) in either server or
 client (via WebAssembly) mode, and the included `PerspectiveTornadoHandler`
 makes it simple to extend a Tornado server with virtual Perspective support.
@@ -50,7 +50,7 @@ makes it simple to extend a Tornado server with virtual Perspective support.
 The `perspective` module exports several tools:
 
 - `Server` the constructor for a new isntance of the Perspective data engine.
-- The `perspective.widget` module exports `PerspectiveWidget`, the JupyterLab
+- The `perspective.widget` module exports `PerspectiveViewer`, the JupyterLab
   widget for interactive visualization in a notebook cell.
 - The `perspective.handlers` modules exports web frameworks handlers that
   interface with a `perspective-client` in JavaScript.

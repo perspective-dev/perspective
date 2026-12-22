@@ -75,5 +75,7 @@ target/
 dist-gh-pages
 rust/perspective-python/perspective/widget/static
 rust/perspective-python/perspective/types.py
+rust/perspective-python/perspective/perspective.pyi
+rust/perspective-python/perspective/widget/_calls.py
 docs/static/projects
 docs/static/data

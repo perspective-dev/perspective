@@ -31,6 +31,7 @@ include = [
     "README.md",
     "./package.json",
     "perspective/**/*.py",
+    "perspective/perspective.pyi",
     "perspective/templates",
     "perspective/tests/**/*.arrow",
     "perspective/widget/static/perspective-anywidget.js",
