@@ -32,7 +32,7 @@ use wasm_bindgen::prelude::*;
         }
 
         const names = Object.getOwnPropertyNames(proto);
-        for (const key of names) {
+        for (const key of names.filter((x) => x !== "constructor")) {
             if ('get' in Object.getOwnPropertyDescriptor(proto, key)) {
                 Object.defineProperty(x.prototype, key, {
                     get: function() {

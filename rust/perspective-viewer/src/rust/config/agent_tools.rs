@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer, Unexpected, Visitor};
 use serde_json::{Map, Value};
 
-/// A host agent tool the viewer runs itself, by fetching a URL built from the
+/// An agent tool the viewer runs itself, by fetching a URL built from the
 /// model's arguments.
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 pub struct AgentRequestTool {
@@ -28,6 +28,15 @@ pub struct AgentRequestTool {
     /// provider verbatim.
     #[serde(default)]
     pub parameters: Option<Map<String, Value>>,
+
+    /// The entitlement that grants this tool, which is always offered without
+    /// one.
+    #[serde(default)]
+    pub entitlement: Option<String>,
+
+    /// Whether `entitlement` is only granted when `agentConfig()` names it.
+    #[serde(default)]
+    pub opt_in: Option<bool>,
 
     /// How the viewer makes the request.
     pub request: AgentRequest,

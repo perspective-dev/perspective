@@ -177,7 +177,7 @@ runs:
           uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
           if: ${{ inputs.rust == 'true' && inputs.arch != 'aarch64' }}
           with:
-              toolchain: nightly-2026-01-01
+              toolchain: nightly-2026-11-14
               targets: wasm32-unknown-unknown
               components: rustfmt, clippy, rust-src
 
@@ -185,7 +185,7 @@ runs:
           uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
           if: ${{ inputs.rust == 'true' && inputs.arch == 'aarch64' && runner.os == 'macOS' }}
           with:
-              toolchain: nightly-2026-01-01
+              toolchain: nightly-2026-11-14
               targets: aarch64-apple-darwin
               components: rust-src
 
@@ -193,7 +193,7 @@ runs:
           uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
           if: ${{ inputs.rust == 'true' && inputs.arch == 'aarch64' && runner.os == 'Linux' }}
           with:
-              toolchain: nightly-2026-01-01
+              toolchain: nightly-2026-11-14
               targets: aarch64-unknown-linux-gnu
               components: rust-src
 

@@ -13,11 +13,13 @@ until you configure a model:
 
 ```javascript
 import { providers } from "@perspective-dev/viewer";
+import docs from "@perspective-dev/viewer/dist/docs/perspective-docs.json" with { type: "json" };
 
 const viewer = document.querySelector("perspective-viewer");
 viewer.agentConfig({
     ...providers.anthropic,
     apiKey: "sk-ant-...",
+    docs,
 });
 ```
 

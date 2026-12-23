@@ -64,7 +64,8 @@ Consider before granting `execute_code`:
 - Row data stays in the browser. The model sees each table's schema and row
   count, plus anything the script writes with `psp.log()` or `console.log()`.
 - A host page whose Content-Security-Policy forbids `blob:` workers or sandboxed
-  frames blocks scripts. `run_script` then fails with an error naming the
+  frames blocks scripts, and one whose `script-src` forbids `blob:` blocks all
+  of the packaged tools. `run_script` then fails with an error naming the
   policy.
 
 ## The `psp` API

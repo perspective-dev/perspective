@@ -10,13 +10,15 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::cell::OnceCell;
+
 use perspective_js::utils::{ApiError, ApiResult};
 use serde_json::{Map, Value, json};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 use super::client::AbortGuard;
-use super::tools::{ToolError, is_builtin_tool};
+use super::tools::{ToolError, ToolState};
 use super::url_template::UrlTemplate;
 use crate::config::{
     AGENT_REQUEST_FIELDS, AgentRequest, AgentRequestCredentials, AgentRequestMethod,
@@ -26,17 +28,49 @@ const MAX_NAME_LEN: usize = 64;
 const DEFAULT_MAX_LENGTH: usize = 20_000;
 const ERROR_BODY_LENGTH: usize = 500;
 
-/// A host-registered agent tool from `agentConfig({tools})`.
-pub struct HostTool {
-    name: String,
-    description: String,
-    parameters: Value,
-    kind: HostToolKind,
+#[wasm_bindgen(inline_js = r#"
+    export async function import_execute(source) {
+        const blob = new Blob([source], { type: "text/javascript" });
+        const url = URL.createObjectURL(blob);
+        try {
+            const module = await import(/* webpackIgnore: true */ /* @vite-ignore */ url);
+            return module.default;
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+"#)]
+extern "C" {
+    #[wasm_bindgen(catch)]
+    async fn import_execute(source: &str) -> Result<JsValue, JsValue>;
 }
 
-enum HostToolKind {
+/// One agent tool from a `docs` bundle's `tools`.
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+
+    /// The entitlement that grants this tool, which is always offered without
+    /// one.
+    pub entitlement: Option<String>,
+
+    /// Whether the entitlement is only granted by name.
+    pub opt_in: bool,
+
+    kind: ToolKind,
+}
+
+enum ToolKind {
     Execute(js_sys::Function),
+    Module(ModuleTool),
     Request(RequestTool),
+}
+
+/// An `execute` given as the source of an ES module, imported on first call.
+struct ModuleTool {
+    source: String,
+    execute: OnceCell<js_sys::Function>,
 }
 
 /// A validated `request` tool spec.
@@ -50,41 +84,9 @@ struct RequestTool {
     body_keys: Vec<String>,
 }
 
-/// The `agentConfig({tools})` set, in registration order.
-#[derive(Default)]
-pub struct HostTools(Vec<HostTool>);
-
-impl HostTools {
-    /// Parse and validate an `agentConfig({tools})` value.
-    pub fn from_js(tools: &JsValue) -> ApiResult<Self> {
-        if !tools.is_object() || js_sys::Array::is_array(tools) {
-            return Err(ApiError::from(
-                "`tools` must be an object keyed by tool name",
-            ));
-        }
-
-        js_sys::Object::entries(tools.unchecked_ref())
-            .iter()
-            .map(|entry| {
-                let entry: js_sys::Array = entry.unchecked_into();
-                let name = entry.get(0).as_string().unwrap_or_default();
-                HostTool::from_js(name, &entry.get(1))
-            })
-            .collect::<ApiResult<Vec<_>>>()
-            .map(Self)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &HostTool> {
-        self.0.iter()
-    }
-}
-
-impl HostTool {
-    fn from_js(name: String, spec: &JsValue) -> ApiResult<Self> {
+impl Tool {
+    /// Parse and validate one `tools` entry.
+    pub fn from_js(name: String, spec: &JsValue) -> ApiResult<Self> {
         validate_name(&name).map_err(ApiError::from)?;
         if !spec.is_object() {
             return Err(ApiError::from(format!(
@@ -106,14 +108,6 @@ impl HostTool {
             )));
         }
 
-        let execute = if is_absent(&execute) {
-            None
-        } else {
-            Some(execute.dyn_into::<js_sys::Function>().map_err(|_| {
-                ApiError::from(format!("Tool `{name}`: `execute` must be a function"))
-            })?)
-        };
-
         let parameters = js_sys::Reflect::get(spec, &JsValue::from_str("parameters"))?;
         let parameters = if is_absent(&parameters) {
             json!({ "type": "object", "properties": {} })
@@ -128,54 +122,72 @@ impl HostTool {
                 })?
         };
 
-        let kind = match execute {
-            Some(execute) => HostToolKind::Execute(execute),
-            None => HostToolKind::Request(
+        let entitlement = js_sys::Reflect::get(spec, &JsValue::from_str("entitlement"))?;
+        if !is_absent(&entitlement) && !entitlement.is_string() {
+            return Err(ApiError::from(format!(
+                "Tool `{name}`: `entitlement` must be a string"
+            )));
+        }
+
+        let opt_in = js_sys::Reflect::get(spec, &JsValue::from_str("opt_in"))?.is_truthy();
+        let kind = if is_absent(&execute) {
+            ToolKind::Request(
                 RequestTool::from_js(&request, &parameters)
                     .map_err(|err| ApiError::from(format!("Tool `{name}`: {err}")))?,
-            ),
+            )
+        } else if let Some(source) = execute.as_string() {
+            ToolKind::Module(ModuleTool {
+                source,
+                execute: OnceCell::new(),
+            })
+        } else {
+            ToolKind::Execute(execute.dyn_into().map_err(|_| {
+                ApiError::from(format!(
+                    "Tool `{name}`: `execute` must be a function or the source of a module that \
+                     exports one"
+                ))
+            })?)
         };
 
         Ok(Self {
             name,
             description,
             parameters,
+            entitlement: entitlement.as_string(),
+            opt_in,
             kind,
         })
     }
 
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn description(&self) -> &str {
-        &self.description
-    }
-
-    pub fn parameters(&self) -> &Value {
-        &self.parameters
-    }
-
     /// Run the tool, aborting its `execute` signal or its fetch if this future
     /// is dropped before it settles.
-    pub async fn call(&self, viewer: &JsValue, args: &Value) -> Result<Value, ToolError> {
-        match &self.kind {
-            HostToolKind::Execute(execute) => self.execute(execute, viewer, args).await,
-            HostToolKind::Request(request) => request.call(args).await,
-        }
-    }
-
-    async fn execute(
+    pub async fn call(
         &self,
-        execute: &js_sys::Function,
         viewer: &JsValue,
+        docs: &JsValue,
+        state: &ToolState,
         args: &Value,
     ) -> Result<Value, ToolError> {
+        let execute = match &self.kind {
+            ToolKind::Execute(execute) => execute,
+            ToolKind::Module(module) => module.load().await?,
+            ToolKind::Request(request) => return request.call(args).await,
+        };
+
+        check_arguments(&self.parameters, args).map_err(ToolError)?;
         let controller = web_sys::AbortController::new()?;
         let _guard = AbortGuard(controller.clone());
         let context = js_sys::Object::new();
-        js_sys::Reflect::set(&context, &JsValue::from_str("signal"), &controller.signal())?;
-        js_sys::Reflect::set(&context, &JsValue::from_str("viewer"), viewer)?;
+        for (key, value) in [
+            ("signal", &JsValue::from(controller.signal())),
+            ("viewer", viewer),
+            ("docs", docs),
+            ("state", state.object()),
+            ("closed", &JsValue::from(state.closed())),
+        ] {
+            js_sys::Reflect::set(&context, &JsValue::from_str(key), value)?;
+        }
+
         let args = js_sys::JSON::parse(&args.to_string())?;
         let result = execute.call2(&JsValue::UNDEFINED, &args, &context)?;
         let result = JsFuture::from(js_sys::Promise::resolve(&result)).await?;
@@ -189,6 +201,28 @@ impl HostTool {
                 self.name
             ))
         })
+    }
+}
+
+impl ModuleTool {
+    async fn load(&self) -> Result<&js_sys::Function, ToolError> {
+        if let Some(execute) = self.execute.get() {
+            return Ok(execute);
+        }
+
+        let execute = import_execute(&self.source)
+            .await
+            .map_err(|err| {
+                ToolError(format!(
+                    "The tool's code did not load - the host page's Content-Security-Policy may \
+                     forbid `blob:` scripts: {}",
+                    ToolError::from(err)
+                ))
+            })?
+            .dyn_into::<js_sys::Function>()
+            .map_err(|_| ToolError("The tool's code does not export a function".to_owned()))?;
+
+        Ok(self.execute.get_or_init(|| execute))
     }
 }
 
@@ -399,11 +433,52 @@ fn validate_name(name: &str) -> Result<(), String> {
         Err(format!(
             "Invalid tool name `{name}` - names are 1-{MAX_NAME_LEN} letters, digits, `_` or `-`"
         ))
-    } else if is_builtin_tool(name) {
-        Err(format!(
-            "Tool name `{name}` is reserved by a built-in agent tool"
-        ))
     } else {
         Ok(())
+    }
+}
+
+/// Check that `args` has every required property of `parameters`, and that
+/// each one present has its declared `type`.
+fn check_arguments(parameters: &Value, args: &Value) -> Result<(), String> {
+    let args = args
+        .as_object()
+        .ok_or_else(|| "Arguments must be a JSON object".to_owned())?;
+
+    let required = parameters["required"].as_array().into_iter().flatten();
+    for name in required.filter_map(Value::as_str) {
+        if args.get(name).is_none_or(Value::is_null) {
+            return Err(format!("Missing argument `{name}`"));
+        }
+    }
+
+    for (name, value) in args.iter().filter(|(_, x)| !x.is_null()) {
+        let types = match &parameters["properties"][name]["type"] {
+            Value::String(x) => vec![x.as_str()],
+            Value::Array(xs) => xs.iter().filter_map(Value::as_str).collect(),
+            _ => continue,
+        };
+
+        if !types.iter().any(|x| has_type(value, x)) {
+            return Err(format!(
+                "Argument `{name}` must be of type {}, not `{value}`",
+                types.join(" or ")
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn has_type(value: &Value, name: &str) -> bool {
+    match name {
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "number" => value.is_number(),
+        "integer" => value.as_f64().is_some_and(|x| x.fract() == 0.0),
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "null" => value.is_null(),
+        _ => true,
     }
 }

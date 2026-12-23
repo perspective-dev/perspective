@@ -20,6 +20,11 @@ import {
 } from "lightningcss";
 
 import { createRequire } from "node:module";
+import {
+    NUDGE,
+    PANEL,
+    TOOL_DEFINITIONS,
+} from "./src/agent/tool_definitions.mjs";
 
 const INHERIT = {
     stdio: "inherit",
@@ -129,7 +134,7 @@ const DOCS_DTS_FILES = [
 
 const DOCS_MERGE_UNDER = 500;
 const DOCS_SPLIT_OVER = 2500;
-const DOCS_RAW_BUDGET = 250_000;
+const DOCS_RAW_BUDGET = 360_000;
 
 function repoPath(file) {
     return path.relative(path.resolve("../.."), path.resolve(file));
@@ -357,57 +362,171 @@ function normalizeChunks(chunks) {
     return out;
 }
 
-// JSON Schemas (draft 2020-12) for tool parameters, emitted from the Rust
-// config types by `rust/metadata` (`generate_json_schemas`) into the cargo
-// target dir — an intermediate, read only here and bundled into
-// `dist/docs/perspective-docs.json`.
-const TOOL_SCHEMA_TYPES = [
-    ["ViewerConfigUpdate", "../target/json_schema/ViewerConfigUpdate.json"],
-    ["ViewerConfigInitial", "../target/json_schema/ViewerConfigInitial.json"],
-    [
-        "WorkspaceConfigUpdate",
-        "../target/json_schema/WorkspaceConfigUpdate.json",
-    ],
-];
+// JSON Schemas (draft 2020-12) of the config types tool parameters embed,
+// emitted by `rust/metadata` (`generate_json_schemas`).
+const TOOL_SCHEMA_DIR = "../target/json_schema";
 
-// Read each tool schema and check it is valid draft 2020-12 — the draft the
-// Anthropic API enforces on tool `input_schema`, rejecting the WHOLE request
-// otherwise. `validateSchema` checks the schema against the 2020-12
-// meta-schema; `compile` additionally resolves every `$ref`. Formats are
-// annotations here (schemars emits e.g. `uint32`), so they are not validated.
-async function buildToolSchemas(missing) {
+const PREAMBLE_FILE = "./src/agent/preamble.md";
+
+const TOOL_SOURCE_DIR = "./src/agent/tools";
+
+const DEFS_PREFIX = "#/$defs/";
+
+// Visit every object nested in `node`.
+function visitObjects(node, visit) {
+    if (Array.isArray(node)) {
+        node.forEach((x) => visitObjects(x, visit));
+    } else if (node !== null && typeof node === "object") {
+        visit(node);
+        Object.values(node).forEach((x) => visitObjects(x, visit));
+    }
+}
+
+// Point every root self-reference under `node` at `target`, returning
+// whether there were any.
+function retargetRootRefs(node, target) {
+    let found = false;
+    visitObjects(node, (x) => {
+        if (x.$ref === "#") {
+            x.$ref = target;
+            found = true;
+        }
+    });
+
+    return found;
+}
+
+// The subset of `defs` that `root` references, directly or through another
+// definition.
+function reachableDefs(root, defs) {
+    const reachable = new Set();
+    const collect = (node) =>
+        visitObjects(node, ({ $ref }) => {
+            if (typeof $ref !== "string" || !$ref.startsWith(DEFS_PREFIX)) {
+                return;
+            }
+
+            const name = $ref.slice(DEFS_PREFIX.length);
+            if (name in defs && !reachable.has(name)) {
+                reachable.add(name);
+                collect(defs[name]);
+            }
+        });
+
+    collect(root);
+    return Object.fromEntries(
+        Object.entries(defs).filter(([name]) => reachable.has(name)),
+    );
+}
+
+// The `parameters` of a tool taking a `config` argument of the type
+// `schema`, with its `$defs` moved to the root where their references
+// resolve, `require` added to its required fields and `omit` withheld.
+function configParameters(
+    { schema: type, description, panel, require = [], omit = [] },
+    root,
+) {
+    const { $defs, $schema, title, ...original } = structuredClone(root);
+    const config = structuredClone(original);
+    for (const field of omit) {
+        delete config.properties[field];
+    }
+
+    const required = [...new Set([...(config.required ?? []), ...require])];
+    config.required = required.filter((x) => !omit.includes(x));
+    if (config.required.length === 0) {
+        delete config.required;
+    }
+
+    config.description = description;
+    const defs = { ...$defs };
+    const target = `${DEFS_PREFIX}${type}`;
+    if (retargetRootRefs([config, defs], target)) {
+        retargetRootRefs(original, target);
+        defs[type] = original;
+    }
+
+    const reachable = reachableDefs(config, defs);
+    return {
+        type: "object",
+        properties: { config, ...(panel && { panel: PANEL }) },
+        required: ["config"],
+        ...(Object.keys(reachable).length > 0 && { $defs: reachable }),
+    };
+}
+
+// One tool's implementation as the source of a self-contained ES module whose
+// default export is its `execute`.
+async function bundleTool(name) {
+    const plugin = "@perspective-dev/esbuild-plugin/build.js";
+    const { build } = createRequire(import.meta.resolve(plugin))("esbuild");
+    const { outputFiles } = await build({
+        entryPoints: [`${TOOL_SOURCE_DIR}/${name}.mjs`],
+        bundle: true,
+        write: false,
+        format: "esm",
+        target: "es2022",
+        minify: true,
+        legalComments: "none",
+        loader: { ".html": "text", ".worker.js": "text" },
+        footer: { js: `//# sourceURL=perspective-agent/${name}.js` },
+    });
+
+    return outputFiles[0].text;
+}
+
+// Each tool's definition with its bundled `execute`, its parameters checked to
+// be valid draft 2020-12 - the draft the Anthropic API enforces on tool
+// `input_schema`, rejecting the WHOLE request otherwise. `validateSchema`
+// checks the schema against the 2020-12 meta-schema; `compile` additionally
+// resolves every `$ref`. Formats are annotations here (schemars emits e.g.
+// `uint32`), so they are not validated.
+async function buildToolDefinitions(missing) {
     const { default: Ajv2020 } = await import("ajv/dist/2020.js");
-    const schemas = {};
-    for (const [type, path] of TOOL_SCHEMA_TYPES) {
-        if (!fs.existsSync(path)) {
-            missing.push(
-                `${path} (${type} tool schema; run the metadata build)`,
-            );
-            continue;
+    const tools = {};
+    for (const [name, definition] of Object.entries(TOOL_DEFINITIONS)) {
+        const { description, entitlement, opt_in, config } = definition;
+        let { parameters } = definition;
+        if (config) {
+            const file = `${TOOL_SCHEMA_DIR}/${config.schema}.json`;
+            if (!fs.existsSync(file)) {
+                missing.push(
+                    `${file} (\`${name}\` tool schema; run the metadata build)`,
+                );
+                continue;
+            }
+
+            const root = JSON.parse(fs.readFileSync(file, "utf8"));
+            parameters = configParameters(config, root);
         }
 
-        const schema = JSON.parse(fs.readFileSync(path, "utf8"));
         const ajv = new Ajv2020({ strict: false, validateFormats: false });
-        if (!ajv.validateSchema(schema)) {
+        if (!ajv.validateSchema(parameters)) {
             throw new Error(
-                `${path}: not a valid JSON Schema 2020-12: ${ajv.errorsText(ajv.errors)}`,
+                `\`${name}\` tool: not a valid JSON Schema 2020-12: ${ajv.errorsText(ajv.errors)}`,
             );
         }
 
         try {
-            ajv.compile(schema);
+            ajv.compile(parameters);
         } catch (e) {
-            throw new Error(`${path}: ${e.message}`);
+            throw new Error(`\`${name}\` tool: ${e.message}`);
         }
 
-        schemas[type] = schema;
+        tools[name] = {
+            description,
+            parameters,
+            entitlement,
+            opt_in,
+            execute: await bundleTool(name),
+        };
     }
 
-    return schemas;
+    return tools;
 }
 
 /// Build the `dist/docs/perspective-docs.json` agent metadata bundle
-/// (`{schemas, chunks}`). Returns summary stats.
+/// (`{preamble, nudge, tools, chunks}`). Returns summary stats.
 ///
 /// Every input is required: a missing file or scoped declaration (e.g. a
 /// generated type renamed in Rust but not here) fails the build rather than
@@ -443,15 +562,20 @@ export async function buildDocsCorpus() {
         }
     }
 
-    const schemas = await buildToolSchemas(missing);
+    const tools = await buildToolDefinitions(missing);
     if (missing.length > 0) {
         throw new Error(
-            `docs corpus: ${missing.length} input(s) missing - update DOCS_DTS_FILES / TOOL_SCHEMA_TYPES / DOCS_SUBTREES in tools.mjs:\n${missing.map((x) => `  ${x}`).join("\n")}`,
+            `docs corpus: ${missing.length} input(s) missing - update DOCS_DTS_FILES / DOCS_SUBTREES in tools.mjs or src/agent/tool_definitions.mjs:\n${missing.map((x) => `  ${x}`).join("\n")}`,
         );
     }
 
     const corpus = normalizeChunks(chunks);
-    const bundle = { schemas, chunks: corpus };
+    const bundle = {
+        preamble: fs.readFileSync(PREAMBLE_FILE, "utf8").trimEnd(),
+        nudge: NUDGE,
+        tools,
+        chunks: corpus,
+    };
     const json = JSON.stringify(bundle);
     if (json.length > DOCS_RAW_BUDGET) {
         console.warn(
