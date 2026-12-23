@@ -242,8 +242,8 @@ function copyDocsBundle() {
         fs.copyFileSync(docs_bundle, path.join(DIST, "perspective-docs.json"));
     } else {
         console.warn(
-            "No perspective-docs.json; the agent's `search_docs` tool will " +
-                "be unavailable until `@perspective-dev/viewer` is built.",
+            "No perspective-docs.json; the agent will have no instructions, " +
+                "tools or docs until `@perspective-dev/viewer` is built.",
         );
     }
 }

@@ -16,6 +16,7 @@
 //! The format is pinned by the `test/js/agent/` specs, which assert these
 //! exact shapes against a scripted fake engine.
 
+use perspective_js::utils::{ApiError, ApiResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -86,6 +87,8 @@ pub struct ToolDef<'a> {
 #[derive(Serialize)]
 pub struct FunctionDef<'a> {
     pub name: &'a str,
+
+    #[serde(skip_serializing_if = "str::is_empty")]
     pub description: &'a str,
     pub parameters: Value,
 }
@@ -124,6 +127,29 @@ pub struct ChatChoice {
 pub struct ChatChunk {
     #[serde(default)]
     pub choices: Vec<ChunkChoice>,
+
+    /// A failure after the response began, when its HTTP status is already
+    /// 200.
+    #[serde(default)]
+    error: Option<Value>,
+}
+
+impl ChatChunk {
+    /// Parse one frame, where one that carries an `error` is an `Err`.
+    pub fn parse(text: &str) -> ApiResult<Self> {
+        let chunk: Self = serde_json::from_str(text)
+            .map_err(|x| ApiError::from(format!("Malformed completion chunk: {x}")))?;
+
+        match &chunk.error {
+            None => Ok(chunk),
+            Some(error) => Err(ApiError::from(
+                error["message"]
+                    .as_str()
+                    .or(error.as_str())
+                    .map_or_else(|| error.to_string(), str::to_owned),
+            )),
+        }
+    }
 }
 
 #[derive(Deserialize)]

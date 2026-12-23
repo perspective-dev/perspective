@@ -106,7 +106,15 @@ impl OpKind {
             return false;
         };
 
-        let is_merged = x.options == y.options;
+        let ((missing, errors, toggles), later) = (x.options, y.options);
+        let is_config = |call: &Rc<RestoreCall>| {
+            let update = call.update.borrow();
+            update.table.is_missing() && update.settings.is_missing()
+        };
+
+        let is_merged = (missing, errors) == (later.0, later.1)
+            && (toggles == later.2 || !toggles && y.calls.borrow().iter().all(is_config));
+
         if is_merged {
             x.calls.borrow_mut().append(&mut y.calls.borrow_mut());
         }
@@ -187,14 +195,17 @@ impl OpCtx {
     /// pointless: a `load()` abandons for ANY later `load()`, a restore's
     /// rebind only for one already known to carry a `Table`.
     pub fn is_superseded(&self) -> bool {
+        self.is_replaced() || self.kind_is_load && self.queue.has_queued_load()
+    }
+
+    /// Whether a `load()` known to carry a `Table` was submitted since this op
+    /// began.
+    pub fn is_replaced(&self) -> bool {
         self.queue
             .entries
             .borrow()
             .iter()
-            .any(|later| match later.kind {
-                OpKind::Load { table_known } => self.kind_is_load || table_known,
-                _ => false,
-            })
+            .any(|later| matches!(later.kind, OpKind::Load { table_known: true }))
     }
 }
 

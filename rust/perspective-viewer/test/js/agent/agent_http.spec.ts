@@ -57,6 +57,17 @@ async function scripted_route(page, script, calls) {
             await new Promise(() => {});
         }
 
+        if (step.sse) {
+            await route.fulfill({
+                status: 200,
+                headers: CORS_HEADERS,
+                contentType: "text/event-stream",
+                body: step.sse,
+            });
+
+            return;
+        }
+
         if (step.status) {
             await route.fulfill({
                 status: step.status,
@@ -142,6 +153,9 @@ test.describe("llm-agent http transport", () => {
                 url: `${base_url}/chat/completions`,
                 apiKey: "test-key",
                 model: "fake-model",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
             });
 
             const answer = await viewer.agentPrompt("Show me sales by state");
@@ -248,6 +262,9 @@ test.describe("llm-agent http transport", () => {
             await viewer.restore({ plugin: "Debug" });
             viewer.agentConfig({
                 url: `${base_url}/chat/completions`,
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
             });
 
             let error;
@@ -311,7 +328,6 @@ test.describe("llm-agent http transport", () => {
 
         expect(answer).toEqual("Done.");
         expect(calls[2].body.messages.map((x) => x.role)).toEqual([
-            "system",
             "user",
             "assistant",
             "tool",
@@ -366,10 +382,45 @@ test.describe("llm-agent http transport", () => {
         await expect(log.locator("#chat_retry_button")).toHaveCount(0);
         await expect(log.locator(".chat-user")).toHaveCount(1);
         expect(calls.length).toEqual(3);
-        expect(calls[2].body.messages.map((x) => x.role)).toEqual([
-            "system",
-            "user",
-        ]);
+        expect(calls[2].body.messages.map((x) => x.role)).toEqual(["user"]);
+    });
+
+    test("an error event in a stream shows in the chat log and can be retried", async ({
+        page,
+    }) => {
+        const message =
+            "The number of tokens to keep from the initial prompt is greater than the context length.";
+
+        await scripted_route(
+            page,
+            [
+                {
+                    sse: `event: error\ndata: ${JSON.stringify({ error: { message }, message })}\n\n`,
+                },
+                { text: "Recovered." },
+            ],
+            [],
+        );
+
+        await page.evaluate(async (base_url) => {
+            const viewer = document.querySelector("perspective-viewer");
+            await viewer.restore({ plugin: "Debug", settings: true });
+            viewer.agentConfig({
+                url: `${base_url}/chat/completions`,
+            });
+        }, BASE_URL);
+
+        await openWorkspaceTab(page, "chat");
+        const input = page.locator("perspective-viewer #chat_input");
+        await input.fill("hello");
+        await input.press("Enter");
+
+        const log = page.locator("perspective-viewer #chat_log");
+        await expect(log.locator(".chat-error")).toContainText(message);
+        await log.locator("#chat_retry_button").click();
+        await expect(
+            log.locator(".chat-assistant:not(.chat-pending)"),
+        ).toHaveText("Recovered.");
     });
 
     test("stop aborts an in-flight fetch", async ({ page }) => {

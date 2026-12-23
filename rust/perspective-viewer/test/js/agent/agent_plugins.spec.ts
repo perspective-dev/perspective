@@ -74,6 +74,9 @@ async function listPlugins(page) {
         const viewer = document.querySelector("perspective-viewer");
         viewer.agentConfig({
             name: "webllm",
+            docs: fetch(
+                "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+            ),
             engine: window["__MAKE_ENGINE__"]([
                 { tool: "list_plugins" },
                 { text: "ok" },
@@ -113,7 +116,6 @@ test.describe.skip("llm-agent list_plugins contract", () => {
         // series for `Y Line`, more tooltips for `X/Y Line`.
         expect(by_name["Y Line"].columns.extra_columns).toEqual("Y Axis");
         expect(by_name["X/Y Line"].columns.extra_columns).toEqual("Tooltip");
-        expect(result.columns_are_positional).toContain("roles[i]");
     });
 
     test("reports what group_by and split_by draw, per plugin", async ({
@@ -259,6 +261,9 @@ test.describe("llm-agent aggregation type read-back", () => {
             const viewer = document.querySelector("perspective-viewer");
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     {
                         tool: "set_view_config",
@@ -298,6 +303,9 @@ test.describe("llm-agent aggregation type read-back", () => {
             const viewer = document.querySelector("perspective-viewer");
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     {
                         tool: "set_view_config",

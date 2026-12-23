@@ -14,6 +14,7 @@
 name = "perspective-python"
 version = "5.13.1"
 edition = "2024"
+rust-version = "1.101"
 description = "Interactive data grid, pivot table and charts for large, real-time and streaming datasets, with a Jupyter widget and WebSocket server."
 repository = "https://github.com/perspective-dev/perspective"
 license = "Apache-2.0"

@@ -132,11 +132,6 @@ pub fn sync_update_panels(
             // reused — panels keep their SAVED ids (`saveWorkspace` writes
             // them back; `active`/`masters` and user configs address panels
             // by these names across the round-trip).
-            if let Some(panel) = this.workspace.take_reserved() {
-                panel.renderer.retire_slot();
-                eject_tasks.push(eject_panel(panel, Disposal::Resolve));
-            }
-
             for old in &old_ids {
                 if let Some(panel) = this.workspace.remove_panel(old) {
                     panel.renderer.retire_slot();

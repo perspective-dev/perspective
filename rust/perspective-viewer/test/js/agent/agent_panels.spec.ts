@@ -101,6 +101,9 @@ test.describe("llm-agent workspace tools", () => {
             const table = (await viewer.save()).table;
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     { tool: "list_panels" },
                     {
@@ -138,6 +141,9 @@ test.describe("llm-agent workspace tools", () => {
             const second = await viewer.addPanel({ table });
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     {
                         tool: "set_view_config",

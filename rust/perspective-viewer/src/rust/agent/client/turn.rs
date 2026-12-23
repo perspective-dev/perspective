@@ -22,13 +22,6 @@ use crate::agent::tools::{ToolCtx, tool_definitions, tool_dispatch};
 use crate::config::SystemRole;
 use crate::custom_elements::viewer::PerspectiveViewerElement;
 
-/// Appended (transiently — never committed to the durable transcript) to
-/// the turn's final budgeted request, so the model answers instead of
-/// starting tool work it cannot finish.
-const BUDGET_NUDGE: &str = "This is the final model request of this turn's budget. Do not call \
-                            more tools - answer now with a short summary of what was done and \
-                            what, if anything, remains.";
-
 /// Run one conversational turn, mutating `messages` (system prompt at index
 /// 0, then transcript) in place with everything the model and tools said.
 /// Tool *failures* are fed back to the model as error tool-results so it can
@@ -46,13 +39,21 @@ pub async fn run_turn(
     on_delta: OnDelta<'_>,
 ) -> ApiResult<String> {
     let defs = tool_definitions(ctx);
+    let nudge = ctx
+        .loaded_bundle()
+        .map(|x| x.nudge.as_str())
+        .filter(|x| !x.is_empty());
+
     for turn in 0..max_turns {
         // Each model request streams into a fresh tail — reset the live
         // view so a prior request's partial text does not linger across
         // tool rounds.
         on_delta("", "");
         let nudged;
-        let request_messages: &[ChatMessage] = if turn + 1 == max_turns && max_turns > 1 {
+        let request_messages: &[ChatMessage] = if let Some(nudge) = nudge
+            && turn + 1 == max_turns
+            && max_turns > 1
+        {
             let mut with_nudge = messages.clone();
 
             // Follows the preamble's placement: an engine that rejects a
@@ -61,10 +62,10 @@ pub async fn run_turn(
             // succeed.
             with_nudge.push(match system_role {
                 SystemRole::System => ChatMessage::System {
-                    content: BUDGET_NUDGE.to_owned(),
+                    content: nudge.to_owned(),
                 },
                 SystemRole::User => ChatMessage::User {
-                    content: BUDGET_NUDGE.to_owned(),
+                    content: nudge.to_owned(),
                 },
             });
 

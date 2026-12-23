@@ -113,6 +113,9 @@ async function runAgent(
             const viewer = document.querySelector("perspective-viewer");
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 ...(entitlements ? { entitlements } : {}),
                 engine: window["__MAKE_ENGINE__"](steps),
             });

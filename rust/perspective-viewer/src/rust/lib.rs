@@ -130,7 +130,6 @@ export type * from "../types/RenderTimerStats.d.ts";
 export type * from "../types/PluginConfigDefaultsSlot.d.ts";
 export type * from "../types/ColumnConfigDefaultsSlot.d.ts";
 export type * from "../types/AgentConfigFields.d.ts";
-export type * from "../types/AgentEntitlement.d.ts";
 export type * from "../types/AgentSystemRole.d.ts";
 
 export type ExportData =
@@ -305,7 +304,7 @@ export interface PerspectiveCommandEventDetail {
     context: PerspectiveCommandContext;
 }
 
-/** A host-defined tool the viewer's LLM agent runs by calling `execute`. */
+/** A tool the viewer's LLM agent runs by calling `execute`. */
 export interface AgentFunctionTool {
     /** What the tool does and returns, the only thing the model knows about it. */
     description: string;
@@ -313,11 +312,20 @@ export interface AgentFunctionTool {
     /** A JSON Schema with `"type": "object"` for the arguments, sent to the provider verbatim. */
     parameters?: Record<string, unknown>;
 
-    /** Runs the tool, returning or resolving a JSON-serializable result; a throw is reported to the model. */
-    execute(args: any, context: AgentToolContext): unknown;
+    /** The entitlement that grants this tool, which is always offered without one. */
+    entitlement?: string;
+
+    /** Whether `entitlement` is only granted when `agentConfig()` names it. */
+    opt_in?: boolean;
+
+    /**
+     * Runs the tool, returning or resolving a JSON-serializable result; a throw is reported to the model.
+     * A string is the source of an ES module whose default export is this function.
+     */
+    execute: string | ((args: any, context: AgentToolContext) => unknown);
 }
 
-/** A host-defined tool offered to the viewer's LLM agent through `agentConfig({tools})`. */
+/** A tool offered to the viewer's LLM agent, an entry of `AgentDocs.tools`. */
 export type AgentTool = AgentFunctionTool | AgentRequestTool;
 
 /** What `AgentFunctionTool.execute` receives besides its arguments. */
@@ -325,37 +333,54 @@ export interface AgentToolContext {
     /** Aborts when the agent turn awaiting the call is stopped, reset or reconfigured. */
     signal: AbortSignal;
 
+    /** Aborts when the viewer is deleted. */
+    closed: AbortSignal;
+
     /** The element whose agent made the call. */
     viewer: PerspectiveViewerElement;
+
+    /** The `agentConfig({docs})` object the tool came from. */
+    docs: AgentDocs;
+
+    /** An object every tool call on this viewer shares, kept until it is deleted. */
+    state: Record<string, any>;
 }
 
-/** The `agentConfig({tools})` field: host tools keyed by tool name. */
+/** The agent's tools, keyed by tool name. */
 export type AgentTools = Record<string, AgentTool>;
 
-/** One inline `agentConfig({docs})` entry. */
+/** One entry of the corpus `search_docs` searches. */
 export interface AgentDocsEntry {
     title?: string;
+    path?: string;
     text: string;
 }
 
-/** An `agentConfig({docs})` source: the packaged docs asset in any fetchable form, or inline entries. */
-export type AgentDocsSource =
-    | string
-    | ArrayBuffer
-    | Response
-    | AgentDocsEntry[]
-    | Record<string, unknown>;
+/** The contents of the packaged docs asset. */
+export interface AgentDocs {
+    /** The agent's instructions. */
+    preamble?: string;
+
+    /** The message added to a turn's final model request. */
+    nudge?: string;
+
+    /** Every tool the agent has. */
+    tools?: AgentTools;
+
+    /** The corpus `search_docs` searches. */
+    chunks?: AgentDocsEntry[];
+}
+
+/** An `agentConfig({docs})` source: the packaged docs asset in any fetchable form. */
+export type AgentDocsSource = string | ArrayBuffer | Response | AgentDocs;
 
 /** The `agentConfig()` argument, requiring exactly one of `url` or `engine`. */
 export interface AgentConfig extends AgentConfigFields {
     /** An in-page engine with an OpenAI-compatible `chat.completions.create(request)` method. */
     engine?: object;
 
-    /** What `search_docs` searches and the rich tool parameter schemas come from. */
+    /** The agent's instructions, tools and corpus; `agentConfig()` warns without them. */
     docs?: AgentDocsSource | Promise<AgentDocsSource>;
-
-    /** Host-defined tools offered to the agent alongside its own. */
-    tools?: AgentTools;
 }
 "#;
 

@@ -123,9 +123,12 @@ async function configure(page, script, extra = {}) {
     await page.evaluate(
         async ({ script, extra }) => {
             const viewer = document.querySelector("perspective-viewer");
-            viewer.agentConfig({
+            await viewer.agentConfig({
                 name: "webllm",
                 model: "fake-model",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"](script),
                 ...extra,
             });
@@ -473,11 +476,13 @@ test.describe("llm-agent chat entitlements and reset", () => {
         await openWorkspaceTab(page, "chat");
         await expect(
             page.locator("perspective-viewer .chat-entitlement"),
-        ).toHaveCount(2);
+        ).toHaveCount(4);
 
         expect(await entitlement_states(page)).toEqual([
+            ["read_view", "true"],
             ["configure_view", "true"],
             ["manage_layout", "true"],
+            ["read_docs", "true"],
         ]);
 
         await configure(page, [], {
@@ -496,6 +501,7 @@ test.describe("llm-agent chat entitlements and reset", () => {
         ).toHaveCount(1);
 
         expect(await entitlement_states(page)).toEqual([
+            ["read_view", "true"],
             ["configure_view", "true"],
             ["execute_code", "true"],
         ]);
@@ -601,8 +607,10 @@ test.describe("llm-agent chat entitlements and reset", () => {
         await configure(page, []);
         await expect(chip).toHaveAttribute("aria-pressed", "true");
         expect(await entitlement_states(page)).toEqual([
+            ["read_view", "true"],
             ["configure_view", "true"],
             ["manage_layout", "true"],
+            ["read_docs", "true"],
         ]);
     });
 

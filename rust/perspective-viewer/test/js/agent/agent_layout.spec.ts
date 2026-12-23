@@ -126,6 +126,9 @@ test.describe("llm-agent workspace layout tools", () => {
 
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 maxTurns: 10,
                 engine: window["__MAKE_ENGINE__"]([
                     { tool: "get_workspace" },
@@ -216,6 +219,9 @@ test.describe("llm-agent workspace layout tools", () => {
             const before = (await viewer.saveWorkspace()).layout;
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 maxTurns: 10,
                 engine: window["__MAKE_ENGINE__"]([
                     {
@@ -270,6 +276,9 @@ test.describe("llm-agent workspace layout tools", () => {
             const before = viewer.getPanelNames();
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     { tool: "set_workspace", args: { config: { panels: {} } } },
                     { text: "Could not." },
@@ -293,6 +302,9 @@ test.describe("llm-agent workspace layout tools", () => {
             const table = (await viewer.save()).table;
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 maxTurns: 10,
                 engine: window["__MAKE_ENGINE__"]([
                     {
@@ -359,6 +371,9 @@ test.describe("llm-agent workspace layout tools", () => {
             await viewer.addPanel({ table: "By Region", columns: ["Sales"] });
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     {
                         tool: "set_workspace",
@@ -386,6 +401,9 @@ test.describe("llm-agent workspace layout tools", () => {
             const viewer = document.querySelector("perspective-viewer");
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     {
                         tool: "set_workspace",
@@ -421,6 +439,9 @@ test.describe("llm-agent workspace layout tools", () => {
             await viewer.addPanel({ table, columns: ["Sales"] });
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 engine: window["__MAKE_ENGINE__"]([
                     {
                         tool: "set_workspace",
@@ -457,6 +478,9 @@ test.describe("llm-agent workspace layout tools", () => {
             const viewer = document.querySelector("perspective-viewer");
             viewer.agentConfig({
                 name: "webllm",
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
                 entitlements: ["read_view", "configure_view", "read_docs"],
                 engine: window["__MAKE_ENGINE__"]([{ text: "ok" }]),
             });

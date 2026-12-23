@@ -126,23 +126,28 @@ async function lastToolResult(page) {
 }
 
 test.describe("llm-agent search_docs", () => {
-    test("inline entries act as a searchable data dictionary", async ({
+    test("entries added to the bundle's chunks act as a searchable data dictionary", async ({
         page,
     }) => {
-        const answer = await page.evaluate(async () => {
+        const answer = await page.evaluate(async (url) => {
             const viewer = document.querySelector("perspective-viewer");
+            const bundle = await (await fetch(url)).json();
             viewer.agentConfig({
                 name: "webllm",
-                docs: [
-                    {
-                        title: "Column: Discount",
-                        text: "Discount is a ratio in [0, 1], not a percent.",
-                    },
-                    {
-                        title: "Column: Profit",
-                        text: "Profit is net of returns and discounts.",
-                    },
-                ],
+                docs: {
+                    ...bundle,
+                    chunks: [
+                        ...bundle.chunks,
+                        {
+                            title: "Column: Discount",
+                            text: "Discount is a ratio in [0, 1], not a percent.",
+                        },
+                        {
+                            title: "Column: Profit",
+                            text: "Profit is net of returns and discounts.",
+                        },
+                    ],
+                },
                 engine: window["__MAKE_ENGINE__"]([
                     {
                         tool: "search_docs",
@@ -153,7 +158,7 @@ test.describe("llm-agent search_docs", () => {
             });
 
             return await viewer.agentPrompt("What units is Discount in?");
-        });
+        }, BUNDLE);
 
         expect(answer).toEqual("Discount is a 0-1 ratio.");
         const tool_result = await lastToolResult(page);
@@ -164,17 +169,25 @@ test.describe("llm-agent search_docs", () => {
     test("a fetch() Response source resolves lazily and searches", async ({
         page,
     }) => {
+        const { tools } = await page.evaluate(
+            async (url) => await (await fetch(url)).json(),
+            BUNDLE,
+        );
+
         await page.route("https://fake-docs.example/**", (route) =>
             route.fulfill({
                 status: 200,
                 headers: { "access-control-allow-origin": "*" },
                 contentType: "application/json",
-                body: JSON.stringify([
-                    {
-                        title: "Aggregates",
-                        text: "The aggregates field maps column names to aggregate functions like sum and avg.",
-                    },
-                ]),
+                body: JSON.stringify({
+                    tools: { search_docs: tools.search_docs },
+                    chunks: [
+                        {
+                            title: "Aggregates",
+                            text: "The aggregates field maps column names to aggregate functions like sum and avg.",
+                        },
+                    ],
+                }),
             }),
         );
 
@@ -196,7 +209,7 @@ test.describe("llm-agent search_docs", () => {
         expect(await lastToolResult(page)).toContain("aggregate functions");
     });
 
-    test("a failed docs source surfaces as a tool-result error", async ({
+    test("a failed docs source rejects agentConfig() and leaves the agent without tools", async ({
         page,
     }) => {
         await page.route("https://fake-docs.example/**", (route) =>
@@ -207,23 +220,28 @@ test.describe("llm-agent search_docs", () => {
             }),
         );
 
-        await page.evaluate(async () => {
+        const { error, answer, request } = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer");
-            viewer.agentConfig({
-                name: "webllm",
-                docs: fetch("https://fake-docs.example/docs.json"),
-                engine: window["__MAKE_ENGINE__"]([
-                    { tool: "search_docs", args: { query: "anything" } },
-                    { text: "I could not consult the docs." },
-                ]),
-            });
+            const error = await viewer
+                .agentConfig({
+                    name: "webllm",
+                    docs: fetch("https://fake-docs.example/docs.json"),
+                    engine: window["__MAKE_ENGINE__"]([
+                        { text: "I have no docs." },
+                    ]),
+                })
+                .then(
+                    () => null,
+                    (e) => e.message ?? `${e}`,
+                );
 
-            await viewer.agentPrompt("What is a view?");
+            const answer = await viewer.agentPrompt("What is a view?");
+            return { error, answer, request: window["__AGENT_CALLS__"][0] };
         });
 
-        const tool_result = await lastToolResult(page);
-        expect(tool_result).toContain("Docs failed to load");
-        expect(tool_result).toContain("404");
+        expect(error).toContain("Failed to load `docs`: HTTP 404");
+        expect(answer).toEqual("I have no docs.");
+        expect("tools" in request).toBe(false);
     });
 
     test("the packaged bundle upgrades set_view_config's advertised schema", async ({
@@ -422,5 +440,80 @@ test.describe("llm-agent search_docs", () => {
 
         // Loose on purpose - docs edits must not break this smoke.
         expect(await lastToolResult(page)).toContain("bucket");
+    });
+
+    test("without docs, agentConfig() warns once and the agent has no tools", async ({
+        page,
+    }) => {
+        const warnings = [];
+        page.on("console", (msg) => {
+            if (msg.type() === "warning" && msg.text().includes("`docs`")) {
+                warnings.push(msg.text());
+            }
+        });
+
+        const answer = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer");
+            await viewer.agentConfig({
+                name: "webllm",
+                maxTurns: 2,
+                engine: window["__MAKE_ENGINE__"]([
+                    { tool: "list_panels" },
+                    { text: "ok" },
+                ]),
+            });
+
+            return await viewer.agentPrompt("hello");
+        });
+
+        expect(answer).toEqual("ok");
+        expect(warnings.length).toEqual(1);
+        expect(warnings[0]).toContain("perspective-docs.json");
+        const requests = await page.evaluate(() => window["__AGENT_CALLS__"]);
+        expect("tools" in requests[0]).toBe(false);
+        expect(requests[1].messages.map((x) => x.role)).toEqual([
+            "user",
+            "assistant",
+            "tool",
+        ]);
+
+        expect(await allToolResults(page)).toEqual([
+            { error: "Unknown tool `list_panels`" },
+        ]);
+    });
+
+    test("a bundle's edited text reaches the model and its deleted tools do not", async ({
+        page,
+    }) => {
+        const request = await page.evaluate(async (url) => {
+            const viewer = document.querySelector("perspective-viewer");
+            const docs = await (await fetch(url)).json();
+            docs.preamble = "Edited preamble.";
+            docs.tools.list_panels.description = "Edited description.";
+            delete docs.tools.get_schema;
+            await viewer.agentConfig({
+                name: "webllm",
+                systemPrompt: "Host prompt.",
+                docs,
+                engine: window["__MAKE_ENGINE__"]([{ text: "ok" }]),
+            });
+
+            await viewer.agentPrompt("hello");
+            return window["__AGENT_CALLS__"][0];
+        }, BUNDLE);
+
+        expect(request.messages[0]).toEqual({
+            role: "system",
+            content: "Edited preamble.\n\nHost prompt.",
+        });
+
+        expect(
+            request.tools.find((x) => x.function.name === "list_panels")
+                .function.description,
+        ).toEqual("Edited description.");
+
+        expect(request.tools.map((x) => x.function.name)).not.toContain(
+            "get_schema",
+        );
     });
 });

@@ -21,7 +21,7 @@ default = []
 
 # TODO(texodus): Due to feature unification and `wasm_bindgen_futures`
 # requirements for `Send` bounds interacting poorly with `rust-analyzer`,
-# this cannot require the "axum-ws" feature by defualt without impacting
+# this cannot require the "axum-ws" feature by default without impacting
 # developer sanity. In a stand-alone project outside the perspective repo, this
 # hack is not necessary.
 #

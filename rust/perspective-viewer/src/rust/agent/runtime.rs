@@ -10,7 +10,6 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use perspective_js::utils::{ApiError, ApiResult};
@@ -18,21 +17,10 @@ use wasm_bindgen::prelude::*;
 
 use super::client::{AgentTransport, ChatMessage, OnDelta, run_turn};
 use super::config::AgentConfig;
-use super::docs::DocsCell;
-use super::tools::{EntitlementGrant, EntitlementState, ToolCtx};
-use crate::config::{Entitlement, SystemRole};
+use super::docs::{DocsBundle, DocsCell};
+use super::tools::{EntitlementGrant, EntitlementState, ToolCtx, entitlements};
+use crate::config::SystemRole;
 use crate::custom_elements::viewer::PerspectiveViewerElement;
-
-/// The agent's system preamble — the ONE copy, authored as markdown and
-/// embedded at compile time. This crate knows nothing of its structure:
-/// [`AgentRuntime::preamble`] only chooses between this and a
-/// bundle-supplied override, then appends the host's `systemPrompt`.
-///
-/// Its `search_docs` step is unconditional, which is why `search_docs` is
-/// advertised unconditionally too (an unconfigured corpus searches EMPTY
-/// rather than removing the tool) — one prompt, one tool surface, no
-/// phantom-tool instructions either way.
-const PREAMBLE: &str = include_str!("preamble.md");
 
 /// The model-request budget per `prompt()` call — schema lookup + a few
 /// config patches + expression iteration fit comfortably; overridable via
@@ -46,7 +34,7 @@ const DEFAULT_MAX_TURNS: usize = 16;
 pub struct AgentRuntime {
     config: AgentConfig,
     transport: AgentTransport,
-    grant: RefCell<EntitlementGrant>,
+    grant: EntitlementGrant,
     history: async_lock::Mutex<Vec<ChatMessage>>,
     elem: PerspectiveViewerElement,
     docs: Option<Rc<DocsCell>>,
@@ -65,10 +53,7 @@ impl AgentRuntime {
     pub fn new(config: &JsValue, elem: PerspectiveViewerElement) -> ApiResult<Self> {
         let config = AgentConfig::from_js(config)?;
         let transport = Self::transport(&config)?;
-        let grant = RefCell::new(EntitlementGrant::new(
-            &config.entitlements,
-            !config.tools.is_empty(),
-        ));
+        let grant = EntitlementGrant::new(config.entitlements.clone());
         let docs = config.docs.clone().map(|x| Rc::new(DocsCell::new(x)));
         Ok(Self {
             config,
@@ -98,20 +83,18 @@ impl AgentRuntime {
         }
 
         // Resolve the docs metadata bundle BEFORE the first request so the
-        // turn's tool definitions carry the generated parameter schemas
-        // deterministically. A failed load does not abort the turn — the
-        // error is cached and surfaces through `search_docs`.
+        // turn's preamble and tool definitions are the bundle's
+        // deterministically. A failed load does not abort the turn, which
+        // runs without instructions or tools.
         let bundle = match &self.docs {
             Some(docs) => Some(docs.bundle().await),
             None => None,
         };
 
         let ctx = ToolCtx {
-            docs: self.docs.clone(),
+            entitlements: self.states(bundle.as_deref()),
             bundle,
-            entitlements: self.grant.borrow().enabled(),
-            sandbox: self.elem.presentation.agent.sandbox(),
-            host_tools: self.config.tools.clone(),
+            state: self.elem.presentation.agent.tool_state(),
         };
 
         // The preamble is a SYSTEM message by default, but some engines
@@ -126,19 +109,23 @@ impl AgentRuntime {
         let preamble = self.preamble(&ctx);
         let mut messages = Vec::with_capacity(history.len() + 2);
         let preamble_len = match self.config.system_role {
-            SystemRole::System => {
+            SystemRole::System if !preamble.is_empty() => {
                 messages.push(ChatMessage::System {
                     content: preamble.clone(),
                 });
 
                 1
             },
-            SystemRole::User => 0,
+            _ => 0,
         };
 
         messages.extend(history.iter().cloned());
         if let Some(prompt) = prompt {
-            let content = if preamble_len == 0 && history.is_empty() {
+            let folded = self.config.system_role == SystemRole::User
+                && history.is_empty()
+                && !preamble.is_empty();
+
+            let content = if folded {
                 format!("{preamble}\n\n{prompt}")
             } else {
                 prompt
@@ -164,14 +151,46 @@ impl AgentRuntime {
     }
 
     /// Resolve the `docs` source now rather than on the first turn, so a
-    /// failure can reject `agentConfig()`. The result is cached, so the
-    /// first turn reuses it; a failure is cached too and still surfaces
-    /// through `search_docs`.
+    /// failure can reject `agentConfig()`, and warn about what is missing from
+    /// it.
     pub async fn load_docs(&self) -> ApiResult<()> {
-        if let Some(docs) = &self.docs
-            && let Err(err) = &*docs.bundle().await
-        {
-            return Err(ApiError::from(format!("Failed to load `docs`: {err}")));
+        const USE_BUNDLE: &str = "Pass the `dist/docs/perspective-docs.json` bundle from this \
+                                  version of `@perspective-dev/viewer` as `docs`.";
+
+        let Some(docs) = &self.docs else {
+            warn(&format!(
+                "`agentConfig()` was called without `docs`, so the agent runs without \
+                 instructions or tools. {USE_BUNDLE}"
+            ));
+
+            return Ok(());
+        };
+
+        let bundle = docs.bundle().await;
+        let bundle = bundle
+            .as_ref()
+            .as_ref()
+            .map_err(|err| ApiError::from(format!("Failed to load `docs`: {err}")))?;
+
+        for err in &bundle.skipped {
+            warn(&format!("Skipped an agent tool in `docs`: {err}"));
+        }
+
+        if bundle.tools.is_empty() {
+            warn(&format!(
+                "The `docs` passed to `agentConfig()` have no tools, so the agent can only chat. \
+                 {USE_BUNDLE}"
+            ));
+        }
+
+        let unknown = self.grant.unknown(&bundle.tools);
+        if !unknown.is_empty() {
+            warn(&format!(
+                "`agentConfig()` was given entitlements which no tool in `docs` names: {} - \
+                 available entitlements: {}",
+                unknown.join(", "),
+                entitlements(&bundle.tools).join(", ")
+            ));
         }
 
         Ok(())
@@ -179,7 +198,7 @@ impl AgentRuntime {
 
     /// Whether a `docs` source is configured and has loaded successfully.
     pub fn docs_loaded(&self) -> bool {
-        self.docs.as_ref().is_some_and(|x| x.is_loaded())
+        self.docs.as_ref().is_some_and(|x| x.loaded().is_some())
     }
 
     /// Clear the conversation history.
@@ -189,12 +208,20 @@ impl AgentRuntime {
 
     /// The user-toggleable entitlements of the host's grant.
     pub fn entitlements(&self) -> Vec<EntitlementState> {
-        self.grant.borrow().states(&self.config.tools)
+        let bundle = self.docs.as_ref().and_then(|x| x.loaded());
+        self.states(bundle.as_deref())
+    }
+
+    fn states(&self, bundle: Option<&Result<DocsBundle, String>>) -> Vec<EntitlementState> {
+        match bundle {
+            Some(Ok(bundle)) => self.grant.states(&bundle.tools),
+            _ => vec![],
+        }
     }
 
     /// Enable or disable a granted entitlement from the next turn on.
-    pub fn set_entitlement(&self, entitlement: Entitlement, enabled: bool) {
-        self.grant.borrow_mut().set_enabled(entitlement, enabled);
+    pub fn set_entitlement(&self, entitlement: &str, enabled: bool) {
+        self.grant.set_enabled(entitlement, enabled);
     }
 
     /// Connection/model badge text, e.g. `"anthropic · claude-haiku-4-5"`.
@@ -232,20 +259,18 @@ impl AgentRuntime {
     }
 
     fn preamble(&self, ctx: &ToolCtx) -> String {
-        let mut preamble = ctx
-            .bundle
-            .as_ref()
-            .and_then(|x| x.as_ref().as_ref().ok())
-            .and_then(|x| x.preamble.as_deref())
-            .unwrap_or(PREAMBLE)
-            .trim_end()
-            .to_owned();
-
-        if let Some(extra) = &self.config.system_prompt {
-            preamble.push_str("\n\n");
-            preamble.push_str(extra);
-        }
-
-        preamble
+        [
+            ctx.loaded_bundle().map(|x| x.preamble.trim_end()),
+            self.config.system_prompt.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|x| !x.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
     }
+}
+
+fn warn(message: &str) {
+    web_sys::console::warn_1(&message.into());
 }

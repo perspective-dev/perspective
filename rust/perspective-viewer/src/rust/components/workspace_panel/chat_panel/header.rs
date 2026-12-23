@@ -13,7 +13,6 @@
 use yew::prelude::*;
 
 use crate::agent::{AgentSlot, EntitlementState};
-use crate::config::Entitlement;
 
 #[derive(Properties, PartialEq)]
 pub struct ChatHeaderProps {
@@ -28,28 +27,26 @@ pub fn ChatHeader(props: &ChatHeaderProps) -> Html {
     let chips = props
         .entitlements
         .iter()
-        .filter_map(|state| match state.entitlement {
-            Entitlement::ReadView | Entitlement::ReadDocs => None,
-            entitlement => {
-                let enabled = state.enabled;
-                let onclick = {
-                    let agent = props.agent.clone();
-                    Callback::from(move |_: MouseEvent| {
-                        agent.set_entitlement(entitlement, !enabled)
-                    })
-                };
+        .map(|state| {
+            let enabled = state.enabled;
+            let entitlement = AttrValue::from(state.entitlement.clone());
+            let onclick = {
+                let agent = props.agent.clone();
+                let entitlement = entitlement.clone();
+                Callback::from(move |_: MouseEvent| agent.set_entitlement(&entitlement, !enabled))
+            };
 
-                Some(html! {
-                    <button
-                        class="chat-entitlement"
-                        data-entitlement={entitlement.as_str()}
-                        aria-pressed={enabled.to_string()}
-                        title={state.tools.join(", ")}
-                        disabled={props.busy}
-                        {onclick}
-                    />
-                })
-            },
+            html! {
+                <button
+                    class="chat-entitlement"
+                    style={label_style(&entitlement)}
+                    data-entitlement={entitlement}
+                    aria-pressed={enabled.to_string()}
+                    title={state.tools.join(", ")}
+                    disabled={props.busy}
+                    {onclick}
+                />
+            }
         })
         .collect::<Html>();
 
@@ -67,4 +64,13 @@ pub fn ChatHeader(props: &ChatHeaderProps) -> Html {
             <button id="chat_reset_button" disabled={props.busy || props.empty} onclick={onreset} />
         </div>
     }
+}
+
+/// The theme's label for an entitlement, or its own name where there is none.
+fn label_style(entitlement: &str) -> String {
+    let name = entitlement.replace('_', "-");
+    format!(
+        "--chat-entitlement--content:var(--psp-label--chat-entitlement--{name}--content,\
+         attr(data-entitlement))"
+    )
 }

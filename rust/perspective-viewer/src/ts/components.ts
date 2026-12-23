@@ -74,7 +74,6 @@ export type * from "../../dist/types/RenderTimerStats.d.ts";
 export type * from "../../dist/types/PluginConfigDefaultsSlot.d.ts";
 export type * from "../../dist/types/ColumnConfigDefaultsSlot.d.ts";
 export type * from "../../dist/types/AgentConfigFields.d.ts";
-export type * from "../../dist/types/AgentEntitlement.d.ts";
 export type * from "../../dist/types/AgentSystemRole.d.ts";
 
 export {
