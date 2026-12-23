@@ -16,7 +16,12 @@ from perspective.types import (
     ViewerConfigUpdate,
     WorkspaceConfigUpdate,
 )
-from perspective.widget import PerspectiveViewer
+from perspective.widget import (
+    PerspectivePanel,
+    PerspectiveViewer,
+    PerspectiveWorkspace,
+    show,
+)
 
 restore: ViewerConfigUpdate = {
     "plugin": "Y Bar",
@@ -44,7 +49,7 @@ wrong_literal: ViewerConfigUpdate = {"group_rollup_mode": "sideways"}  # pyright
 
 
 async def viewer(client: Client, table: Table) -> str | bytes | None:
-    viewer = PerspectiveViewer(workspace=workspace)
+    viewer = PerspectiveViewer()
     viewer.load(client, mirror=["superstore"])
     viewer.load(table)
     viewer.restore(restore, panel="one")
@@ -63,20 +68,60 @@ def load_server(viewer: PerspectiveViewer, server: Server) -> None:
     viewer.load(server)  # pyright: ignore[reportArgumentType]
 
 
+def no_arguments() -> None:
+    PerspectiveViewer({"a": [1]})  # pyright: ignore[reportCallIssue]
+
+
+def panel(client: Client, table: Table) -> PerspectiveViewer:
+    PerspectivePanel({"a": [1]}, plugin="Y Bar", group_by=["a"])
+    PerspectivePanel(client, table, **restore)
+    return PerspectivePanel(client, table="orders")
+
+
+def saved_panel(client: Client, viewer: PerspectiveViewer) -> PerspectiveViewer:
+    return PerspectivePanel(client, **viewer.save_workspace()["panels"]["one"])
+
+
+def panel_without_source() -> None:
+    PerspectivePanel(table="orders")  # pyright: ignore[reportCallIssue]
+
+
+def panel_unknown_option() -> None:
+    PerspectivePanel({"a": [1]}, group_bye=[])  # pyright: ignore[reportCallIssue]
+
+
+def panel_invalid_option() -> None:
+    PerspectivePanel({"a": [1]}, group_by=1)  # pyright: ignore[reportArgumentType]
+
+
 def sources(client: Client, table: Table) -> PerspectiveViewer:
-    return PerspectiveViewer(client, table, {"a": [1]}, workspace=workspace)
+    PerspectiveWorkspace(client, layout={"type": "tab-layout", "tabs": ["one"]})
+    return PerspectiveWorkspace(client, table, {"a": [1]}, **workspace)
 
 
-def unknown_option() -> None:
-    PerspectiveViewer({"a": [1]}, plugin="Y Bar")  # pyright: ignore[reportCallIssue]
-
-
-def saved(viewer: PerspectiveViewer) -> PerspectiveViewer:
-    return PerspectiveViewer(workspace=viewer.save_workspace())
+def saved(client: Client, viewer: PerspectiveViewer) -> PerspectiveViewer:
+    return PerspectiveWorkspace(client, **viewer.save_workspace())
 
 
 def invalid_workspace() -> None:
-    PerspectiveViewer(workspace={"panels": []})  # pyright: ignore[reportArgumentType]
+    PerspectiveWorkspace(panels=[])  # pyright: ignore[reportArgumentType]
+
+
+def shown(client: Client, table: Table, viewer: PerspectiveViewer) -> PerspectiveViewer:
+    show({"a": [1]}, plugin="Y Bar", group_by=["a"])
+    show(client, table="orders")
+    show(client, table, **restore)
+    show(client, **workspace)
+    show(client)
+    return show(client, **viewer.save_workspace())
+
+
+def shown_mixed(client: Client) -> None:
+    show(client, group_by=["a"], layout={})  # pyright: ignore[reportCallIssue]
+
+
+def shown_unknown_option() -> None:
+    show({"a": [1]}, group_bye=[])  # pyright: ignore[reportCallIssue]
 
 
 def invalid_config(viewer: PerspectiveViewer) -> None:

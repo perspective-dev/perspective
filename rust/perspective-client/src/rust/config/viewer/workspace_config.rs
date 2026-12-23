@@ -285,9 +285,13 @@ impl WorkspaceConfigUpdate {
             }
         };
 
-        if let (OptionalUpdate::Update(layout), OptionalUpdate::Update(panels)) =
-            (&self.layout, &mut self.panels)
-        {
+        let layout = match &self.layout {
+            OptionalUpdate::Missing => None,
+            OptionalUpdate::SetDefault => Some(&WorkspaceLayout::Empty {}),
+            OptionalUpdate::Update(layout) => Some(layout),
+        };
+
+        if let (Some(layout), OptionalUpdate::Update(panels)) = (layout, &mut self.panels) {
             let ids = panels.keys().cloned().collect::<Vec<_>>();
             for id in layout.validate(&ids).map_err(invalid("layout"))? {
                 tracing::warn!("`layout` does not place panel \"{id}\", dropping it");

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import inspect
 import logging
@@ -20,8 +21,8 @@ import pathlib
 import threading
 import weakref
 from asyncio import Future
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from collections.abc import Awaitable, Callable, Iterator
+from typing import TYPE_CHECKING, Any, Literal, Unpack, get_args, overload
 from uuid import uuid4
 
 import anywidget
@@ -43,6 +44,7 @@ from perspective.types import (
     PluginConfigDefaultsSlot,
     ServerMetadata,
     TableMetadata,
+    ViewerConfigUpdate,
     WorkspaceConfig,
     WorkspaceConfigUpdate,
 )
@@ -69,6 +71,10 @@ _HANDLES = (AsyncClient, AsyncServer, Client, Server, Table)
 
 _LOCK = threading.RLock()
 
+_PANEL_KEYS = frozenset(ViewerConfigUpdate.__annotations__)
+
+_WORKSPACE_KEYS = frozenset(WorkspaceConfigUpdate.__annotations__)
+
 _VIEWERS: weakref.WeakSet[PerspectiveViewer] = weakref.WeakSet()
 
 _DEFAULTS: list[dict[str, Any]] = []
@@ -86,8 +92,6 @@ class PerspectiveViewer(ViewerCalls, anywidget.AnyWidget):
     viewer is displayed are sent once it is.
 
     # Examples
-
-    >>> PerspectiveViewer(df)
 
     >>> client = perspective.Server().new_local_client()
     >>> client.table({"region": ["East", "West"], "sales": [1, 2]}, name="orders")
@@ -111,22 +115,11 @@ class PerspectiveViewer(ViewerCalls, anywidget.AnyWidget):
 
         def __new__(cls, *args: object, **kwargs: Any) -> Self: ...
 
-    def __init__(
-        self,
-        *sources: object,
-        workspace: WorkspaceConfigUpdate | WorkspaceConfig | None = None,
-    ):
-        """Create a viewer, loading each of `sources`.
+    _initial_workspace: dict[str, Any] = {}
 
-        # Arguments
-
-        -   `sources`: Each a `Client` or a `Table` to load, or data in any
-            format `Client.table` accepts, which is hosted for this viewer alone.
-        -   `workspace`: The panels to show, once the clients hosting their
-            tables are loaded; the first table is shown when omitted.
-        """
+    def __init__(self) -> None:
+        """Create an empty viewer, to `load` and `restore`."""
         self._loop = _transport.running_loop()
-        self._initial_workspace = dict(workspace or {})
         self._loaded: dict[str, Client | AsyncClient] = {}
         self._views: dict[str, View] = {}
         self._pending: dict[str, Call] = {}
@@ -139,15 +132,9 @@ class PerspectiveViewer(ViewerCalls, anywidget.AnyWidget):
         with _LOCK:
             _VIEWERS.add(self)
 
-        try:
-            self._load_sources(sources, show=workspace is None)
-        except BaseException:
-            self.close()
-            raise
-
     @default("workspace")
     def _default_workspace(self) -> dict[str, Any]:
-        return self._initial_workspace
+        return dict(self._initial_workspace)
 
     @default("config_defaults")
     def _default_config_defaults(self) -> list[dict[str, Any]]:
@@ -343,7 +330,16 @@ class PerspectiveViewer(ViewerCalls, anywidget.AnyWidget):
         data, metadata = bundle
         return {**data, "text/html": html}, metadata
 
-    def _load_sources(self, sources: tuple[object, ...], *, show: bool) -> None:
+    @contextlib.contextmanager
+    def _close_on_error(self) -> Iterator[None]:
+        try:
+            yield
+        except BaseException:
+            self.close()
+            raise
+
+    def _load_sources(self, sources: tuple[object, ...]) -> Table | None:
+        """Load the client of each of `sources`, returning the first table."""
         loaded: list[Any] = []
         host = None
         for source in sources:
@@ -357,9 +353,7 @@ class PerspectiveViewer(ViewerCalls, anywidget.AnyWidget):
         for client in dict.fromkeys(clients):
             self.load(client)
 
-        first = next((x for x in loaded if isinstance(x, Table)), None)
-        if show and first is not None:
-            self.load(first)
+        return next((x for x in loaded if isinstance(x, Table)), None)
 
     def _call(self, method: str, *args: object, newest: bool = False) -> Future[Any]:
         return self._send_call(method, list(args), newest=newest)
@@ -575,6 +569,143 @@ class PerspectiveViewer(ViewerCalls, anywidget.AnyWidget):
         error = None if task.cancelled() else task.exception()
         if error is not None:
             _LOG.error("A `PerspectiveViewer` task failed", exc_info=error)
+
+
+class PerspectivePanel(PerspectiveViewer):
+    """A `PerspectiveViewer` created with one panel.
+
+    # Examples
+
+    >>> PerspectivePanel(df, plugin="Y Bar", group_by=["region"])
+
+    >>> PerspectivePanel(client, table="orders", columns=["sales"])
+    """
+
+    def __init__(
+        self,
+        source: object,
+        /,
+        *sources: object,
+        **config: Unpack[ViewerConfigUpdate],
+    ) -> None:
+        """Create a viewer which loads each source and shows one panel.
+
+        # Arguments
+
+        -   `source`, `sources`: Each a `Client` or a `Table` to load, or data in
+            any format `Client.table` accepts, which is hosted for this viewer
+            alone.
+        -   `config`: The panel's config, as `restore` takes it. `table` names a
+            table one of the sources hosts, and is the first `Table` or data
+            source when omitted.
+        """
+        super().__init__()
+        with self._close_on_error():
+            first = self._load_sources((source, *sources))
+            if config.get("table") is None:
+                if first is None:
+                    raise ValueError(
+                        "`PerspectivePanel` needs a `table` to show, by name, when "
+                        "every source is a `Client`."
+                    )
+
+                config["table"] = first.get_name()
+                if len(self.clients) > 1:
+                    config["client"] = first.get_client().get_name()
+
+            self.restore(config)
+
+
+class PerspectiveWorkspace(PerspectiveViewer):
+    """A `PerspectiveViewer` created with a workspace of panels.
+
+    # Examples
+
+    >>> PerspectiveWorkspace(
+    ...     client,
+    ...     panels={"one": {"table": "orders"}},
+    ...     layout={"type": "tab-layout", "tabs": ["one"]},
+    ... )
+
+    >>> PerspectiveWorkspace(client, **viewer.save_workspace())
+    """
+
+    @overload
+    def __init__(
+        self, *sources: object, **config: Unpack[WorkspaceConfigUpdate]
+    ) -> None: ...
+
+    @overload
+    def __init__(self, *sources: object, **config: Unpack[WorkspaceConfig]) -> None: ...
+
+    def __init__(self, *sources: object, **config: Any) -> None:
+        """Create a viewer which loads each of `sources` and shows a workspace.
+
+        # Arguments
+
+        -   `sources`: Each a `Client` or a `Table` to load, or data in any
+            format `Client.table` accepts, which is hosted for this viewer alone.
+        -   `config`: The workspace, as `restore_workspace` takes it, shown once
+            a client is loaded. Only the `panels` which `layout` places are
+            shown, and it places none when omitted.
+        """
+        self._initial_workspace = {"layout": {}, **config}
+        super().__init__()
+        with self._close_on_error():
+            self._load_sources(sources)
+
+
+@overload
+def show(
+    source: object, /, *sources: object, **config: Unpack[ViewerConfigUpdate]
+) -> PerspectiveViewer: ...
+
+
+@overload
+def show(
+    *sources: object, **config: Unpack[WorkspaceConfigUpdate]
+) -> PerspectiveViewer: ...
+
+
+@overload
+def show(*sources: object, **config: Unpack[WorkspaceConfig]) -> PerspectiveViewer: ...
+
+
+def show(*sources: object, **config: Any) -> PerspectiveViewer:
+    """Create a `PerspectivePanel` or a `PerspectiveWorkspace`, whichever takes
+    these arguments.
+
+    # Arguments
+
+    -   `sources`: Each a `Client` or a `Table` to load, or data in any format
+        `Client.table` accepts, which is hosted for this viewer alone.
+    -   `config`: The options of a panel, or of a workspace, but not of both.
+        With neither, or only those they share (`theme` and `version`), a
+        `Table` or data source is shown in a panel, and `Client`s alone are
+        loaded into an empty workspace.
+
+    # Examples
+
+    >>> show(df, plugin="Y Bar", group_by=["region"])
+
+    >>> show(client, table="orders")
+
+    >>> show(client, **viewer.save_workspace())
+    """
+    panel = sorted(config.keys() & (_PANEL_KEYS - _WORKSPACE_KEYS))
+    workspace = sorted(config.keys() & (_WORKSPACE_KEYS - _PANEL_KEYS))
+    if panel and workspace:
+        raise TypeError(
+            f"`show` takes the options of a panel ({', '.join(panel)}) or of a "
+            f"workspace ({', '.join(workspace)}), not both; the options of a "
+            "workspace's panel go in `panels`."
+        )
+
+    only_clients = all(isinstance(x, (AsyncClient, Client)) for x in sources)
+    if workspace or (only_clients and config.keys() <= _WORKSPACE_KEYS):
+        return PerspectiveWorkspace(*sources, **config)
+
+    return PerspectivePanel(*sources, **config)
 
 
 def _message(method: str, args: list[Any], target: str | None) -> dict[str, Any]:

@@ -11,24 +11,61 @@
 #  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 from ._export import set_jupyter_html_export
-from ._viewer import PerspectiveViewer, ViewerEvent
+from ._viewer import (
+    PerspectivePanel,
+    PerspectiveViewer,
+    PerspectiveWorkspace,
+    ViewerEvent,
+    show,
+)
 
-__all__ = ["PerspectiveViewer", "ViewerEvent", "set_jupyter_html_export"]
+__all__ = [
+    "PerspectivePanel",
+    "PerspectiveViewer",
+    "PerspectiveWorkspace",
+    "ViewerEvent",
+    "set_jupyter_html_export",
+    "show",
+]
 
 __doc__ = """
 `PerspectiveViewer` is `<perspective-viewer>` as a notebook widget, for
 JupyterLab, JupyterLite and any other [`anywidget`](https://anywidget.dev) host.
 Its methods are the element's own, in snake case.
 
-Pass it data to show it:
+`PerspectivePanel` is a viewer created with one panel, from data and the panel's
+config:
 
 ```python
-from perspective.widget import PerspectiveViewer
+from perspective.widget import PerspectivePanel
 
-PerspectiveViewer(df)
+PerspectivePanel(df, plugin="Y Bar", group_by=["Region"])
 ```
 
-Load a `Client` to make the tables it hosts available, then show one:
+`PerspectiveWorkspace` is a viewer created with several, from the same sources
+and a workspace config. It shows only the panels its `layout` places:
+
+```python
+from perspective.widget import PerspectiveWorkspace
+
+PerspectiveWorkspace(
+    client,
+    panels={"one": {"table": "orders"}, "two": {"table": "trades"}},
+    layout={"type": "tab-layout", "tabs": ["one", "two"]},
+)
+```
+
+`show` creates either one, whichever takes its arguments:
+
+```python
+from perspective.widget import show
+
+show(df, plugin="Y Bar", group_by=["Region"])
+show(client, **viewer.save_workspace())
+```
+
+`PerspectiveViewer` itself starts empty. Load a `Client` to make the tables it
+hosts available, then show one:
 
 ```python
 import perspective

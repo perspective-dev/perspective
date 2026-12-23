@@ -20,8 +20,15 @@ import polars as pl
 import pytest
 
 import perspective
-from perspective.widget import PerspectiveViewer, _transport, _viewer
-from perspective.widget import set_jupyter_html_export
+from perspective.widget import (
+    PerspectivePanel,
+    PerspectiveViewer,
+    PerspectiveWorkspace,
+    _transport,
+    _viewer,
+    set_jupyter_html_export,
+    show,
+)
 
 pytestmark = pytest.mark.filterwarnings("ignore:Deprecated in traitlets")
 
@@ -301,46 +308,141 @@ class TestClients:
         assert await second == b"<html>"
 
 
+def test_a_viewer_takes_no_arguments():
+    with pytest.raises(TypeError):
+        PerspectiveViewer({"a": [1]})
+
+    with pytest.raises(TypeError):
+        PerspectiveViewer(workspace={})
+
+
 @pytest.mark.asyncio
-class TestSources:
-    async def test_data_is_hosted_and_shown(self):
-        viewer = PerspectiveViewer(pl.DataFrame({"a": [1, 2]}))
+class TestPanel:
+    async def test_data_is_hosted_and_shown_with_the_config(self):
+        viewer = PerspectivePanel(
+            pl.DataFrame({"a": [1, 2]}), plugin="Y Bar", group_by=["a"]
+        )
         browser = FakeBrowser(viewer)
         browser.connect()
-        load, show = browser.calls
-        assert (load["method"], show["method"]) == ("load", "load_table")
-        entry, name = show["args"]
-        table = viewer.get_table(name, client=entry["name"])
+        load, restore = browser.calls
+        assert (load["method"], restore["method"]) == ("load", "restore")
+        config = dict(restore["args"][0])
+        table = viewer.get_table(config.pop("table"), client=load["args"][0]["name"])
         assert table.view().to_columns() == {"a": [1, 2]}
+        assert config == {"plugin": "Y Bar", "group_by": ["a"]}
 
-    async def test_a_workspace_replaces_showing_the_first_table(self, client):
-        table = client.table({"a": [1]}, name="orders")
-        workspace = {"panels": {"one": {"table": "orders"}}}
-        viewer = PerspectiveViewer(table, workspace=workspace)
-        browser = FakeBrowser(viewer)
+    async def test_table_names_a_table_of_a_client(self, client):
+        client.table({"a": [1]}, name="orders")
+        browser = FakeBrowser(PerspectivePanel(client, table="orders", title="A"))
         browser.connect()
-        assert [x["method"] for x in browser.calls] == ["load"]
-        assert viewer.workspace == workspace
+        assert [x["method"] for x in browser.calls] == ["load", "restore"]
+        assert browser.calls[-1]["args"][0] == {"table": "orders", "title": "A"}
 
-    async def test_clients_and_tables_are_loaded_as_they_are(self, client):
+    async def test_the_first_table_is_shown_from_its_own_client(self, client):
         table = client.table({"a": [1]}, name="orders")
         other = perspective.Server().new_local_client()
-        viewer = PerspectiveViewer(other, table, client)
+        viewer = PerspectivePanel(other, table, client)
         browser = FakeBrowser(viewer)
         browser.connect()
-        assert [x["method"] for x in browser.calls] == ["load", "load", "load_table"]
-        assert [x["name"] for x in viewer.clients] == [
-            other.get_name(),
-            client.get_name(),
-        ]
-        assert browser.calls[-1]["args"][1] == "orders"
+        assert [x["method"] for x in browser.calls] == ["load", "load", "restore"]
+        names = [x["name"] for x in viewer.clients]
+        assert names == [other.get_name(), client.get_name()]
+        config = {"table": "orders", "client": client.get_name()}
+        assert browser.calls[-1]["args"][0] == config
+
+    async def test_a_panel_needs_a_table(self, client):
+        with pytest.raises(TypeError, match="source"):
+            PerspectivePanel(table="orders")
+
+        with pytest.raises(ValueError, match="needs a `table`"):
+            PerspectivePanel(client, group_by=["a"])
+
+        assert all(x._closed for x in _viewer._VIEWERS)
 
     async def test_a_source_which_cannot_load_closes_the_viewer(self):
         with pytest.raises(TypeError, match="new_local_client"):
-            PerspectiveViewer(perspective.Server())
+            PerspectivePanel(perspective.Server())
 
         with pytest.raises(TypeError, match="Unknown input type"):
-            PerspectiveViewer(True)
+            PerspectivePanel(True)
+
+        assert all(x._closed for x in _viewer._VIEWERS)
+
+
+@pytest.mark.asyncio
+class TestShow:
+    async def test_the_config_selects_the_constructor(self, client):
+        table = client.table({"a": [1]}, name="orders")
+        assert isinstance(show(client, table="orders"), PerspectivePanel)
+        assert isinstance(
+            show(table, group_by=["a"], theme="Pro Dark"), PerspectivePanel
+        )
+        layout = {"type": "tab-layout", "tabs": ["one"]}
+        config = {"panels": {"one": {"table": "orders"}}, "layout": layout}
+        viewer = show(table, **config)
+        assert isinstance(viewer, PerspectiveWorkspace)
+        assert viewer.workspace == config
+        assert isinstance(show(client, **viewer.save_workspace()), PerspectiveWorkspace)
+
+    async def test_the_sources_select_the_constructor_otherwise(self, client):
+        table = client.table({"a": [1]}, name="orders")
+        assert isinstance(show({"a": [1]}), PerspectivePanel)
+        assert isinstance(show(client, table, theme="Pro Dark"), PerspectivePanel)
+        assert isinstance(show(client, theme="Pro Dark"), PerspectiveWorkspace)
+        assert isinstance(show(), PerspectiveWorkspace)
+
+    async def test_panel_and_workspace_options_do_not_mix(self, client):
+        with pytest.raises(TypeError, match=r"\(group_by\).*\(layout\)"):
+            show(client, group_by=["a"], layout={})
+
+    async def test_a_panel_still_needs_a_table(self, client):
+        with pytest.raises(ValueError, match="needs a `table`"):
+            show(client, group_by=["a"])
+
+        with pytest.raises(TypeError, match="source"):
+            show(table="orders")
+
+    async def test_an_unknown_option_is_passed_to_a_panel(self, client):
+        with pytest.raises(ValueError, match="needs a `table`"):
+            show(client, group_bye=["a"])
+
+
+@pytest.mark.asyncio
+class TestWorkspace:
+    async def test_the_config_is_the_initial_workspace(self, client):
+        table = client.table({"a": [1]}, name="orders")
+        config = {
+            "panels": {"one": {"table": "orders"}},
+            "layout": {"type": "tab-layout", "tabs": ["one"]},
+        }
+        viewer = PerspectiveWorkspace(table, **config)
+        browser = FakeBrowser(viewer)
+        browser.connect()
+        assert [x["method"] for x in browser.calls] == ["load"]
+        assert viewer.workspace == config
+        again = PerspectiveWorkspace(client, **viewer.save_workspace())
+        assert again.workspace == config
+
+    async def test_no_panel_is_shown_without_a_layout(self, client):
+        table = client.table({"a": [1]}, name="orders")
+        viewer = PerspectiveWorkspace(client, table, {"b": [1]}, theme="Pro Dark")
+        browser = FakeBrowser(viewer)
+        browser.connect()
+        assert [x["method"] for x in browser.calls] == ["load", "load"]
+        assert viewer.workspace == {"layout": {}, "theme": "Pro Dark"}
+
+    async def test_a_client_can_be_loaded_later(self, client):
+        client.table({"a": [1]}, name="orders")
+        layout = {"type": "tab-layout", "tabs": ["one"]}
+        panels = {"one": {"table": "orders"}}
+        viewer = PerspectiveWorkspace(panels=panels, layout=layout)
+        assert viewer.clients == []
+        viewer.load(client, mirror=["orders"])
+        assert viewer.workspace == {"layout": layout, "panels": panels}
+
+    async def test_a_source_which_cannot_load_closes_the_viewer(self):
+        with pytest.raises(TypeError, match="Unknown input type"):
+            PerspectiveWorkspace(True)
 
         assert all(x._closed for x in _viewer._VIEWERS)
 
@@ -521,11 +623,10 @@ class TestHtmlExport:
         for name in ("one", "two", "three", "</script>"):
             client.table({"a": [1]}, name=name, index="a")
 
-        viewer = PerspectiveViewer(
-            workspace={
-                "panels": {"p": {"table": "one"}, "q": {"table": "derived"}},
-                "derived_tables": {"derived": {"table": "</script>"}},
-            }
+        viewer = PerspectiveWorkspace(
+            panels={"p": {"table": "one"}, "q": {"table": "derived"}},
+            derived_tables={"derived": {"table": "</script>"}},
+            layout={"type": "tab-layout", "tabs": ["p", "q"]},
         )
         viewer.load(client)
         viewer.restore({"table": {"table": "two", "group_by": ["a"]}})
@@ -537,7 +638,10 @@ class TestHtmlExport:
         assert "secret" not in json.dumps(state)
 
     async def test_a_missing_table_warns(self, client):
-        viewer = PerspectiveViewer(workspace={"panels": {"p": {"table": "gone"}}})
+        viewer = PerspectiveWorkspace(
+            panels={"p": {"table": "gone"}},
+            layout={"type": "tab-layout", "tabs": ["p"]},
+        )
         viewer.load(client)
         with pytest.warns(UserWarning, match="omits `gone`"):
             assert self.state(viewer)["tables"] == []

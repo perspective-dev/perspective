@@ -1,15 +1,20 @@
-# `PerspectiveViewer` for notebooks
+# Perspective in notebooks
 
-`PerspectiveViewer` is the `<perspective-viewer>` Custom Element as a notebook
-widget. Its methods are the element's own, in snake case, and take the same
-configs.
+`perspective.widget` shows data in a notebook as an interactive data grid, pivot
+table and chart. Call `show()` with a `DataFrame` to start:
+
+```python
+from perspective.widget import show
+
+show(df)
+```
 
 ## Installation
 
-`PerspectiveViewer` is an [AnyWidget](https://anywidget.dev), shipped as a
-prebuilt bundle inside the `perspective-python` wheel. There is no separate
-labextension to install or version-match — install the `jupyter` extra, which
-adds the `anywidget` dependency:
+The widget is an [AnyWidget](https://anywidget.dev), shipped as a prebuilt
+bundle inside the `perspective-python` wheel. There is no separate labextension
+to install or version-match — install the `jupyter` extra, which adds the
+`anywidget` dependency:
 
 ```bash
 pip install "perspective-python[jupyter]"
@@ -23,169 +28,119 @@ now <em>optional</em> and no longer ships the widget. It provides only the
 "Open With &rarr; Perspective" file renderers for <code>csv</code>,
 <code>json</code> and <code>arrow</code> files in JupyterLab.</div>
 
-## Usage
+## `show()`
 
-Pass a viewer your data, in any format `Client.table()` accepts, such as a
-Polars or Pandas `DataFrame`:
+Pass `show()` your data, in any format `Client.table()` accepts, such as a
+Polars or Pandas `DataFrame`, and any
+[view](../../explanation/view/config/grouping_and_pivots.md) or plugin option as
+a keyword:
 
 ```python
-from perspective.widget import PerspectiveViewer
-
-PerspectiveViewer(df)
+show(df, plugin="X Bar", group_by=["Region"], columns=["Sales"])
 ```
 
-Data passed this way is copied into a new `Table`, hosted for that viewer alone.
-The constructor also takes a `Client` or a `Table` you already have, which it
-passes to `load()`, and any number of these can be given. The first table is
-shown, unless a `workspace` says which panels to show. A `workspace` refers to
-tables by name, so name the ones it uses:
+Data passed this way is copied into a new `Table` for that widget alone. To name
+a table, update it later or show it more than once, create it yourself and pass
+its `Client`:
 
 ```python
 import perspective
 
 client = perspective.Server().new_local_client()
-client.table(orders_df, name="orders")
-client.table(trades_df, name="trades")
+orders = client.table(orders_df, name="orders")
+trades = client.table(trades_df, name="trades")
 
-PerspectiveViewer(
+show(client, table="orders", plugin="X Bar", group_by=["Region"])
+```
+
+Updates to the table are shown as they happen:
+
+```python
+orders.update(new_rows)
+```
+
+`show()` creates a [`PerspectiveWorkspace`](#perspectiveworkspace) when given
+workspace options such as `panels` and `layout`, and a
+[`PerspectivePanel`](#perspectivepanel) when given panel options such as `table`
+and `group_by`. Mixing the two raises a `TypeError`. Without either, a `Table`
+or data is shown in a panel, and a `Client` alone starts an empty workspace.
+
+The widget is returned rather than displayed, so make `show()` the last line of
+a cell, or pass its result to `display()`.
+
+## `PerspectiveWorkspace`
+
+A `PerspectiveWorkspace` shows several panels. `panels` configures each one, and
+`layout` arranges them by name:
+
+```python
+from perspective.widget import PerspectiveWorkspace
+
+workspace = PerspectiveWorkspace(
     client,
-    workspace={
-        "panels": {
-            "one": {"table": "orders", "plugin": "X Bar", "group_by": ["Region"]},
-            "two": {"table": "trades"},
-        },
+    panels={
+        "chart": {"table": "orders", "plugin": "X Bar", "group_by": ["Region"]},
+        "grid": {"table": "trades"},
+    },
+    layout={
+        "type": "split-layout",
+        "orientation": "horizontal",
+        "sizes": [0.5, 0.5],
+        "children": [
+            {"type": "tab-layout", "tabs": ["chart"]},
+            {"type": "tab-layout", "tabs": ["grid"]},
+        ],
     },
 )
+
+workspace
 ```
 
-To update or share a table, host it yourself, load the `Client` which hosts it,
-and restore a config which names it:
+Only the panels which `layout` places are shown, so a workspace without a
+`layout` starts empty. See [Arranging panels](../javascript/layout.md) for what
+a layout can contain.
+
+### Saving and restoring
+
+`save_workspace()` returns the current workspace, including changes made in the
+UI. Call it from a later cell:
 
 ```python
-import perspective
-from perspective.widget import PerspectiveViewer
-
-client = perspective.Server().new_local_client()
-table = client.table(data, name="orders")
-
-viewer = PerspectiveViewer()
-viewer.load(client)
-viewer.restore({
-    "table": "orders",
-    "plugin": "X Bar",
-    "group_by": ["Region"],
-    "columns": ["Sales"],
-})
-viewer
+saved = workspace.save_workspace()
 ```
 
-`load()` makes every table the client hosts available, including those created
-later, and can be called again to add more clients. `eject(client=...)` removes
-one by name. Updates to a table, such as `table.update(rows)`, are shown as they
-happen.
-
-`load(table)` is a shortcut which loads the table's client and shows the table.
-
-## Panels
-
-A viewer shows one or more panels. `restore()` updates the active panel, or the
-one named by `panel`:
+Pass the result as options to recreate it:
 
 ```python
-viewer.add_panel({"table": "orders", "plugin": "Datagrid"})
-viewer.restore({"filter": [["Sales", ">", 100]]}, panel="orders")
+PerspectiveWorkspace(client, **saved)
 ```
 
-## Replies
+## `PerspectivePanel`
 
-Every method which runs in the browser sends its call immediately and returns a
-future. Ignore it, or `await` it for the reply:
+A `PerspectivePanel` starts with one panel, configured by its keywords:
 
 ```python
-await viewer.restore({"group_by": ["State"]})
-csv = await viewer.export(method="csv")
+from perspective.widget import PerspectivePanel
+
+PerspectivePanel(df, plugin="X Bar", group_by=["Region"], columns=["Sales"])
 ```
 
-A call the viewer rejects raises a `PerspectiveError` when awaited, and warns
-otherwise. Calls made before the viewer is displayed are sent once it is.
-
-A cell can await its own calls when the kernel receives browser messages while a
-cell runs, which needs one of:
-
-- `ipykernel` 7.4 or later
-- `ipykernel` 7 with JupyterLab 4.4.4 or later
-- JupyterLite with the Pyodide kernel
-
-Elsewhere, awaiting in the same cell raises a `RuntimeError` rather than
-blocking the notebook. Keep the future, and await it in a later cell:
+It takes the same sources as a `PerspectiveWorkspace`, but needs at least one,
+and shows the first `Table` or data among them. Use `table` to choose another by
+name, which is required when every source is a `Client`:
 
 ```python
-future = viewer.export(method="csv")
+PerspectivePanel(client, table="orders", plugin="X Bar")
 ```
 
-```python
-csv = await future
-```
-
-`export()` returns what the viewer shows. To query the data without a browser,
-use a `View`, e.g. `table.view(group_by=["State"]).to_csv()`.
-
-## Saving and restoring
-
-`viewer.workspace` is the viewer's state as last saved by the browser, including
-changes made in the UI, and is stored in the notebook. `save_workspace()`
-returns a copy, which a new viewer can start from:
-
-```python
-saved = viewer.save_workspace()
-```
-
-```python
-viewer = PerspectiveViewer(workspace=saved)
-viewer.load(client)
-viewer
-```
-
-## Events
-
-`on()` calls a function, or a coroutine function, with the detail of each event
-the element dispatches: `perspective-click`, `perspective-select`,
-`perspective-global-filter` and `perspective-workspace-update`.
-
-```python
-viewer.on("perspective-click", lambda detail: print(detail))
-```
-
-## Replicating tables in the browser
-
-By default tables are queried in the Python kernel, and the browser receives
-only the rows it shows. Name tables in `mirror` to replicate them in the
-browser, which then queries its own copy and follows updates to the original:
-
-```python
-viewer.load(client, mirror=["orders"])
-```
-
-Only the tables in `mirror` are available from that client.
-
-## Config defaults
-
-`set_plugin_config_defaults()` and `set_column_config_defaults()` set defaults
-for every viewer in the kernel:
-
-```python
-PerspectiveViewer.set_plugin_config_defaults(
-    {"edit_mode": "EDIT"},
-    plugin="Datagrid",
-)
-```
+More panels can be added from the UI, and `save_workspace()` saves them all.
 
 ## Exporting a notebook to HTML
 
 Call `set_jupyter_html_export(True)`, or set the environment variable
-`PSP_JUPYTER_HTML_EXPORT=1`, before displaying a viewer to include an
+`PSP_JUPYTER_HTML_EXPORT=1`, before displaying a widget to include an
 interactive copy in the notebook's HTML export. The page embeds every table the
-viewer shows.
+widget shows.
 
 ```python
 from perspective.widget import set_jupyter_html_export
@@ -204,5 +159,5 @@ choose `Open With → Perspective`.
 jupyter labextension install @perspective-dev/jupyterlab
 ```
 
-This package is independent of `PerspectiveViewer`; install it only if you want
-the file renderers.
+This package is independent of the widget; install it only if you want the file
+renderers.

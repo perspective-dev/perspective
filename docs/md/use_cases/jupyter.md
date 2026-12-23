@@ -14,16 +14,10 @@ pip install "perspective-python[jupyter]"
 
 ```python
 import pandas as pd
-import perspective
-from perspective.widget import PerspectiveViewer
+from perspective.widget import PerspectivePanel
 
 df = pd.read_parquet("trips.parquet")
-client = perspective.Server().new_local_client()
-table = client.table(df, name="trips")
-
-viewer = PerspectiveViewer()
-viewer.load(client)
-viewer.restore({"table": "trips"})
+viewer = PerspectivePanel(df)
 viewer
 ```
 
@@ -51,8 +45,16 @@ viewer.restore({
 })
 ```
 
-- **Live.** Call `table.update()` from another cell or thread, and the widget
-  ticks in real time.
+- **Live.** Host the `Table` yourself, call `table.update()` from another cell
+  or thread, and the widget ticks in real time:
+
+```python
+import perspective
+
+client = perspective.Server().new_local_client()
+table = client.table(df, name="trips")
+PerspectivePanel(client, table="trips")
+```
 
 ## pandas, polars and pyarrow
 
@@ -68,7 +70,12 @@ most fluid interaction on small and medium data, `mirror` replicates the tables
 it names into the browser's WebAssembly engine:
 
 ```python
+from perspective.widget import PerspectiveViewer
+
+viewer = PerspectiveViewer()
 viewer.load(client, mirror=["trips"])
+viewer.restore({"table": "trips"})
+viewer
 ```
 
 For frames which strain the kernel's memory, build the table with
@@ -79,8 +86,8 @@ are memory-mapped from disk:
 table = client.table(df, name="trips", page_to_disk=True)
 ```
 
-See [`PerspectiveViewer` for notebooks](../how_to/python/jupyterlab.md) for the
-full widget API.
+See [Perspective in notebooks](../how_to/python/jupyterlab.md) for more on the
+widget.
 
 ## From notebook to application
 

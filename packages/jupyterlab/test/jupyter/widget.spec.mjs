@@ -91,6 +91,54 @@ describe_jupyter(
         );
 
         test_jupyter(
+            "PerspectivePanel shows its data with its config",
+            [
+                "perspective.widget.PerspectivePanel(arrow_data, columns=['f64', 'str'])",
+            ],
+            async ({ page }) => {
+                await default_body(page);
+                await expect_shape(page, 2, 5);
+            },
+        );
+
+        test_jupyter(
+            "PerspectiveWorkspace shows the panels in its layout",
+            [
+                [
+                    ...SETUP,
+                    "panels = {'one': {'table': 'data', 'columns': ['f64', 'str', 'datetime']}}",
+                    "layout = {'type': 'tab-layout', 'tabs': ['one']}",
+                    "perspective.widget.PerspectiveWorkspace(client, panels=panels, layout=layout)",
+                ].join("\n"),
+            ],
+            async ({ page }) => {
+                await default_body(page);
+                await expect_shape(page, 3, 5);
+            },
+        );
+
+        test_jupyter(
+            "PerspectiveWorkspace shows no panel without a layout",
+            [
+                [
+                    ...SETUP,
+                    "viewer = perspective.widget.PerspectiveWorkspace(table)",
+                    "viewer",
+                ].join("\n"),
+            ],
+            async ({ page }) => {
+                await execute_all_cells(page);
+                const passed = await assert_python_eventually(
+                    page,
+                    "assert viewer.workspace['version'] and viewer.workspace['panels'] == {}",
+                );
+
+                expect(passed).toBe(true);
+                await expect(page.locator("regular-table")).toHaveCount(0);
+            },
+        );
+
+        test_jupyter(
             "Shows a table of a loaded client",
             [
                 [

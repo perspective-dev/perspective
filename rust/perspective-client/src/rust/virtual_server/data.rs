@@ -21,11 +21,12 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::Int32Type;
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Date32Array, Date64Array, Decimal128Array, DictionaryArray,
-    Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array,
-    LargeStringArray, RecordBatch, RecordBatchOptions, StringArray, Time32MillisecondArray,
-    Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray, TimestampMicrosecondArray,
-    TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, UInt8Array,
-    UInt16Array, UInt32Array, UInt64Array,
+    Float16Array, Float32Array, Float64Array, GenericStringArray, Int8Array, Int16Array,
+    Int32Array, Int64Array, LargeStringArray, OffsetSizeTrait, RecordBatch, RecordBatchOptions,
+    StringArray, Time32MillisecondArray, Time32SecondArray, Time64MicrosecondArray,
+    Time64NanosecondArray, TimestampMicrosecondArray, TimestampMillisecondArray,
+    TimestampNanosecondArray, TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array,
+    UInt64Array,
 };
 use arrow_ipc::reader::{FileReader, StreamReader};
 use arrow_ipc::writer::StreamWriter;
@@ -383,9 +384,9 @@ fn extract_scalar(array: &ArrayRef, row_idx: usize) -> Scalar {
     }
 }
 
-/// Coerces an Arrow column to Perspective-compatible types, optionally
-/// renaming.
 /// Manually converts a timestamp array of any unit to milliseconds.
+#[optimize(speed)]
+#[inline(never)]
 fn timestamp_to_millis(array: &ArrayRef, unit: &TimeUnit) -> ArrayRef {
     let millis: TimestampMillisecondArray = match unit {
         TimeUnit::Second => {
@@ -421,6 +422,26 @@ fn timestamp_to_millis(array: &ArrayRef, unit: &TimeUnit) -> ArrayRef {
     Arc::new(millis) as ArrayRef
 }
 
+/// Dictionary-encodes a string array.
+#[optimize(speed)]
+#[inline(never)]
+fn utf8_to_dictionary<O: OffsetSizeTrait>(
+    arr: &GenericStringArray<O>,
+) -> DictionaryArray<Int32Type> {
+    let mut builder = StringDictionaryBuilder::<Int32Type>::new();
+    for i in 0..arr.len() {
+        if arr.is_null(i) {
+            builder.append_null();
+        } else {
+            builder.append_value(arr.value(i));
+        }
+    }
+
+    builder.finish()
+}
+
+/// Coerces an Arrow column to Perspective-compatible types, optionally
+/// renaming.
 fn coerce_column(
     name: &str,
     field: &Field,
@@ -446,17 +467,9 @@ fn coerce_column(
         },
         DataType::Utf8 => {
             let arr = array.as_any().downcast_ref::<StringArray>().unwrap();
-            let mut builder = StringDictionaryBuilder::<Int32Type>::new();
-            for i in 0..arr.len() {
-                if arr.is_null(i) {
-                    builder.append_null();
-                } else {
-                    builder.append_value(arr.value(i));
-                }
-            }
             Ok((
                 Field::new(name, dict_data_type(), true),
-                Arc::new(builder.finish()) as ArrayRef,
+                Arc::new(utf8_to_dictionary(arr)) as ArrayRef,
             ))
         },
         DataType::Timestamp(TimeUnit::Millisecond, None) => Ok((
@@ -611,17 +624,9 @@ fn coerce_column(
         },
         DataType::LargeUtf8 => {
             let arr = array.as_any().downcast_ref::<LargeStringArray>().unwrap();
-            let mut builder = StringDictionaryBuilder::<Int32Type>::new();
-            for i in 0..arr.len() {
-                if arr.is_null(i) {
-                    builder.append_null();
-                } else {
-                    builder.append_value(arr.value(i));
-                }
-            }
             Ok((
                 Field::new(name, dict_data_type(), true),
-                Arc::new(builder.finish()) as ArrayRef,
+                Arc::new(utf8_to_dictionary(arr)) as ArrayRef,
             ))
         },
         dt => {

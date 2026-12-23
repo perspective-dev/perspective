@@ -18,7 +18,3 @@ fs.rmSync("../../rust/perspective-python/perspective/labextension", {
     recursive: true,
     force: true,
 });
-fs.rmSync("../../rust/perspective-python/perspective/nbextension/static", {
-    recursive: true,
-    force: true,
-});

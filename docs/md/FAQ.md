@@ -240,7 +240,7 @@ pip install "perspective-python[jupyter]"
 ```
 
 Then restart the kernel — and, for JupyterLab, reload the browser page. See
-the [`PerspectiveViewer` guide](./how_to/python/jupyterlab.md).
+the [notebook guide](./how_to/python/jupyterlab.md).
 
 <!-- _Related: [#1392](https://github.com/perspective-dev/perspective/issues/1392),
 [#2059](https://github.com/perspective-dev/perspective/issues/2059),

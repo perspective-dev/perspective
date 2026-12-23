@@ -173,6 +173,42 @@ test.describe("restoreWorkspace layout validation", () => {
         expect(result.after.layout).toEqual(layout);
     });
 
+    const PARTIAL_LAYOUTS: [string, any, string[]][] = [
+        ["a partial layout", tab("a"), ["a"]],
+        ["an empty layout", {}, []],
+        ["a null layout", null, []],
+    ];
+
+    for (const [name, layout, placed] of PARTIAL_LAYOUTS) {
+        test(`warns of each incoming panel ${name} drops`, async ({ page }) => {
+            const warnings: string[] = [];
+            page.on("console", (msg) => {
+                if (msg.type() === "warning") {
+                    warnings.push(msg.text());
+                }
+            });
+
+            const result = await try_restore(page, {
+                layout,
+                panels: {
+                    a: { table: TABLE, plugin: "Debug" },
+                    b: { table: TABLE, plugin: "Debug" },
+                },
+            });
+
+            expect(result.error).toBeNull();
+            expect(result.panels).toEqual(placed);
+            expect(Object.keys(result.after.panels)).toEqual(placed);
+            for (const id of ["a", "b"]) {
+                const dropped = warnings.filter((x) =>
+                    x.includes(`does not place panel "${id}"`),
+                );
+
+                expect(dropped.length).toBe(placed.includes(id) ? 0 : 1);
+            }
+        });
+    }
+
     test("accepts sizes that do not sum to 1", async ({ page }) => {
         const result = await try_restore(page, {
             layout: split(

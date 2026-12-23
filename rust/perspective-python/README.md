@@ -36,28 +36,37 @@ pip install "perspective-python[jupyter]"
 
 ```python
 import pandas as pd
-import perspective
-from perspective.widget import PerspectiveViewer
+from perspective.widget import PerspectivePanel
 
 df = pd.read_csv("superstore.csv")
-PerspectiveViewer(df)
+PerspectivePanel(df, plugin="Y Bar", group_by=["Region"], columns=["Sales"])
 ```
 
-To configure the viewer, or update its data later, host the `Table` yourself:
+To update its data later, or show several panels, host the `Table` yourself:
 
 ```python
-client = perspective.Server().new_local_client()
-client.table(df, name="superstore")
+import perspective
+from perspective.widget import PerspectiveWorkspace
 
-viewer = PerspectiveViewer()
-viewer.load(client)
-viewer.restore({
-    "table": "superstore",
-    "plugin": "Y Bar",
-    "group_by": ["Region"],
-    "columns": ["Sales"],
-})
-viewer
+client = perspective.Server().new_local_client()
+table = client.table(df, name="superstore")
+
+PerspectiveWorkspace(
+    client,
+    panels={
+        "chart": {"table": "superstore", "plugin": "Y Bar", "group_by": ["Region"]},
+        "grid": {"table": "superstore"},
+    },
+    layout={
+        "type": "split-layout",
+        "orientation": "horizontal",
+        "sizes": [0.5, 0.5],
+        "children": [
+            {"type": "tab-layout", "tabs": ["chart"]},
+            {"type": "tab-layout", "tabs": ["grid"]},
+        ],
+    },
+)
 ```
 
 ## A streaming `Table`
