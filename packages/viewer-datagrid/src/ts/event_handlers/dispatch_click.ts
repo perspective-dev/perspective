@@ -12,6 +12,7 @@
 
 import { RegularTableElement } from "regular-table/components";
 import getCellConfig from "../get_cell_config.ts";
+import { is_row_click_mode } from "../model/toolbar.ts";
 import type { DatagridModel, PerspectiveClickDetail } from "../types.ts";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 
@@ -28,7 +29,7 @@ export function createDispatchClickListener(
             return;
         }
 
-        if (model._edit_mode === "SELECT_ROW_TREE") {
+        if (is_row_click_mode(model._edit_mode)) {
             return;
         }
 

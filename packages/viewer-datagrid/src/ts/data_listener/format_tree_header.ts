@@ -74,9 +74,17 @@ export function* format_flat_header_row_path(
         (regularTable as any)[PRIVATE_PLUGIN_SYMBOL] || {};
 
     for (const path of paths) {
-        yield path.map((part, i) =>
-            format_cell.call(this, row_headers[i], part, plugins, true),
-        ) as RowHeaderCell[];
+        yield path.map((part, i) => {
+            const cell = format_cell.call(
+                this,
+                row_headers[i],
+                part,
+                plugins,
+                true,
+            );
+
+            return i === path.length - 1 ? row_header_cell(cell) : cell;
+        });
     }
 }
 

@@ -23,6 +23,10 @@
     display: block;
 }
 
+body[data-vscode-theme-id] .output:has(.PSPContainer):focus {
+    outline: none;
+}
+
 .jp-Notebook .PSPContainer,
 body[data-vscode-theme-id] .PSPContainer {
     resize: vertical;
@@ -41,6 +45,7 @@ body[data-vscode-theme-id]
 
 body[data-vscode-theme-id] .PSPContainer {
     padding: 0;
+    font-size: calc(var(--notebook-cell-output-font-size, 12px) / 0.75);
 }
 
 .PSPContainer perspective-viewer[theme="Pro Light"] {

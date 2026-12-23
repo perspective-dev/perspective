@@ -26,12 +26,15 @@ use wasm_bindgen::prelude::*;
 
 use super::Renderer;
 use super::config_defaults::{CONFIG_DEFAULTS, ConfigDefaults};
-use super::state::PluginRef;
+use super::state::{PluginRef, RendererState};
 use crate::config::*;
 use crate::js::plugin::JsPerspectiveViewerPlugin;
 use crate::queries::{is_pivot_only_column, resolve_abs_max};
-use crate::session::Session;
+use crate::session::{Session, SessionMetadata};
 use crate::utils::{CssKind, CssLiteralUse, parse_var_ref, resolve_css_refs};
+
+/// The `edit_mode` a broadcasting panel's plugin is given in place of its own.
+const BROADCAST_EDIT_MODE: &str = "SELECT_ROW_TREE";
 
 type ConfigMap = serde_json::Map<String, serde_json::Value>;
 
@@ -66,6 +69,9 @@ struct ColumnSchemaEnv<'a> {
     /// bound `View`'s schema.
     view_schema: Option<&'a HashMap<String, ColumnType>>,
 
+    /// The metadata of a table not yet bound; `None` reads the bound table's.
+    metadata: Option<&'a SessionMetadata>,
+
     /// Whether the session's column stats describe this config's table (`false`
     /// for a restore that replaces it).
     column_stats: bool,
@@ -91,6 +97,7 @@ pub struct PluginScopedConfig {
 }
 
 /// The renderer's part of a restore that has passed every check.
+#[derive(Clone)]
 pub struct PreparedRenderer {
     /// The plugin selection to commit, when the restore ends on another plugin.
     pub plugin: Option<PluginRef>,
@@ -103,6 +110,7 @@ pub struct PreparedRenderer {
 }
 
 /// Which of the target plugin's buckets a [`Renderer::commit`] changed.
+#[derive(Default)]
 pub struct RendererChanges {
     pub plugin_config: bool,
     pub columns_config: bool,
@@ -140,7 +148,7 @@ pub enum ValidatedPluginConfig {
 /// What [`Renderer::apply_columns_config`] writes for a validated
 /// [`ColumnConfigUpdate`]: per column, the normalized entry (an EMPTY entry
 /// removes the column).
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ValidatedColumnsConfig {
     Missing,
     Clear,
@@ -400,25 +408,29 @@ impl Renderer {
     /// default a first run would select.
     pub fn resolve_target(
         &self,
+        state: &RendererState,
         update: &PluginUpdate,
     ) -> ApiResult<(PluginTarget, Option<usize>)> {
-        if let Some((idx, _)) = self.resolve_plugin_update(update) {
+        if let Some((idx, _)) = self.resolve_plugin_update(state, update) {
             return Ok((self.target_at(idx)?, Some(idx)));
         }
 
-        if let Some(plugin) = self.state().plugin.as_ref() {
+        if let Some(plugin) = state.plugin.as_ref() {
             return Ok((self.target_at(plugin.idx)?, None));
         }
 
         let (idx, _) = self
-            .resolve_plugin_update(&OptionalUpdate::SetDefault)
+            .resolve_plugin_update(state, &OptionalUpdate::SetDefault)
             .ok_or("No Plugin")?;
 
         Ok((self.target_at(idx)?, Some(idx)))
     }
 
-    /// The COMMIT half of a restore, as one swap of this renderer's state.
-    pub fn commit(&self, prepared: PreparedRenderer) -> RendererChanges {
+    /// `state` with `prepared` committed to it, and what that changes.
+    pub fn apply(
+        state: &RendererState,
+        prepared: PreparedRenderer,
+    ) -> (RendererState, RendererChanges) {
         let PreparedRenderer {
             plugin,
             target_name,
@@ -427,7 +439,7 @@ impl Renderer {
             theme,
         } = prepared;
 
-        let mut next = (*self.state()).clone();
+        let mut next = state.clone();
         if let Some(plugin) = plugin {
             next = next.with_plugin(plugin);
         }
@@ -446,6 +458,21 @@ impl Renderer {
             next = next.with_theme(theme);
         }
 
+        (next, changes)
+    }
+
+    /// The COMMIT half of each of `steps` in order, as one swap of this
+    /// renderer's state.
+    pub fn commit(&self, steps: Vec<PreparedRenderer>) -> RendererChanges {
+        let mut next = (*self.state()).clone();
+        let mut changes = RendererChanges::default();
+        for step in steps {
+            let (state, changed) = Self::apply(&next, step);
+            next = state;
+            changes.plugin_config |= changed.plugin_config;
+            changes.columns_config |= changed.columns_config;
+        }
+
         self.swap(next);
         changes
     }
@@ -456,15 +483,17 @@ impl Renderer {
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_buckets(
         &self,
+        state: &RendererState,
         target: &PluginTarget,
         session: &Session,
+        metadata: Option<&SessionMetadata>,
         view_config: &ViewConfig,
         view_schema: Option<&HashMap<String, ColumnType>>,
         rebinds: bool,
         plugin_config: PluginConfigUpdate,
         columns_config: ColumnConfigUpdate,
     ) -> ApiResult<(ValidatedPluginConfig, ValidatedColumnsConfig)> {
-        let current = self.state().bucket(&target.static_config.name);
+        let current = state.bucket(&target.static_config.name);
         let plugin = validate_plugin_config(&current.plugin, plugin_config, &|merged| {
             if !declares(target, "plugin_config_schema") {
                 return Ok(None);
@@ -492,6 +521,7 @@ impl Renderer {
                     view_config,
                     session,
                     view_schema: Some(view_schema),
+                    metadata,
                     column_stats: !rebinds,
                     plugin_config: &ends_with.plugin,
                 };
@@ -636,6 +666,7 @@ impl Renderer {
             view_config,
             session,
             view_schema: None,
+            metadata: None,
             column_stats: true,
             plugin_config: &plugin_config,
         };
@@ -678,7 +709,8 @@ impl Renderer {
     }
 
     /// The active plugin's committed `plugin_config` as delivered to it: stored
-    /// values plus the default overrides it does not store.
+    /// values plus the default overrides it does not store, with a broadcasting
+    /// panel's `edit_mode` forced and locked.
     pub fn plugin_config_materialized(&self, view_config: &ViewConfig) -> ConfigMap {
         let mut config = self.committed_plugin_config();
         let plugin = self.metadata().name.clone();
@@ -690,6 +722,14 @@ impl Renderer {
                 self.query_plugin_config_schema_resolved(&target, view_config, Some(&config))
         {
             materialize_overrides(&mut config, &resolved);
+        }
+
+        if self.0.is_broadcast.get()
+            && let Ok(schema) = self.query_plugin_config_schema(view_config, Some(&config))
+            && schema.enum_variants_of("edit_mode").is_some()
+        {
+            config.insert("edit_mode".to_owned(), BROADCAST_EDIT_MODE.into());
+            config.insert("edit_mode_locked".to_owned(), true.into());
         }
 
         config
@@ -766,6 +806,7 @@ impl Renderer {
                     view_config,
                     session,
                     view_schema: None,
+                    metadata: None,
                     column_stats: true,
                     plugin_config: &self.committed_plugin_config(),
                 };
@@ -941,6 +982,7 @@ impl Renderer {
             view_config,
             session,
             view_schema: None,
+            metadata: None,
             column_stats: true,
             plugin_config,
         };
@@ -960,6 +1002,7 @@ impl Renderer {
             view_config,
             session,
             view_schema: None,
+            metadata: None,
             column_stats: true,
             plugin_config: &self.committed_plugin_config(),
         };
@@ -989,6 +1032,7 @@ impl Renderer {
             view_config,
             session,
             view_schema,
+            metadata,
             column_stats,
             plugin_config,
         } = *env;
@@ -1022,10 +1066,11 @@ impl Renderer {
 
         let view_type = match role {
             ColumnRole::Column => view_type,
-            _ => session
-                .metadata()
-                .get_column_table_type(column_name)
-                .or(view_type),
+            _ => match metadata {
+                Some(metadata) => metadata.get_column_table_type(column_name),
+                None => session.metadata().get_column_table_type(column_name),
+            }
+            .or(view_type),
         };
 
         let Some(view_type) = view_type else {

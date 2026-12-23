@@ -16,6 +16,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use futures::channel::oneshot;
+use futures::future::{FutureExt, LocalBoxFuture, OptionFuture, Shared, join};
 use perspective_client::config::Filter;
 use perspective_client::{Client, ClientError};
 use perspective_js::utils::{ApiError, ApiResult};
@@ -24,6 +26,7 @@ use crate::config::{DerivedTableConfig, TableRef, UnknownKeys, ViewerConfig};
 use crate::derived::{DerivedRegistry, DerivedTable};
 use crate::renderer::Renderer;
 use crate::session::{OverlayClause, Session};
+use crate::tasks::WaitingRestore;
 use crate::utils::{EffectLedger, InFlight, PubSub, Subscription, spawn_owned};
 
 /// A unique identifier for a [`Panel`] within a [`Workspace`].
@@ -424,6 +427,13 @@ struct WorkspaceData {
     /// drained by `flush()`.
     effects: EffectLedger,
 
+    /// Resolves when the last call to take a [`Workspace::turn`] has finished.
+    last_turn: Option<Shared<LocalBoxFuture<'static, ()>>>,
+
+    /// The `restoreWorkspace()` which took the last [`Workspace::turn`], if
+    /// any.
+    waiting_restore: Option<Rc<WaitingRestore>>,
+
     /// Fires on every [`PanelPhase`] transition.
     staged_changed: Rc<PubSub<()>>,
 
@@ -475,6 +485,8 @@ impl Workspace {
             reservation: Reservation::Idle,
             pending_layout: None,
             effects: EffectLedger::default(),
+            last_turn: None,
+            waiting_restore: None,
             staged_changed: Rc::new(PubSub::default()),
             layout_staged: Rc::new(PubSub::default()),
             closing: Vec::new(),
@@ -634,6 +646,38 @@ impl Workspace {
         self.0.borrow_mut().pending_layout.take()
     }
 
+    /// The `restoreWorkspace()` a call made now would directly follow, if any.
+    pub fn waiting_restore(&self) -> Option<Rc<WaitingRestore>> {
+        self.0.borrow().waiting_restore.clone()
+    }
+
+    /// Let the calls made after `restore`, which has just taken its turn, join
+    /// it.
+    pub fn set_waiting_restore(&self, restore: Rc<WaitingRestore>) {
+        self.0.borrow_mut().waiting_restore = Some(restore);
+    }
+
+    /// Wait for the unfinished calls holding a turn, then hold one until the
+    /// result is dropped if this call `blocks` later ones or had to wait.
+    pub fn turn(&self, blocks: bool) -> impl Future<Output = impl Sized + use<>> + use<> {
+        let effect = self.effects().guard();
+        let data = &mut *self.0.borrow_mut();
+        data.waiting_restore = None;
+        let last = &mut data.last_turn;
+        let earlier = last.take().filter(|x| x.clone().now_or_never().is_none());
+        let turn = (blocks || earlier.is_some()).then(|| {
+            let (turn, finished) = oneshot::channel::<()>();
+            let finished = join(OptionFuture::from(earlier.clone()), finished);
+            *last = Some(finished.map(|_| ()).boxed_local().shared());
+            turn
+        });
+
+        async move {
+            OptionFuture::from(earlier).await;
+            (turn, effect)
+        }
+    }
+
     /// A handle to the `staged_changed` PubSub (see
     /// [`WorkspaceData::staged_changed`]).
     pub fn staged_changed(&self) -> Rc<PubSub<()>> {
@@ -782,6 +826,7 @@ impl Workspace {
                 let master = ids.contains(&entry.panel.id);
                 changed |= entry.master != master;
                 entry.master = master;
+                entry.panel.renderer.set_broadcast(master);
             }
 
             changed
@@ -811,6 +856,7 @@ impl Workspace {
                 .find(|p| &p.panel.id == id)
                 .map(|entry| {
                     entry.master = !entry.master;
+                    entry.panel.renderer.set_broadcast(entry.master);
                     entry.master
                 })
         };

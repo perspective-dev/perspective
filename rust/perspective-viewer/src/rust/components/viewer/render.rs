@@ -156,6 +156,7 @@ impl PerspectiveViewer {
                     plugin_config={self.renderer_props.plugin_config.clone()}
                     columns_config={self.renderer_props.columns_config.clone()}
                     config_defaults={self.renderer_props.config_defaults.clone()}
+                    is_broadcast={self.renderer_props.is_broadcast}
                     theme_capture={self.renderer_props.theme_capture.clone()}
                     {drag_column}
                     metadata={metadata.clone()}
@@ -374,7 +375,6 @@ impl PerspectiveViewer {
                 workspace={ctx.props().workspace.clone()}
                 global_filters={self.global_filters.clone()}
                 on_remove_global_filter={ctx.link().callback(RemoveGlobalFilter)}
-                on_clear_global_filters={ctx.link().callback(|_| ClearGlobalFilters)}
                 {presentation}
                 {renderer}
                 {session}

@@ -14,6 +14,7 @@ use std::iter::IntoIterator;
 
 use perspective_client::config::viewer::{OptionalUpdate, ViewerViewConfigUpdate};
 use perspective_client::config::*;
+use serde::Serialize;
 
 use super::aggregate_hints_update::*;
 use super::metadata::*;
@@ -25,6 +26,30 @@ fn resolve<T: Clone>(update: OptionalUpdate<T>, default: T) -> Option<T> {
         OptionalUpdate::Missing => None,
         OptionalUpdate::SetDefault => Some(default),
         OptionalUpdate::Update(value) => Some(value),
+    }
+}
+
+/// Drop a requested mode which is not `accepted`, with a warning, then replace
+/// a `current` mode which is not `accepted` either.
+fn coerce_mode<T: Copy + PartialEq + Serialize>(
+    key: &str,
+    update: &mut Option<T>,
+    current: T,
+    accepted: &[T],
+    plugin: &str,
+) {
+    let rejected = update.take_if(|mode| !accepted.contains(mode));
+    if !accepted.contains(&update.unwrap_or(current)) {
+        *update = accepted.first().copied();
+    }
+
+    if let Some(mode) = rejected
+        && mode != update.unwrap_or(current)
+    {
+        tracing::warn!(
+            "Dropping `{key}`: {} is not supported by plugin \"{plugin}\" with this server",
+            serde_json::json!(mode)
+        );
     }
 }
 
@@ -145,17 +170,13 @@ impl ViewConfigUpdateExt for ViewConfigUpdate {
             .unwrap_or_default();
 
         let group_rollups = config_static.get_group_rollups(&rollup_features);
-        if !group_rollups.contains(
-            self.group_rollup_mode
-                .as_ref()
-                .unwrap_or(&current.group_rollup_mode),
-        ) {
-            self.group_rollup_mode = group_rollups.first().cloned();
-            tracing::debug!(
-                "Setting plugin-advised rollup mode {:?}",
-                self.group_rollup_mode
-            );
-        }
+        coerce_mode(
+            "group_rollup_mode",
+            &mut self.group_rollup_mode,
+            current.group_rollup_mode,
+            &group_rollups,
+            &config_static.name,
+        );
 
         let flips_to_rollup = self.group_rollup_mode.unwrap_or(current.group_rollup_mode)
             == GroupRollupMode::Total
@@ -179,17 +200,13 @@ impl ViewConfigUpdateExt for ViewConfigUpdate {
             .unwrap_or_default();
 
         let split_rollups = config_static.get_split_rollups(&split_rollup_features);
-        if !split_rollups.contains(
-            self.split_rollup_mode
-                .as_ref()
-                .unwrap_or(&current.split_rollup_mode),
-        ) {
-            self.split_rollup_mode = split_rollups.first().cloned();
-            tracing::debug!(
-                "Setting plugin-advised split rollup mode {:?}",
-                self.split_rollup_mode
-            );
-        }
+        coerce_mode(
+            "split_rollup_mode",
+            &mut self.split_rollup_mode,
+            current.split_rollup_mode,
+            &split_rollups,
+            &config_static.name,
+        );
     }
 
     fn set_update_column_defaults(

@@ -302,7 +302,7 @@ pub(crate) async fn run_locked(
                 };
             }
 
-            let (disposition, _pin) = if session.get_table().is_some() {
+            let (disposition, _pin) = if session.has_committed_table() {
                 bind_snapshot(&guard, &session, &renderer).await?
             } else {
                 (BindDisposition::Deferred, None)

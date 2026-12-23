@@ -91,11 +91,6 @@
                 margin: 0;
             }
 
-            .global-filter-bar-label {
-                opacity: 0.6;
-                pointer-events: none;
-            }
-
             .global-filter-bar-chips {
                 display: flex;
                 align-items: center;
@@ -107,8 +102,9 @@
             .global-filter-chip {
                 display: inline-flex;
                 align-items: center;
-                gap: 4px;
-                padding: 1px 4px 1px 6px;
+                gap: 6px;
+                height: 24px;
+                padding: 0 8px 0 8px;
                 background: var(--psp--background-color, #ffffff);
                 border: var(--psp--border-width, 1px) solid
                     var(--psp-inactive--color, #c8ccd0);

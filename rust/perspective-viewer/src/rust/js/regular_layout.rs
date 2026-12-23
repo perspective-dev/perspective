@@ -153,6 +153,9 @@ impl RegularLayout {
     pub const BEFORE_RESIZE_EVENT: &'static str = "regular-layout-before-resize";
     /// The `<regular-layout-frame>` chrome element tag name (titlebar + tabs).
     pub const FRAME_TAG_NAME: &'static str = "regular-layout-frame";
+    /// Emitted when a panel drag moves, once its preview is applied, with the
+    /// layout tree without the dragged panel as detail.
+    pub const PREVIEW_EVENT: &'static str = "regular-layout-preview";
     /// Emitted when a tab is selected (`CustomEvent<{ name: string }>`). Fires
     /// on every tab interaction — including re-selecting the active tab or
     /// selecting the sole tab of a single-element stack — so consumers can

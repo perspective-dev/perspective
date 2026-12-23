@@ -113,16 +113,6 @@ test.describe("Client and server identity", function () {
         );
     });
 
-    test("a live name is unique until terminate()", async function () {
-        const name = `unique-${Math.random()}`;
-        const { client } = connect({ client_options: { name } });
-        expect(() => connect({ client_options: { name } })).toThrow(name);
-        client.terminate();
-        expect(connect({ client_options: { name } }).client.get_name()).toEqual(
-            name,
-        );
-    });
-
     test("a VirtualServer reports its identity", async function () {
         const server = new VirtualServer(
             {

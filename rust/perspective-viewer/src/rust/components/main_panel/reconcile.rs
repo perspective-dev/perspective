@@ -140,6 +140,11 @@ impl MainPanel {
             );
 
             let _ = el.add_event_listener_with_callback(
+                RegularLayout::PREVIEW_EVENT,
+                self._layout_preview_listener.as_ref().unchecked_ref(),
+            );
+
+            let _ = el.add_event_listener_with_callback(
                 RegularLayout::SELECT_EVENT,
                 self._layout_select_listener.as_ref().unchecked_ref(),
             );

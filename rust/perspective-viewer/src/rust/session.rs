@@ -42,7 +42,9 @@ use yew::prelude::*;
 use self::metadata::*;
 pub use self::metadata::{MetadataRef, SessionMetadata, SessionMetadataRc};
 use self::op_queue::OpQueue;
-pub use self::op_queue::{EditDelta, OpCtx, OpKind, StepFuture, Ticket};
+pub use self::op_queue::{
+    EditDelta, OpCtx, OpKind, RestoreCall, RestoreIntent, StepFuture, Ticket,
+};
 use self::panel_state::effective;
 pub use self::panel_state::{Binding, OverlayClause, PanelState};
 pub use self::props::{SessionProps, TableLoadState};
@@ -198,6 +200,16 @@ pub(crate) async fn probe_table(
             }
         },
     }
+}
+
+/// A `Table` opened ahead of the panel which will bind it.
+pub(crate) type OpenedTable = (perspective_client::Table, SessionMetadata);
+
+/// Open `name` on `client`, or `None` when it cannot be opened yet.
+pub(crate) async fn open_ahead(client: &Client, name: &str) -> Option<OpenedTable> {
+    let table = client.open_table(name.to_owned()).await.ok()?;
+    let metadata = SessionMetadata::from_table(&table).await.ok()?;
+    Some((table, metadata))
 }
 
 /// Mutable state for `Session`.
@@ -450,6 +462,11 @@ impl Session {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self(Rc::default())
+    }
+
+    /// The committed state, which is what a restore starts from.
+    pub(crate) fn state(&self) -> Rc<PanelState> {
+        self.borrow().state.clone()
     }
 
     pub(crate) fn metadata(&self) -> MetadataRef {
@@ -1210,7 +1227,7 @@ impl Session {
         _guard: &RenderGuard,
         snap: ConfigSnapshot,
     ) -> ApiResult<ValidatedSnapshot> {
-        let (description, fresh) = self.describe_effective(&snap.effective).await?;
+        let (description, fresh) = Self::describe_effective(&self.state(), &snap.effective).await?;
         if fresh {
             tracing::warn!("Rendering a commit that was not described");
             Self::record_description(&mut self.metadata_mut(), &snap.effective, &description)?;
@@ -1221,30 +1238,21 @@ impl Session {
         Ok(ValidatedSnapshot { snap })
     }
 
-    /// The server's [`Description`] of `effective`, and whether it took a round
-    /// trip (`false` when the memo already held it).
+    /// The server's [`Description`] of `effective` on the table `state` is
+    /// bound to, and whether it took a round trip (`false` when the memo
+    /// already held it).
     async fn describe_effective(
-        &self,
+        state: &PanelState,
         effective: &Rc<ViewConfig>,
     ) -> ApiResult<(Rc<Description>, bool)> {
-        let memo = self
-            .borrow()
-            .description()
-            .cloned()
-            .filter(|(key, _)| **key == **effective)
-            .map(|(_, description)| description);
-
-        if let Some(description) = memo {
-            return Ok((description, false));
+        let bound = state.bound().ok_or_else(|| apierror!(NoTableError))?;
+        if let Some((key, description)) = &bound.description
+            && **key == **effective
+        {
+            return Ok((description.clone(), false));
         }
 
-        let table = self
-            .borrow()
-            .table()
-            .cloned()
-            .ok_or_else(|| apierror!(NoTableError))?;
-
-        Self::describe_with(&table, &self.metadata(), effective)
+        Self::describe_with(&bound.table, &bound.metadata, effective)
             .await
             .map(|description| (description, true))
     }
@@ -1274,11 +1282,12 @@ impl Session {
     }
 
     /// The PREPARE half of a transactional restore's view of the panel: the
-    /// binding `plan` resolved, and the config it leaves — the committed one (a
+    /// binding `plan` resolved, and the config it leaves — that of `state` (a
     /// default one, for a plan that resets) with `update` applied —
     /// name-checked, normalized and DESCRIBED by the table it will be bound to.
     pub(crate) async fn prepare_view(
         &self,
+        state: &PanelState,
         plan: BindPlan,
         update: ViewerViewConfigUpdate,
         defaults: ViewDefaults<'_>,
@@ -1289,12 +1298,12 @@ impl Session {
         }
 
         if matches!(plan, BindPlan::Keep)
-            && let Some(error) = self.borrow().state.lost()
+            && let Some(error) = state.lost()
         {
             return Err(error.0.clone());
         }
 
-        let committed = self.borrow().state.config().clone();
+        let committed = state.config().clone();
         let base = match &plan {
             BindPlan::Bind { reset: true, .. } | BindPlan::Pend { reset: true, .. } => {
                 Rc::new(ViewConfig::default())
@@ -1303,13 +1312,12 @@ impl Session {
         };
 
         let (binding, checked) = match plan {
-            BindPlan::Keep => {
-                let bound = self.borrow().state.bound().cloned();
-                (
-                    PreparedBinding::Keep,
-                    bound.map(|bound| (bound.table.clone(), bound.metadata.clone())),
-                )
-            },
+            BindPlan::Keep => (
+                PreparedBinding::Keep,
+                state
+                    .bound()
+                    .map(|bound| (bound.table.clone(), bound.metadata.clone())),
+            ),
             BindPlan::Bind { table, .. } => {
                 let metadata = Rc::new(SessionMetadata::from_table(&table).await?);
                 let binding = PreparedBinding::Bind {
@@ -1326,7 +1334,10 @@ impl Session {
             use self::column_defaults_update::*;
             let metadata = match &checked {
                 Some((_, metadata)) => metadata.clone(),
-                None => self.borrow().metadata().clone(),
+                None => match state.bound() {
+                    Some(bound) => bound.metadata.clone(),
+                    None => self.borrow().unbound_metadata.clone(),
+                },
             };
 
             let mut update = match &defaults {
@@ -1363,9 +1374,7 @@ impl Session {
         };
 
         let changed = !Rc::ptr_eq(&config, &committed);
-        let clauses = overlay
-            .clone()
-            .unwrap_or_else(|| self.borrow().state.overlay.clone());
+        let clauses = overlay.clone().unwrap_or_else(|| state.overlay.clone());
 
         let (effective, description) = match &checked {
             None => (config.clone(), None),
@@ -1395,7 +1404,9 @@ impl Session {
 
                 let description = match (&binding, bare) {
                     (_, Some(bare)) if Rc::ptr_eq(&effective, &config) => bare,
-                    (PreparedBinding::Keep, _) => self.describe_effective(&effective).await?.0,
+                    (PreparedBinding::Keep, _) => {
+                        Self::describe_effective(state, &effective).await?.0
+                    },
                     _ => Self::describe_with(table, metadata, &effective).await?,
                 };
 
@@ -1414,16 +1425,26 @@ impl Session {
         })
     }
 
-    /// The COMMIT half of [`Self::prepare_view`], as one swap of this session's
-    /// state.
-    pub(crate) fn commit_view(
-        &self,
+    /// Show a new panel as loaded with `table`, which its first restore
+    /// commits.
+    pub(crate) fn bind_ahead(&self, (table, metadata): OpenedTable) {
+        let next = self.borrow().state.bound_to(table, metadata);
+        self.borrow_mut().swap(next);
+    }
+
+    /// Whether this panel has committed a config against a `Table`.
+    pub(crate) fn has_committed_table(&self) -> bool {
+        let data = self.borrow();
+        let is_default = data.config().columns.is_empty();
+        data.table().is_some() && !(is_default && !Self::columns_of(data.metadata()).is_empty())
+    }
+
+    /// `state` with `view` and `title` committed to it.
+    pub(crate) fn apply_view(
+        state: &PanelState,
         view: PreparedView,
         title: Option<Option<String>>,
-    ) -> BindingEffects {
-        let state = self.borrow().state.clone();
-        let title_before = state.chrome.title.clone();
-        let had_table = state.bound().is_some();
+    ) -> PanelState {
         let rebound = match view.binding {
             PreparedBinding::Keep => None,
             PreparedBinding::Bind { table, metadata } => {
@@ -1432,8 +1453,7 @@ impl Session {
             PreparedBinding::Pend { client, name } => Some(state.awaiting_table(client, name)),
         };
 
-        let rebinds = rebound.is_some();
-        let mut next = rebound.unwrap_or_else(|| (*state).clone());
+        let mut next = rebound.unwrap_or_else(|| state.clone());
         next = next.with_config(view.config.clone());
         if let Some(overlay) = view.overlay {
             next = next.with_overlay(overlay);
@@ -1450,10 +1470,28 @@ impl Session {
             next = next.with_description(Some((view.effective, description)));
         }
 
-        let next = match title {
+        match title {
             Some(title) => next.with_title(title),
             None => next,
-        };
+        }
+    }
+
+    /// The COMMIT half of [`Self::prepare_view`] for each of `views` in order,
+    /// as one swap of this session's state.
+    pub(crate) fn commit_views(
+        &self,
+        views: Vec<(PreparedView, Option<Option<String>>)>,
+    ) -> BindingEffects {
+        let state = self.state();
+        let title_before = state.chrome.title.clone();
+        let had_table = self.has_committed_table();
+        let rebinds = views.iter().any(|(view, _)| view.rebinds());
+        let announces = views.iter().any(|(x, _)| x.changed && x.announce);
+        let next = views
+            .into_iter()
+            .fold((*state).clone(), |next, (view, title)| {
+                Self::apply_view(&next, view, title)
+            });
 
         let title_after = next.chrome.title.clone();
         let bound = next.bound().is_some();
@@ -1468,7 +1506,7 @@ impl Session {
             self.update_stats(ViewStats::default());
         }
 
-        if (view.changed && view.announce) || rebinds {
+        if announces || rebinds {
             self.notify_view_config_changed();
         }
 
@@ -1764,6 +1802,7 @@ impl Session {
 
 /// A view-config change that has passed every check — names, normalization and
 /// the server's `describe` — and only awaits [`Session::commit_view`].
+#[derive(Clone)]
 pub(crate) struct PreparedView {
     binding: PreparedBinding,
 
@@ -1813,6 +1852,7 @@ pub(crate) enum BindPlan {
     },
 }
 
+#[derive(Clone)]
 enum PreparedBinding {
     Keep,
     Bind {
@@ -1850,6 +1890,11 @@ impl PreparedView {
     pub fn projected(mut self) -> Self {
         self.announce = false;
         self
+    }
+
+    /// Whether this view replaces the panel's table binding.
+    pub fn rebinds(&self) -> bool {
+        !matches!(self.binding, PreparedBinding::Keep)
     }
 
     pub fn config(&self) -> &ViewConfig {

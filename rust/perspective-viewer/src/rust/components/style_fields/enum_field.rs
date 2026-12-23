@@ -27,6 +27,10 @@ pub struct EnumFieldProps {
     pub default: String,
     pub current: Option<String>,
     pub on_change: Callback<ColumnConfigFieldUpdate>,
+
+    /// Show only the current variant, by its label, and accept no input.
+    #[prop_or_default]
+    pub disabled: bool,
 }
 
 #[function_component]
@@ -64,6 +68,21 @@ pub fn EnumField(props: &EnumFieldProps) -> Html {
         (props.field_key.clone(), props.on_change.clone()),
         |_: MouseEvent, (key, on_change)| emit(on_change, key, None),
     );
+
+    if props.disabled {
+        let variant = props.variants.iter().find(|v| v.value == selected);
+        let label = variant.and_then(|v| v.label.clone()).unwrap_or(selected);
+        return html! {
+            <div class="row">
+                <OptionalField label={props.field_key.clone()} on_check={on_reset} checked=false>
+                    <div class="dropdown-width-container">
+                        <select class="noselect" disabled=true><option>{ label }</option></select>
+                        <span class="select-arrow" />
+                    </div>
+                </OptionalField>
+            </div>
+        };
+    }
 
     html! {
         <div class="row">

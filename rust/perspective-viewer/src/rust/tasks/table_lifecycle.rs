@@ -10,6 +10,8 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::rc::Rc;
+
 use perspective_client::utils::PerspectiveResultExt;
 use perspective_client::{Client, ClientError, Connection, HostedTablesUpdateOptions, clone};
 use perspective_js::utils::{ApiFuture, ApiResult, LocalPollLoop};
@@ -19,6 +21,7 @@ use super::pipeline::RunOrigin;
 use super::restore_panel::{Rebind, RestoreErrors, RestoreMode, restore_panel_step};
 use crate::config::{OptionalUpdate, ViewerConfigUpdate};
 use crate::presentation::Presentation;
+use crate::session::RestoreCall;
 use crate::utils::{AddListener, Subscription};
 use crate::workspace::{Panel, Workspace};
 
@@ -231,6 +234,7 @@ async fn bind_pending(
                     ..ViewerConfigUpdate::default()
                 };
 
+                let call = Rc::new(RestoreCall::from(update));
                 let result = restore_panel_step(
                     &ctx,
                     &session,
@@ -240,11 +244,12 @@ async fn bind_pending(
                     RestoreMode::Existing,
                     Rebind::Complete,
                     RunOrigin::Internal,
-                    update,
+                    std::slice::from_ref(&call),
                     RestoreErrors::Publish,
                     crate::session::MissingTable::Pend,
                 )
-                .await;
+                .await
+                .and_then(|()| call.result());
 
                 if let Err(e) = &result
                     && session.pending_table().is_some()

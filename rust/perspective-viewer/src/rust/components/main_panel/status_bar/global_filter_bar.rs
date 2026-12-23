@@ -21,9 +21,6 @@ pub struct GlobalFilterBarProps {
 
     /// Fired with a filter's index to remove it.
     pub on_remove: Callback<usize>,
-
-    /// Fired to clear all global filters.
-    pub on_clear: Callback<()>,
 }
 
 /// The global-filter bar: the element-level filters (fed by master/detail
@@ -62,14 +59,13 @@ impl Component for GlobalFilterBar {
                 }
             });
 
-        let on_clear = ctx.props().on_clear.clone();
-        let onclear = Callback::from(move |_: MouseEvent| on_clear.emit(()));
+        // let on_clear = ctx.props().on_clear.clone();
+        // let onclear = Callback::from(move |_: MouseEvent| on_clear.emit(()));
 
         html! {
             <div id="global_filter_bar">
-                <span class="global-filter-bar-label">{ "Filter" }</span>
                 <span class="global-filter-bar-chips">{ for chips }</span>
-                <span class="global-filter-bar-clear" onclick={onclear}>{ "Clear" }</span>
+                // <span class="global-filter-bar-clear" onclick={onclear}>{ "Clear" }</span>
             </div>
         }
     }

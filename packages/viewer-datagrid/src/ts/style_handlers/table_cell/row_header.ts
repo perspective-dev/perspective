@@ -13,6 +13,26 @@
 import { CellMetadataRowHeader } from "regular-table/dist/esm/types.js";
 import type { DatagridModel } from "../../types.ts";
 
+function group_level(model: DatagridModel, raw_x: number): number {
+    const cmd_x = model._command_header_x;
+    return cmd_x !== undefined && raw_x > cmd_x ? raw_x - 1 : raw_x;
+}
+
+/**
+ * Whether a row-header cell sits above its row's own group label.
+ */
+export function is_ancestor_header(
+    model: DatagridModel,
+    { row_header_x, y, y0 }: CellMetadataRowHeader,
+): boolean {
+    const label_level =
+        model._config.group_rollup_mode === "flat"
+            ? model._config.group_by.length - 1
+            : model._ids[y - y0].length;
+
+    return group_level(model, row_header_x) < label_level;
+}
+
 /**
  * Classify a `<th>` row-header cell as a tree label, leaf or indent spacer by
  * its position in the row's header path.
@@ -45,7 +65,7 @@ export function cell_style_row_header(
         return;
     }
 
-    const x = cmd_x !== undefined && raw_x > cmd_x ? raw_x - 1 : raw_x;
+    const x = group_level(model, raw_x);
     const row_header =
         cmd_x === undefined
             ? metadata.row_header

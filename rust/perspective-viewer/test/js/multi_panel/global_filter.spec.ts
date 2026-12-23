@@ -419,9 +419,7 @@ test.describe("Global filters: replace semantics", () => {
 });
 
 test.describe("Global filters: chips + lifecycle", () => {
-    test("chips render; × removes a clause; Clear removes all", async ({
-        page,
-    }) => {
+    test("chips render; × removes each clause", async ({ page }) => {
         await restore(page, {
             ...SPLIT_CONFIG,
             masters: ["one"],
@@ -459,9 +457,8 @@ test.describe("Global filters: chips + lifecycle", () => {
             { id: detail, prev: texas_and_furniture },
         );
 
-        await viewer
-            .locator("#global_filter_bar .global-filter-bar-clear")
-            .click();
+        await chips.first().locator(".global-filter-chip-remove").click();
+        await expect(chips).toHaveCount(0);
         await wait_rows(page, detail, baseline);
         expect((await save(page)).global_filters ?? []).toEqual([]);
     });

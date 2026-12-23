@@ -65,6 +65,7 @@ export class HTMLPerspectiveViewerDatagridPluginElement
     _scroll_lock?: HTMLElement;
     _is_scroll_lock: boolean;
     _edit_mode: EditMode;
+    _edit_mode_locked?: boolean;
     _font_family?: string;
     _font_size?: number;
     _bold: boolean = false;
@@ -81,7 +82,6 @@ export class HTMLPerspectiveViewerDatagridPluginElement
     _initialized?: boolean;
     _reset_scroll_top?: boolean;
     _reset_scroll_left?: boolean;
-    _reset_select?: boolean;
     _reset_column_size?: boolean;
     _columns_config: ColumnsConfig = {};
 

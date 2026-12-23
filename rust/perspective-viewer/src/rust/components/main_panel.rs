@@ -142,9 +142,6 @@ pub struct MainPanelProps {
     /// Remove the global filter at this index (a chip's × in the `StatusBar`).
     pub on_remove_global_filter: Callback<usize>,
 
-    /// Clear all global filters (the "Clear" affordance in the `StatusBar`).
-    pub on_clear_global_filters: Callback<()>,
-
     /// The multi-panel model, for per-panel `Renderer`/`Session` access when
     /// reconciling `insertPanel`/`removePanel`.
     pub workspace: Workspace,
@@ -207,6 +204,9 @@ pub struct MainPanel {
     /// attached to the layout element once in `rendered`.
     _layout_update_listener: Closure<dyn FnMut(web_sys::Event)>,
 
+    /// `regular-layout-preview` listener, for the panels a drag reveals.
+    _layout_preview_listener: Closure<dyn FnMut(web_sys::Event)>,
+
     /// `regular-layout-select` listener (active-panel sync); kept alive here
     /// and attached alongside the update listener.
     _layout_select_listener: Closure<dyn FnMut(web_sys::Event)>,
@@ -254,7 +254,8 @@ pub struct MainPanel {
     drag: Option<presize::DragSession>,
 
     /// Panels currently *hidden* behind an unselected index of a tab stack,
-    /// recomputed from the layout tree on every `regular-layout-update`.
+    /// recomputed from the layout tree on every `regular-layout-update` and
+    /// `regular-layout-preview`.
     /// Drives each tab's `visible` prop (`PanelTab` marks the front tab of
     /// every stack, not just the active panel). Empty until the first layout
     /// update — every panel starts visible.
@@ -301,6 +302,15 @@ impl Component for MainPanel {
             }
 
             cb.emit(())
+        }) as Box<dyn FnMut(web_sys::Event)>);
+
+        let preview_cb = ctx.link().callback(MainPanelMsg::LayoutPreviewed);
+        let preview_listener = Closure::wrap(Box::new(move |event: web_sys::Event| {
+            if let Some(custom) = event.dyn_ref::<web_sys::CustomEvent>()
+                && let Ok(tree) = custom.detail().into_serde_ext()
+            {
+                preview_cb.emit(tree);
+            }
         }) as Box<dyn FnMut(web_sys::Event)>);
 
         let select_cb = ctx.link().callback(MainPanelMsg::TabSelected);
@@ -477,6 +487,7 @@ impl Component for MainPanel {
             inserted: Vec::new(),
             pending_removals: HashSet::new(),
             _layout_update_listener: listener,
+            _layout_preview_listener: preview_listener,
             _layout_select_listener: select_listener,
             _layout_before_resize_listener: before_resize_listener,
             _contextmenu_listener: contextmenu_listener,
@@ -501,6 +512,7 @@ impl Component for MainPanel {
             MainPanelMsg::StagedChanged => true,
             MainPanelMsg::LayoutStaged => true,
             MainPanelMsg::LayoutUpdated => self.on_layout_updated(ctx),
+            MainPanelMsg::LayoutPreviewed(tree) => self.on_layout_previewed(ctx, tree),
             MainPanelMsg::TabSelected(name) => self.on_tab_selected(ctx, name),
             MainPanelMsg::PanelPointerDown(name) => self.on_panel_pointer_down(ctx, name),
             MainPanelMsg::ContextMenu(id, x, y, origin) => {

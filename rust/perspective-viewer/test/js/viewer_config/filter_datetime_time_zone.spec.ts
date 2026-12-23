@@ -50,7 +50,7 @@ test.describe("Datetime filter time zone", () => {
         });
 
         const input = page.locator("perspective-viewer input.datetime-filter");
-        await expect(input).toHaveValue("2024-07-01T00:00:00.000");
+        await expect(input).toHaveValue("2024-07-01T00:00");
         await input.fill("2024-07-02T00:00");
         expect(await savedFilter(page)).toEqual([
             ["Order Date", ">", 1719892800000],
@@ -70,7 +70,7 @@ test.describe("Datetime filter time zone", () => {
         });
 
         const input = page.locator("perspective-viewer input.datetime-filter");
-        await expect(input).toHaveValue("2024-07-01T13:00:00.000");
+        await expect(input).toHaveValue("2024-07-01T13:00");
         await input.fill("2024-07-01T09:00");
         expect(await savedFilter(page)).toEqual([
             ["Order Date", ">", 1719792000000],

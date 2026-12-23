@@ -56,6 +56,9 @@ pub struct PluginTabProps {
     /// The theme capture the plugin's schema defaults were read under.
     pub theme_capture: Option<PtrEqRc<Option<String>>>,
 
+    /// Whether the panel broadcasts, which locks its `edit_mode`.
+    pub is_broadcast: bool,
+
     // State
     pub presentation: Presentation,
     pub renderer: Renderer,
@@ -119,10 +122,17 @@ pub fn PluginTab(props: &PluginTabProps) -> Html {
         })
     };
 
-    let raw_config = &*props.plugin_config;
+    let raw_config = if props.is_broadcast {
+        props
+            .renderer
+            .plugin_config_materialized(&props.view_config)
+    } else {
+        (*props.plugin_config).clone()
+    };
+
     let components = render_specs(
         &schema,
-        raw_config,
+        &raw_config,
         &on_change,
         &props.presentation,
         &on_group_toggle,
@@ -184,12 +194,14 @@ fn render_leaf(
             let current = raw_config
                 .get(&key)
                 .and_then(|v| v.as_str().map(|s| s.to_string()));
+            let disabled = key == "edit_mode" && raw_config.contains_key("edit_mode_locked");
             Some(html! {
                 <EnumField
                     field_key={key}
                     {variants}
                     {default}
                     {current}
+                    {disabled}
                     on_change={on_change.clone()}
                 />
             })

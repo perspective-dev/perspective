@@ -25,12 +25,14 @@ pub(crate) fn wire_config_defaults_sub(session: &Session, renderer: &Renderer) -
     CONFIG_DEFAULTS.with(|defaults| {
         defaults.changed.add_listener({
             clone!(session, renderer);
-            move |_| apply_config_defaults(&session, &renderer)
+            move |_| redeliver_plugin_config(&session, &renderer)
         })
     })
 }
 
-fn apply_config_defaults(session: &Session, renderer: &Renderer) {
+/// Re-deliver this panel's unchanged plugin config, for a change in what
+/// [`Renderer::plugin_config_materialized`] adds to it.
+pub(crate) fn redeliver_plugin_config(session: &Session, renderer: &Renderer) {
     let kind = OpKind::Edit {
         delta: EditDelta::Renderer,
         swaps_plugin: false,

@@ -31,18 +31,10 @@ impl PerspectiveViewer {
     pub(super) fn on_toggle_master(&mut self, ctx: &Context<Self>, id: String) -> bool {
         let id = PanelId::from(id);
         let is_master = ctx.props().workspace.toggle_master(&id);
-        // Drive the panel's plugin into (out of) a selection mode so a
-        // master emits `perspective-global-filter` selections via the
-        // plugin's built-in select mechanism. No-op for plugins without
-        // an `edit_mode` (e.g. charts, which select intrinsically).
         if let Some(panel) = ctx.props().workspace.panel(&id) {
-            let mode = if is_master {
-                "SELECT_ROW_TREE"
-            } else {
-                "READ_ONLY"
-            };
-            set_edit_mode(&panel.session, &panel.renderer, mode);
+            redeliver_plugin_config(&panel.session, &panel.renderer);
         }
+
         // Demoting a master back to detail retracts (only) its own
         // contribution — other masters' clauses and any restored bucket
         // survive. Promotion needs no filter mutation: the re-stamp below
@@ -83,7 +75,7 @@ impl PerspectiveViewer {
                 // select detail's configs extend the panel config), which
                 // must not leak into the details — subtract it. (Live `Ref`
                 // guard — scope it to this statement.)
-                let own = workspace
+                let mut own = workspace
                     .panel(&id)
                     .map(|p| p.session.get_view_config().filter.clone())
                     .unwrap_or_default();
@@ -91,7 +83,13 @@ impl PerspectiveViewer {
                 let derived = selection
                     .filters
                     .into_iter()
-                    .filter(|x| !own.contains(x))
+                    .filter(|x| match own.iter().position(|y| x == y) {
+                        Some(idx) => {
+                            own.swap_remove(idx);
+                            false
+                        },
+                        None => true,
+                    })
                     .collect::<Vec<_>>();
 
                 if !derived.is_empty() {
@@ -131,14 +129,6 @@ impl PerspectiveViewer {
         // The chip's clause is gone — the master selection(s) that produced
         // it must not stay highlighted, implying a filter that no longer
         // exists. (Restored/unattributed clauses have no origin — no-op.)
-        clear_master_selections(workspace, origins);
-        false
-    }
-
-    pub(super) fn on_clear_global_filters(&mut self, ctx: &Context<Self>) -> bool {
-        let workspace = &ctx.props().workspace;
-        let origins = workspace.clear_global_filters();
-        apply_global_filters(workspace);
         clear_master_selections(workspace, origins);
         false
     }

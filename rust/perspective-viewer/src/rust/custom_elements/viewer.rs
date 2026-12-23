@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use futures::channel::oneshot::channel;
+use futures::future::Either;
 use js_sys::{Array, JsString};
 use perspective_client::config::ViewConfigUpdate;
 use perspective_js::utils::{global, try_from_js_option};
@@ -602,6 +603,7 @@ impl PerspectiveViewerElement {
                                     let prepared = crate::tasks::prepare(
                                         &session,
                                         &renderer,
+                                        &crate::tasks::Draft::new(&session, &renderer),
                                         plan,
                                         renderer
                                             .slot_name()
@@ -1115,7 +1117,6 @@ impl PerspectiveViewerElement {
         update: JsViewerConfigUpdate,
         options: Option<JsRestoreOptions>,
     ) -> ApiFuture<()> {
-        let effect = self.workspace.effects().guard();
         let this = self.clone();
         let saved = saved_version(&update);
         let options: ApiResult<RestoreOptions> = parse_options(options);
@@ -1128,24 +1129,35 @@ impl PerspectiveViewerElement {
         );
 
         let workspace = self.workspace.clone();
-        let restore = async move {
-            let RestoreOptions {
-                panel: name,
-                suppress_errors,
-                wait_for_table,
-            } = options?;
+        let errors = if publish {
+            RestoreErrors::Publish
+        } else {
+            RestoreErrors::Suppress
+        };
 
-            let errors = if suppress_errors.unwrap_or_default() {
-                RestoreErrors::Suppress
-            } else {
-                RestoreErrors::Publish
+        let request = options.and_then(|options| {
+            let missing = MissingTable::from_wait(options.wait_for_table);
+            Ok((options.panel, missing, ViewerConfigUpdate::decode(&update)?))
+        });
+
+        let joined = request.as_ref().ok().and_then(|(name, missing, update)| {
+            let waiting = workspace.waiting_restore()?;
+            waiting.join((*missing, errors), name.as_deref()?, update)
+        });
+
+        let turn = match joined {
+            Some(result) => Either::Left(result),
+            None => Either::Right(workspace.turn(false)),
+        };
+
+        let restore = async move {
+            let (name, missing, mut update) = request?;
+            let _turn = match turn {
+                Either::Left(result) => return result.await,
+                Either::Right(turn) => turn.await,
             };
 
-            let missing = MissingTable::from_wait(wait_for_table);
-
-            let _effect = effect;
             let id = name.map(PanelId::from);
-            let mut update = ViewerConfigUpdate::decode(&update)?;
             if let Some(client) = &update.client
                 && matches!(update.table, OptionalUpdate::Missing)
             {
@@ -1153,7 +1165,7 @@ impl PerspectiveViewerElement {
                 update.client = None;
             }
 
-            let settings = std::mem::replace(&mut update.settings, OptionalUpdate::Missing);
+            let settings = update.settings.clone();
             enum Target {
                 Existing(Panel),
                 Claimed(Panel),
@@ -1181,9 +1193,9 @@ impl PerspectiveViewerElement {
                 },
             };
 
-            let settings_toggle: Option<futures::future::LocalBoxFuture<'static, ApiResult<()>>> =
-                (!matches!(settings, OptionalUpdate::Missing)).then(|| {
-                    let this = this.clone();
+            let settings_toggle: SettingsToggle = {
+                let this = this.clone();
+                Box::new(move |settings| {
                     Box::pin(async move {
                         let (sender, receiver) = channel::<ApiResult<JsValue>>();
                         this.root.borrow().as_ref().into_apierror()?.send_message(
@@ -1197,8 +1209,8 @@ impl PerspectiveViewerElement {
                         receiver.await.map_err(|_| ApiError::new("Cancelled"))??;
                         Ok(())
                     })
-                        as futures::future::LocalBoxFuture<'static, ApiResult<()>>
-                });
+                })
+            };
 
             match target {
                 Target::Existing(panel) | Target::Claimed(panel) => {
@@ -1211,13 +1223,13 @@ impl PerspectiveViewerElement {
                         update,
                         errors,
                         missing,
-                        settings_toggle,
+                        Some(settings_toggle),
                     )
                     .await
                 },
                 Target::Create(config) => {
-                    if let Some(settings_toggle) = settings_toggle {
-                        settings_toggle.await?;
+                    if !settings.is_missing() {
+                        settings_toggle(settings).await?;
                     }
 
                     create_panel(
@@ -1277,20 +1289,16 @@ impl PerspectiveViewerElement {
         update: JsWorkspaceConfigUpdate,
         options: Option<JsRestoreWorkspaceOptions>,
     ) -> ApiFuture<()> {
-        let effect = self.workspace.effects().guard();
-        let this = self.clone();
         let saved = saved_version(&update);
         let workspace = self.workspace.clone();
-        let restore = async move {
-            let _effect = effect;
-            let RestoreWorkspaceOptions { wait_for_table } = parse_options(options)?;
-            let missing = MissingTable::from_wait(wait_for_table);
+        let restore = parse_options(options).and_then(|options: RestoreWorkspaceOptions| {
+            let missing = MissingTable::from_wait(options.wait_for_table);
             let update = WorkspaceConfigUpdate::decode(&update)?;
-            restore_workspace(&this.host(), update, missing, RestoreErrors::Publish).await
-        };
+            restore_workspace(&self.host(), update, missing, RestoreErrors::Publish)
+        });
 
         ApiFuture::new(noting_saved_version(saved, async move {
-            let result: ApiResult<()> = restore.await;
+            let result: ApiResult<()> = async { restore?.await }.await;
             workspace.surface_stage_error(result)
         }))
     }
@@ -1583,12 +1591,12 @@ impl PerspectiveViewerElement {
     /// await viewer.reset(true, {panel: "p1"});  // just "p1", + expressions
     /// ```
     pub fn reset(&self, reset_all: Option<bool>, options: Option<JsPanelOptions>) -> ApiFuture<()> {
-        let effect = self.workspace.effects().guard();
+        let turn = self.workspace.turn(false);
         let this = self.clone();
         let all = reset_all.unwrap_or_default();
         ApiFuture::new_throttled(async move {
             let PanelOptions { panel: name } = parse_options(options)?;
-            let _effect = effect;
+            let _turn = turn.await;
             let (completion, receiver) = Completion::new();
             {
                 let root = this.root.borrow();
@@ -1928,10 +1936,10 @@ impl PerspectiveViewerElement {
     /// ```
     #[wasm_bindgen]
     pub fn toggleConfig(&self, force: Option<bool>) -> ApiFuture<()> {
-        let effect = self.workspace.effects().guard();
+        let turn = self.workspace.turn(false);
         let root = self.root.clone();
         ApiFuture::new(async move {
-            let _effect = effect;
+            let _turn = turn.await;
             let force = force.map(SettingsUpdate::Update);
             let (sender, receiver) = channel::<ApiResult<wasm_bindgen::JsValue>>();
             root.borrow().as_ref().into_apierror()?.send_message(
@@ -2025,14 +2033,14 @@ impl PerspectiveViewerElement {
         options: Option<JsAddPanelOptions>,
     ) -> ApiFuture<String> {
         clone!(self.elem, self.presentation, self.workspace);
-        let effect = workspace.effects().guard();
+        let turn = workspace.turn(false);
         let notify = self.layout_changed_notify();
         let saved = saved_version(&config);
         ApiFuture::new(noting_saved_version(saved, async move {
-            let _effect = effect;
             let result: ApiResult<String> = async {
                 let AddPanelOptions { wait_for_table } = parse_options(options)?;
                 let config = ViewerConfigInitial::decode(&config)?;
+                let _turn = turn.await;
                 let id = create_panel(
                     &elem,
                     &presentation,
@@ -2080,10 +2088,10 @@ impl PerspectiveViewerElement {
     /// (invariant I6).
     #[wasm_bindgen]
     pub fn setActivePanel(&self, name: String) -> ApiFuture<()> {
-        let effect = self.workspace.effects().guard();
+        let turn = self.workspace.turn(false);
         let root = self.root.clone();
         ApiFuture::new(async move {
-            let _effect = effect;
+            let _turn = turn.await;
             let (completion, receiver) = Completion::new();
             root.borrow()
                 .as_ref()
@@ -2102,10 +2110,10 @@ impl PerspectiveViewerElement {
     /// I6). See also [`Self::addPanel`].
     #[wasm_bindgen]
     pub fn removePanel(&self, name: String) -> ApiFuture<()> {
-        let effect = self.workspace.effects().guard();
+        let turn = self.workspace.turn(false);
         let root = self.root.clone();
         ApiFuture::new(async move {
-            let _effect = effect;
+            let _turn = turn.await;
             let (completion, receiver) = Completion::new();
             root.borrow()
                 .as_ref()

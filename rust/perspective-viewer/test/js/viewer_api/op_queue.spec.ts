@@ -12,6 +12,8 @@
 
 import { test, expect } from "../helpers.ts";
 
+const TABLE = "load-viewer-csv";
+
 test.beforeEach(async ({ page }) => {
     await page.goto("/rust/perspective-viewer/test/html/superstore.html");
     await page.evaluate(async () => {
@@ -26,6 +28,63 @@ test.beforeEach(async ({ page }) => {
         });
     });
 });
+
+async function loadRecorderPlugin(page) {
+    await page.evaluate(async (table) => {
+        const g = window as any;
+        g.__DRAWN__ = new Set();
+        const BasePlugin = customElements.get("perspective-viewer-plugin")!;
+        class RecorderPlugin extends BasePlugin {
+            get_static_config() {
+                return {
+                    name: "Recorder",
+                    select_mode: "select",
+                    config_column_names: [],
+                    group_rollup_modes: ["rollup", "flat", "total"],
+                    split_rollup_modes: ["flat", "rollup"],
+                };
+            }
+
+            async draw() {
+                g.__DRAWN__.add(this.getAttribute("slot"));
+            }
+        }
+
+        customElements.define("recorder-plugin", RecorderPlugin);
+        (customElements.get("perspective-viewer") as any).registerPlugin(
+            "recorder-plugin",
+        );
+
+        class FlatPlugin extends BasePlugin {
+            get_static_config() {
+                return {
+                    name: "Flat",
+                    select_mode: "select",
+                    min_config_columns: 2,
+                    config_column_names: ["X", "Y"],
+                    group_rollup_modes: ["flat"],
+                    split_rollup_modes: ["flat"],
+                };
+            }
+
+            async draw() {}
+        }
+
+        customElements.define("flat-plugin", FlatPlugin);
+        (customElements.get("perspective-viewer") as any).registerPlugin(
+            "flat-plugin",
+        );
+
+        const old = document.querySelector("perspective-viewer") as any;
+        await old.delete();
+        old.remove();
+        const viewer = document.createElement("perspective-viewer") as any;
+        document.body.append(viewer);
+        await viewer.load(g.__TEST_WORKER__);
+        await viewer.restore({ table, plugin: "Recorder" });
+        await viewer.flush();
+    }, TABLE);
+}
 
 test.describe("op queue", () => {
     test("unawaited restores land in call order", async ({ page }) => {
@@ -67,12 +126,11 @@ test.describe("op queue", () => {
         expect(result.sort).toEqual([["Sales", "desc"]]);
     });
 
-    test("a covering restore that fails rejects the one it covered", async ({
+    test("only the invalid one of two unawaited restores rejects", async ({
         page,
     }) => {
         const result = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer")! as any;
-            const before = await viewer.save();
             const first = viewer.restore(
                 { group_by: ["State"] },
                 { suppress_errors: true },
@@ -87,13 +145,12 @@ test.describe("op queue", () => {
             const after = await viewer.save();
             return {
                 statuses: settled.map((x) => x.status),
-                before: before.group_by,
-                after: after.group_by,
+                group_by: after.group_by,
             };
         });
 
-        expect(result.statuses).toEqual(["rejected", "rejected"]);
-        expect(result.after).toEqual(result.before);
+        expect(result.statuses).toEqual(["fulfilled", "rejected"]);
+        expect(result.group_by).toEqual(["State"]);
     });
 
     test("restores with partially overlapping fields both apply", async ({
@@ -232,4 +289,346 @@ test.describe("op queue", () => {
 
         await expect(indicator).not.toHaveClass(/updating/);
     });
+
+    test("unawaited workspace and panel restores land in call order", async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            const { panels } = await viewer.saveWorkspace();
+            const [config] = Object.values(panels) as any[];
+            const settled = await Promise.allSettled([
+                viewer.restore({ group_by: ["State"] }),
+                viewer.restoreWorkspace({ panels: { x: config, y: config } }),
+                viewer.restore({ group_by: ["Region"] }, { panel: "x" }),
+                viewer.restoreWorkspace({ masters: ["y"] }),
+                viewer.restore({ split_by: ["Category"] }, { panel: "x" }),
+            ]);
+
+            const x = await viewer.save({ panel: "x" });
+            return {
+                statuses: settled.map((x) => x.status),
+                panels: viewer.getPanelNames().sort(),
+                group_by: x.group_by,
+                split_by: x.split_by,
+            };
+        });
+
+        expect(result).toEqual({
+            statuses: Array(5).fill("fulfilled"),
+            panels: ["x", "y"],
+            group_by: ["Region"],
+            split_by: ["Category"],
+        });
+    });
+
+    test("a later restoreWorkspace replaces unawaited earlier calls, which resolve", async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            const { panels } = await viewer.saveWorkspace();
+            const [config] = Object.values(panels) as any[];
+            const settled = await Promise.allSettled([
+                viewer.restoreWorkspace({ panels: { x: config } }),
+                viewer.restoreWorkspace({ unknown: true }),
+                viewer.restore({ group_by: ["State"] }, { panel: "x" }),
+                viewer.restoreWorkspace({ panels: { z: config } }),
+            ]);
+
+            return {
+                statuses: settled.map((x) => x.status),
+                panels: viewer.getPanelNames(),
+            };
+        });
+
+        expect(result).toEqual({
+            statuses: ["fulfilled", "rejected", "fulfilled", "fulfilled"],
+            panels: ["z"],
+        });
+    });
+
+    const GOOD = { table: TABLE };
+    const MISSING = { table: "missing" };
+    const ONLY_Y = { layout: { type: "tab-layout", tabs: ["y"] } };
+    const CYCLE = {
+        derived_tables: { a: { table: "b" }, b: { table: "a" } },
+    };
+
+    for (const [name, calls, statuses, panels] of [
+        [
+            "invalid configs",
+            [
+                [{ panels: { x: GOOD } }],
+                [ONLY_Y],
+                [{ panels: {}, ...CYCLE }],
+                [{ palette: { a: "red" } }],
+                [{ masters: ["x"] }],
+            ],
+            ["fulfilled", "rejected", "rejected", "rejected", "fulfilled"],
+            ["x"],
+        ],
+        [
+            "a layout which drops a restored panel",
+            [
+                [{ panels: { x: GOOD, y: GOOD } }],
+                [{ group_by: ["State"] }, "x"],
+                [ONLY_Y],
+            ],
+            ["fulfilled", "fulfilled", "fulfilled"],
+            ["y"],
+        ],
+        [
+            "a panel its own layout does not place",
+            [
+                [{ panels: { x: GOOD, y: GOOD }, ...ONLY_Y }],
+                [{ group_by: ["State"] }, "x"],
+            ],
+            ["fulfilled", "rejected"],
+            ["y"],
+        ],
+        [
+            "a missing table, then a panel with a valid one",
+            [
+                [{ panels: { x: MISSING } }],
+                [{ masters: [] }],
+                [GOOD, "x"],
+                [{ panels: { x: MISSING } }],
+                [GOOD, "x"],
+            ],
+            ["rejected", "fulfilled", "fulfilled", "rejected", "fulfilled"],
+            ["x"],
+        ],
+        [
+            "a replacement with a missing table",
+            [[{ panels: { x: GOOD } }], [{ panels: { z: MISSING } }]],
+            ["fulfilled", "rejected"],
+            [],
+        ],
+    ] as [string, [object, string?][], string[], string[]][]) {
+        test(`unawaited workspace calls have the same result as awaited ones: ${name}`, async ({
+            page,
+        }) => {
+            const [awaited, unawaited] = await page.evaluate(
+                async ({ calls, table }) => {
+                    const viewer = document.querySelector(
+                        "perspective-viewer",
+                    )! as any;
+
+                    const results = [];
+                    for (const is_awaited of [true, false]) {
+                        await viewer.restoreWorkspace({
+                            panels: { start: { table } },
+                        });
+
+                        const settled = [];
+                        for (const [update, panel] of calls) {
+                            const call = panel
+                                ? viewer.restore(update, { panel })
+                                : viewer.restoreWorkspace(update);
+                            settled.push(Promise.allSettled([call]));
+                            if (is_awaited) {
+                                await settled.at(-1);
+                            }
+                        }
+
+                        const statuses = (await Promise.all(settled)).map(
+                            ([x]) => x.status,
+                        );
+
+                        const saved = await viewer.saveWorkspace();
+                        results.push({ statuses, saved });
+                    }
+
+                    return results;
+                },
+                { calls, table: TABLE },
+            );
+
+            expect(unawaited).toEqual(awaited);
+            expect(unawaited.statuses).toEqual(statuses);
+            expect(Object.keys(unawaited.saved.panels)).toEqual(panels);
+        });
+    }
+
+    test("unawaited workspace and panel restores draw only their merged result", async ({
+        page,
+    }) => {
+        await loadRecorderPlugin(page);
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            const { panels } = await viewer.saveWorkspace();
+            const [config] = Object.values(panels) as any[];
+            const drawn = (window as any).__DRAWN__;
+            drawn.clear();
+            await Promise.all([
+                viewer.restoreWorkspace({ panels: { x: config } }),
+                viewer.restore({ group_by: ["State"] }, { panel: "x" }),
+                viewer.restoreWorkspace({ panels: { z: config } }),
+                viewer.restore({ group_by: ["Region"] }, { panel: "z" }),
+            ]);
+
+            await viewer.flush();
+            const { group_by } = await viewer.save({ panel: "z" });
+            return { drawn: [...drawn], group_by };
+        });
+
+        expect(result).toEqual({ drawn: ["z"], group_by: ["Region"] });
+    });
+
+    test("an invalid restore after an unawaited restoreWorkspace rejects alone", async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            const { panels } = await viewer.saveWorkspace();
+            const [config] = Object.values(panels) as any[];
+            const settled = await Promise.allSettled([
+                viewer.restoreWorkspace({ panels: { x: config } }),
+                viewer.restore({ group_by: ["State"] }, { panel: "x" }),
+                viewer.restore({ group_by: ["Not A Column"] }, { panel: "x" }),
+                viewer.restore({ split_by: ["Category"] }, { panel: "x" }),
+            ]);
+
+            const { group_by, split_by } = await viewer.save({ panel: "x" });
+            return {
+                statuses: settled.map((x) => x.status),
+                group_by,
+                split_by,
+            };
+        });
+
+        expect(result).toEqual({
+            statuses: ["fulfilled", "fulfilled", "rejected", "fulfilled"],
+            group_by: ["State"],
+            split_by: ["Category"],
+        });
+    });
+
+    const GROUPED = { group_by: ["State"] };
+    const FLAT = { plugin: "Flat" };
+    const TOTAL = { group_rollup_mode: "total" };
+    for (const [name, updates, expected] of [
+        [
+            "another table",
+            [GROUPED, { table: "other" }],
+            { table: "other", group_by: [] },
+        ],
+        ["a null table", [GROUPED, { table: null }], GROUPED],
+        ["the same table", [GROUPED, { table: TABLE }], GROUPED],
+        [
+            "another table and back",
+            [GROUPED, { table: "other" }, { table: TABLE }],
+            { table: TABLE, group_by: [] },
+        ],
+        ["a total rollup", [GROUPED, TOTAL], { ...TOTAL, group_by: [] }],
+        [
+            "an unsupported total rollup",
+            [FLAT, GROUPED, TOTAL],
+            { ...GROUPED, group_rollup_mode: "flat" },
+        ],
+        [
+            "a plugin which does not support an earlier total rollup",
+            [TOTAL, FLAT],
+            { ...FLAT, group_by: [], group_rollup_mode: "flat" },
+        ],
+        [
+            "a plugin which supports an earlier unsupported rollup",
+            [FLAT, { split_rollup_mode: "rollup" }, { plugin: "Recorder" }],
+            { plugin: "Recorder", split_rollup_mode: "flat" },
+        ],
+        [
+            "a plugin which needs more columns",
+            [{ columns: ["State"] }, FLAT],
+            FLAT,
+        ],
+        [
+            "cleared and refilled column styles",
+            [
+                { columns_config: { Sales: { a: 1 } } },
+                { columns_config: null },
+                { columns_config: { Profit: { b: 2 } } },
+            ],
+            { columns_config: { Profit: { b: 2 } } },
+        ],
+    ] as [string, object[], object][]) {
+        test(`unawaited restores have the same result as awaited ones: ${name}`, async ({
+            page,
+        }) => {
+            await loadRecorderPlugin(page);
+            const [awaited, unawaited] = await page.evaluate(
+                async ({ updates, table }) => {
+                    const viewer = document.querySelector(
+                        "perspective-viewer",
+                    )! as any;
+
+                    const client = await viewer.getClient();
+                    await client.table("a,b\n1,x\n2,y", { name: "other" });
+                    const results = [];
+                    for (const is_awaited of [true, false]) {
+                        await viewer.reset(true);
+                        await viewer.restore({
+                            table,
+                            plugin: "Recorder",
+                            group_by: ["City"],
+                        });
+
+                        const calls = [];
+                        for (const update of updates) {
+                            calls.push(viewer.restore(update));
+                            if (is_awaited) {
+                                await calls.at(-1);
+                            }
+                        }
+
+                        await Promise.all(calls);
+                        results.push(await viewer.save());
+                    }
+
+                    return results;
+                },
+                { updates, table: TABLE },
+            );
+
+            expect(unawaited).toEqual(awaited);
+            expect(unawaited).toMatchObject(expected);
+        });
+    }
+
+    for (const [key, mode] of [
+        ["group_rollup_mode", "total"],
+        ["split_rollup_mode", "rollup"],
+    ]) {
+        test(`a ${key} the plugin does not support is dropped with a warning`, async ({
+            page,
+            consoleLogs,
+        }) => {
+            consoleLogs.expectedLogs.push(
+                "warning",
+                new RegExp(
+                    `Dropping \`${key}\`: "${mode}" is not supported by plugin "Debug"`,
+                ),
+            );
+
+            const [before, after] = await page.evaluate(
+                async (update) => {
+                    const viewer = document.querySelector(
+                        "perspective-viewer",
+                    )! as any;
+
+                    await viewer.restore({
+                        group_by: ["State"],
+                        split_by: ["Category"],
+                    });
+
+                    const before = await viewer.save();
+                    await viewer.restore(update);
+                    return [before, await viewer.save()];
+                },
+                { [key]: mode },
+            );
+
+            expect(after).toEqual(before);
+        });
+    }
 });

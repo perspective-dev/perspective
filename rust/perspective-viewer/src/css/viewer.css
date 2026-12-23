@@ -1228,6 +1228,7 @@
             min-height: 40px;
             max-height: 160px;
             overflow-y: auto;
+            overscroll-behavior: none;
             border: var(--psp--border-width, 1px) solid
                 var(--psp-inactive--color, #6e6e6e);
             border-radius: var(--psp--border-radius, 3px);

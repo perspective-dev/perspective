@@ -192,9 +192,6 @@ pub enum PerspectiveViewerMsg {
     /// Remove the global filter at this index (GlobalFilterBar chip ×).
     RemoveGlobalFilter(usize),
 
-    /// Clear all global filters (GlobalFilterBar "Clear").
-    ClearGlobalFilters,
-
     /// Some panel's title changed (any panel, via `_title_subscriptions`);
     /// re-render so the tab titles refresh.
     TitlesChanged,

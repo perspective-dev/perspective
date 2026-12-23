@@ -39,14 +39,12 @@ import { add_touch_gestures } from "../event_handlers/touch_gestures.ts";
 import { createConsolidatedStyleListener } from "../style_handlers/consolidated.ts";
 import { install_command_listeners } from "../commands.ts";
 
-import getCellConfig from "../get_cell_config.ts";
+import { deselect_row, select_row } from "../model/row_selection.ts";
 
 import type { View } from "@perspective-dev/client";
 import {
     type DatagridPluginElement,
     type SelectedPositionMap,
-    type SelectionArea,
-    PerspectiveSelectDetail,
 } from "../types.ts";
 
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
@@ -84,73 +82,15 @@ export async function activate(
             return;
         }
 
-        const model = this.model;
         const regularTable = this.regular_table;
-        const onSelect: OnSelectCallback = async (
-            area: SelectionArea,
-            isDeselect: boolean,
-        ) => {
-            if (model._edit_mode !== "SELECT_ROW_TREE") {
-                return;
-            }
-
-            // Store the selected row identity on the model so it persists
-            // even when the selected row scrolls out of the viewport.
-            if (isDeselect) {
-                model._tree_selection_id = undefined;
+        const onSelect: OnSelectCallback = async (y, is_deselect) => {
+            if (is_deselect) {
+                deselect_row.call(this);
             } else {
-                const idx = area.y0 - (model._last_window?.start_row ?? 0);
-                if (idx >= 0 && idx < model._ids.length) {
-                    model._tree_selection_id = model._ids[idx];
-                }
+                await select_row.call(this, y);
             }
 
-            const col_idx = model._config.group_by.length > 0 ? undefined : 0;
-
-            const { row, column_names, config } = await getCellConfig(
-                model,
-                area.y0,
-                col_idx,
-            );
-
-            let detail: PerspectiveSelectDetail;
-            if (isDeselect) {
-                if ((model._last_insert_configs?.length || 0) > 0) {
-                    detail = new PerspectiveSelectDetail(
-                        false,
-                        row,
-                        [],
-                        model._last_insert_configs ?? [],
-                        [],
-                    );
-                } else {
-                    throw new Error("Suprious deselect");
-                }
-
-                model._last_insert_configs = undefined;
-            } else {
-                detail = new PerspectiveSelectDetail(
-                    true,
-                    row,
-                    column_names,
-                    model._last_insert_configs ?? [],
-                    [config],
-                );
-                model._last_insert_configs = [config];
-            }
-
-            detail.panel = this.getAttribute("slot") ?? undefined;
             await regularTable.draw({ preserve_width: true });
-            viewer.dispatchEvent(
-                new CustomEvent<PerspectiveSelectDetail>(
-                    "perspective-global-filter",
-                    {
-                        bubbles: true,
-                        composed: true,
-                        detail,
-                    },
-                ),
-            );
         };
 
         install_command_listeners(this, this.regular_table);

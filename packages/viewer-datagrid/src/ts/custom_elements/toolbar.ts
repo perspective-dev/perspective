@@ -12,7 +12,11 @@
 
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 import TOOLBAR_STYLE from "../../../dist/css/perspective-viewer-datagrid-toolbar.css";
-import { toggle_edit_mode } from "../model/toolbar.ts";
+import {
+    lock_edit_mode,
+    resolve_edit_mode,
+    toggle_edit_mode,
+} from "../model/toolbar.ts";
 import type { DatagridPluginElement } from "../types.ts";
 
 const stylesheet = new CSSStyleSheet();
@@ -66,8 +70,17 @@ export class HTMLPerspectiveViewerDatagridToolbarElement extends HTMLElement {
             "#edit_mode",
         ) as HTMLElement;
 
-        plugin._edit_button.dataset.editMode = plugin._edit_mode ?? "READ_ONLY";
+        plugin._edit_button.dataset.editMode = resolve_edit_mode(
+            plugin._edit_mode ?? "READ_ONLY",
+            plugin.model?._config ?? {},
+        );
+
+        lock_edit_mode.call(plugin, !!plugin._edit_mode_locked);
         plugin._edit_button.addEventListener("click", () => {
+            if (plugin._edit_mode_locked) {
+                return;
+            }
+
             toggle_edit_mode.call(plugin);
             plugin.regular_table.draw();
         });

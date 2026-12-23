@@ -18,6 +18,7 @@ import type {
     DatagridPluginElement,
 } from "../types.ts";
 import { is_command_scope } from "../commands.ts";
+import { resolve_edit_mode } from "../model/toolbar.ts";
 
 type ControlSpec = Record<string, unknown> & { kind: string };
 
@@ -109,10 +110,14 @@ function current_config(
  */
 export default function plugin_config_schema(
     this: DatagridPluginElement,
-    _view_config?: Record<string, unknown>,
+    view_config?: Record<string, unknown>,
     current_value?: Record<string, unknown> | null,
 ): ColumnConfigSchema {
     const current = current_config(this, current_value);
+    const has_tree =
+        resolve_edit_mode("SELECT_ROW_TREE", view_config ?? {}) ===
+        "SELECT_ROW_TREE";
+
     const fields: ControlSpec[] = [];
     fields.push({
         kind: "Enum",
@@ -126,7 +131,10 @@ export default function plugin_config_schema(
             { value: "SELECT_ROW", label: "Row Select" },
             { value: "SELECT_COLUMN", label: "Column Select" },
             { value: "SELECT_REGION", label: "Region Select" },
-            { value: "SELECT_ROW_TREE", label: "Tree Select" },
+            {
+                value: "SELECT_ROW_TREE",
+                label: has_tree ? "Tree Select" : "Single Row Select",
+            },
         ],
     });
 

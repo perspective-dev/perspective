@@ -167,17 +167,14 @@ impl JsonSource {
             },
             Self::Workspace(host) => {
                 let config: WorkspaceConfigUpdate = parse(source)?;
-                let effect = host.workspace.effects().guard();
-                let result = crate::tasks::restore_workspace(
+                let restore = crate::tasks::restore_workspace(
                     host,
                     config,
                     MissingTable::Error,
                     crate::tasks::RestoreErrors::Suppress,
-                )
-                .await;
+                );
 
-                drop(effect);
-                result
+                async { restore?.await }.await
             },
         };
 

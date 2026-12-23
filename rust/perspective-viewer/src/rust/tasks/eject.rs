@@ -27,7 +27,10 @@ use crate::workspace::Workspace;
 /// leak their `View`/`Table` + plugin when the element is deleted or ejected.
 pub fn delete_all<T: Component>(workspace: &Workspace, root: &Root<T>) -> ApiFuture<()> {
     clone!(workspace, root);
+    let turn = workspace.turn(true);
     ApiFuture::new(async move {
+        let _turn = turn.await;
+
         // A staged-but-unapplied `restoreWorkspace` layout tree must not
         // outlive the panels it names.
         workspace.take_pending_layout();

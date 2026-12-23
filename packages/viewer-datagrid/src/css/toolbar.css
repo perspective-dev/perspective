@@ -91,6 +91,7 @@
     mask-image: var(--psp-toolbar-edit-mode-read-only--content);
 }
 
+#edit_mode[data-edit-mode="SELECT_SINGLE_ROW"]:before,
 #edit_mode[data-edit-mode="SELECT_ROW"]:before {
     -webkit-mask-image: var(--psp-toolbar-edit-mode-select-row--content);
     mask-image: var(--psp-toolbar-edit-mode-select-row--content);
@@ -121,6 +122,18 @@
 
 #edit_mode[data-edit-mode="SELECT_ROW"] span:before {
     content: var(--psp-label--edit-mode-select-row--content, "Row Select");
+}
+
+#edit_mode[data-edit-mode="SELECT_SINGLE_ROW"] span:before {
+    content: var(
+        --psp-label--edit-mode-select-single-row--content,
+        "Single Row Select"
+    );
+}
+
+#edit_mode.disabled {
+    opacity: 0.5;
+    pointer-events: none;
 }
 
 #edit_mode[data-edit-mode="SELECT_COLUMN"] span:before {

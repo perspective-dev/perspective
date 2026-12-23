@@ -17,8 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use perspective_js::utils::*;
 
-use crate::config::{DerivedTableConfig, OptionalUpdate, ViewerConfigUpdate};
-use crate::derived::topo_order;
+use crate::config::{DerivedTableConfig, OptionalUpdate, ViewerConfigUpdate, topo_order};
 use crate::presentation::Presentation;
 use crate::session::MissingTable;
 use crate::tasks::{RestoreErrors, RestoreMode, build_derived, restore_panel};

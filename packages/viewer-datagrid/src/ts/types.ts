@@ -10,6 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+import { PerspectiveSelectDetail } from "@perspective-dev/viewer/select-detail";
 import type {
     View,
     Table,
@@ -74,6 +75,9 @@ export type EditMode =
     | "SELECT_ROW"
     | "SELECT_REGION"
     | "SELECT_ROW_TREE";
+
+/** The mode a grid runs in, where `"SELECT_ROW_TREE"` needs a tree to select from. */
+export type ResolvedEditMode = EditMode | "SELECT_SINGLE_ROW";
 
 export type SortTerm = [string, SortDir];
 
@@ -369,7 +373,7 @@ export interface DatagridModel {
     _column_path_area: (CellScalar | null)[][];
     _column_types: ColumnType[];
     _is_editable: boolean[];
-    _edit_mode: EditMode;
+    _edit_mode: ResolvedEditMode;
 
     /**
      * `plugin_config.row_height`, reported on every `DataResponse` so
@@ -426,7 +430,7 @@ export interface DatagridModel {
     /** `plugin_config.align`, mirrored from the plugin element. */
     _align?: Align;
     _tree_selection_id?: unknown[];
-    _last_insert_configs?: ViewConfigUpdate[];
+    _last_select?: PerspectiveSelectDetail;
     _selection_state: SelectionState;
     _row_header_types: ColumnType[];
     _series_color_map: Map<string, Map<string, number>>;
@@ -495,7 +499,7 @@ export interface PerspectiveClickDetail {
     panel?: string;
 }
 
-export { PerspectiveSelectDetail } from "@perspective-dev/viewer/select-detail";
+export { PerspectiveSelectDetail };
 
 // Mouse event with handled flag
 export interface HandledMouseEvent extends MouseEvent {
@@ -515,6 +519,7 @@ export interface DatagridPluginElement extends HTMLElement {
     _scroll_lock?: HTMLElement;
     _is_scroll_lock: boolean;
     _edit_mode: EditMode;
+    _edit_mode_locked?: boolean;
     _font_family?: string;
     _font_size?: number;
     _bold: boolean;
@@ -531,7 +536,6 @@ export interface DatagridPluginElement extends HTMLElement {
     _initialized?: boolean;
     _reset_scroll_top?: boolean;
     _reset_scroll_left?: boolean;
-    _reset_select?: boolean;
     _reset_column_size?: boolean;
 }
 

@@ -19,6 +19,7 @@ import type {
     SelectedPositionMap,
 } from "../types.ts";
 import { isEditableMode } from "../types.ts";
+import { is_row_click_mode } from "../model/toolbar.ts";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 
 import { applyFocusStyle } from "./focus.ts";
@@ -45,7 +46,7 @@ export function createConsolidatedStyleListener(
         const plugins: ResolvedColumnsConfig =
             (regularTable as any)[PRIVATE_PLUGIN_SYMBOL] || {};
         const isSettingsOpen = viewer.hasAttribute("settings");
-        const isSelectable = model._edit_mode === "SELECT_ROW_TREE";
+        const isSelectable = is_row_click_mode(model._edit_mode);
         const isEditable = isEditableMode(model, viewer);
         const isEditableAllowed = isEditableMode(model, viewer, true);
 

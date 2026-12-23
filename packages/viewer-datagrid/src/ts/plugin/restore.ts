@@ -12,6 +12,7 @@
 
 import {
     EDIT_MODES,
+    lock_edit_mode,
     toggle_edit_mode,
     toggle_scroll_lock,
 } from "../model/toolbar.ts";
@@ -32,6 +33,7 @@ import type {
 
 interface RestoreToken {
     edit_mode?: EditMode;
+    edit_mode_locked?: boolean;
     scroll_lock?: boolean;
     column_menus?: unknown;
     command_column?: unknown;
@@ -233,6 +235,7 @@ export function restore(
     // `echo = false`: this `restore()` IS the host delivering the config —
     // echoing it back via `restore` queued a second render run
     // (draw-then-update on every initial load carrying a `plugin_config`).
+    lock_edit_mode.call(this, token.edit_mode_locked === true);
     if ("edit_mode" in token) {
         if (EDIT_MODES.indexOf(token.edit_mode!) !== -1) {
             toggle_edit_mode.call(this, token.edit_mode, false);
