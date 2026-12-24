@@ -1269,6 +1269,8 @@ jobs:
     #  `'    `-^ ^-' `' ' `-' ' '
     #
     publish:
+        permissions:
+            contents: write
         needs:
             [
                 build_and_test_jupyterlab,
