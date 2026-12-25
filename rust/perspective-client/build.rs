@@ -100,7 +100,11 @@ fn prost_build() -> Result<()> {
             .field_attribute("from_arrow", "#[serde(skip)]")
             .type_attribute(".", "#[derive(serde::Serialize)]")
             .type_attribute("ViewPort", "#[derive(serde::Deserialize)]")
-            .type_attribute("ViewDimensionsResp", "#[derive(serde::Deserialize)]")
+            .type_attribute(
+                "ViewDimensionsResp",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)] #[schemars(rename = \
+                 \"ViewDimensions\")]",
+            )
             .type_attribute("TableDescribeResp", "#[derive(serde::Deserialize)]")
             .type_attribute("TableDescribeResp.result", "#[derive(serde::Deserialize)]")
             .type_attribute("ViewDescription", "#[derive(serde::Deserialize)]")
@@ -108,7 +112,10 @@ fn prost_build() -> Result<()> {
                 "ColumnType",
                 "#[derive(serde::Deserialize)]  #[serde(rename_all = \"snake_case\")]",
             )
-            .type_attribute("ExpressionError", "#[derive(serde::Deserialize)]")
+            .type_attribute(
+                "ExpressionError",
+                "#[derive(serde::Deserialize, schemars::JsonSchema)]",
+            )
             .type_attribute(
                 "ColumnMetadata",
                 "#[derive(serde::Deserialize, schemars::JsonSchema)]",

@@ -13,12 +13,16 @@
 use std::cell::{Ref, RefCell, RefMut};
 use std::rc::Rc;
 
-use derivative::Derivative;
 use yew::{AppHandle, Component};
 
-#[derive(Default, Derivative)]
-#[derivative(Clone(bound = ""))]
+#[derive(Default)]
 pub struct Root<T: Component>(Rc<RefCell<Option<AppHandle<T>>>>);
+
+impl<T: Component> Clone for Root<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
 
 impl<T: Component> PartialEq for Root<T> {
     fn eq(&self, other: &Self) -> bool {

@@ -77,11 +77,6 @@ pub use crate::view::{
 pub type ClientError = utils::ClientError;
 pub type ExprValidationError = crate::proto::ExpressionError;
 
-#[doc(hidden)]
-pub mod vendor {
-    pub use paste;
-}
-
 impl From<&str> for HostedTable {
     fn from(entity_id: &str) -> Self {
         HostedTable {
@@ -103,30 +98,30 @@ impl From<&str> for HostedTable {
 #[macro_export]
 macro_rules! assert_table_api {
     ($x:ty) => {
-        $crate::vendor::paste::paste! {
+        const _: () = {
             #[cfg(debug_assertions)]
-            fn [< _assert_table_api_ $x:lower >]() {
+            fn _assert_table_api() {
                 let _ = (
-                    &$x::clear,
-                    &$x::columns,
-                    &$x::delete,
-                    &$x::describe,
-                    &$x::get_index,
-                    &$x::get_limit,
-                    &$x::get_client,
-                    &$x::make_port,
-                    &$x::metadata,
-                    &$x::on_delete,
-                    &$x::remove_delete,
-                    &$x::replace,
-                    &$x::schema,
-                    &$x::size,
-                    &$x::update,
-                    &$x::validate_expressions,
-                    &$x::view,
+                    &<$x>::clear,
+                    &<$x>::columns,
+                    &<$x>::delete,
+                    &<$x>::describe,
+                    &<$x>::get_index,
+                    &<$x>::get_limit,
+                    &<$x>::get_client,
+                    &<$x>::make_port,
+                    &<$x>::metadata,
+                    &<$x>::on_delete,
+                    &<$x>::remove_delete,
+                    &<$x>::replace,
+                    &<$x>::schema,
+                    &<$x>::size,
+                    &<$x>::update,
+                    &<$x>::validate_expressions,
+                    &<$x>::view,
                 );
             }
-        }
+        };
     };
 }
 
@@ -135,29 +130,29 @@ macro_rules! assert_table_api {
 #[macro_export]
 macro_rules! assert_view_api {
     ($x:ty) => {
-        $crate::vendor::paste::paste! {
+        const _: () = {
             #[cfg(debug_assertions)]
-            fn [< _assert_table_api_ $x:lower >]() {
+            fn _assert_view_api() {
                 let _ = (
-                    &$x::column_paths,
-                    &$x::delete,
-                    &$x::dimensions,
-                    &$x::expression_schema,
-                    &$x::get_config,
-                    &$x::get_min_max,
-                    &$x::num_rows,
-                  //  &$x::on_update,
-                    &$x::remove_update,
-                    &$x::remove_remove,
-                    &$x::on_delete,
-                    &$x::remove_delete,
-                    &$x::schema,
-                    &$x::to_arrow,
-                    &$x::to_columns_string,
-                    &$x::to_json_string,
-                    &$x::to_csv,
+                    &<$x>::column_paths,
+                    &<$x>::delete,
+                    &<$x>::dimensions,
+                    &<$x>::expression_schema,
+                    &<$x>::get_config,
+                    &<$x>::get_min_max,
+                    &<$x>::num_rows,
+                    //  &<$x>::on_update,
+                    &<$x>::remove_update,
+                    &<$x>::remove_remove,
+                    &<$x>::on_delete,
+                    &<$x>::remove_delete,
+                    &<$x>::schema,
+                    &<$x>::to_arrow,
+                    &<$x>::to_columns_string,
+                    &<$x>::to_json_string,
+                    &<$x>::to_csv,
                 );
             }
-        }
+        };
     };
 }

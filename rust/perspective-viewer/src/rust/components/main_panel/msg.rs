@@ -13,6 +13,7 @@
 use std::rc::Rc;
 
 use crate::components::panel_command::PanelCommand;
+use crate::js::Layout;
 use crate::queries::ResolvedCommands;
 
 /// Which surface a context-menu gesture landed on.
@@ -95,6 +96,9 @@ pub enum MainPanelMsg {
     /// `regular-layout-update` event). Used to detect panels removed from
     /// the layout (e.g. a frame's close button) so they can be disposed.
     LayoutUpdated,
+
+    /// A panel drag moved, leaving this layout tree without the dragged panel.
+    LayoutPreviewed(Layout),
 
     /// A tab was selected (fired by `regular-layout-select`, `detail.name`);
     /// the selected panel becomes the active panel. This is

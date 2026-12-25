@@ -17,9 +17,13 @@ thread_local! {
 }
 
 /// Trait for the [`u32::to_formatted_string`] method.
-#[extend::ext]
-pub impl u32 {
+#[allow(non_camel_case_types)]
+pub trait u32Ext {
     /// Format integers consistently, in the browser's locale.
+    fn to_formatted_string(&self) -> String;
+}
+
+impl u32Ext for u32 {
     fn to_formatted_string(&self) -> String {
         NUMBER_FORMAT.with(|x| match x {
             Some(formatter) => formatter.format(f64::from(*self)),

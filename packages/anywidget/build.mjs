@@ -24,10 +24,10 @@ import {
 
 const __dirname = url.fileURLToPath(new URL(".", import.meta.url)).slice(0, -1);
 
-// The anywidget bundle is `PerspectiveWidget._esm`/`._css`, loaded by anywidget
+// The anywidget bundle is `PerspectiveViewer._esm`/`._css`, loaded by anywidget
 // from the python package at import time. Emit it (wasm inlined) directly into
 // the python package's static dir. The `perspective-anywidget.*` filenames
-// must match `perspective/widget/__init__.py`, the maturin `include`, the
+// must match `perspective/widget/_viewer.py`, the maturin `include`, the
 // `Cargo.toml` (sdist) `include`, and `tools/scripts/repack_wheel.mjs`.
 const STATIC = path.resolve(
     __dirname,

@@ -21,6 +21,21 @@ use serde::Deserialize;
 
 use crate::config::ExportMethod;
 
+/// Options for the `resize()` method.
+#[derive(Deserialize, Default, schemars::JsonSchema)]
+pub struct ResizeOptions {
+    /// The plugin container's size to assume while resizing, measured when
+    /// omitted.
+    pub dimensions: Option<ResizeDimensions>,
+}
+
+/// A size in pixels.
+#[derive(Deserialize, Clone, Copy, schemars::JsonSchema)]
+pub struct ResizeDimensions {
+    pub width: f64,
+    pub height: f64,
+}
+
 /// Selects the target panel of a panel-scoped `<perspective-viewer>` method;
 /// the active panel when `panel` is omitted.
 #[derive(Deserialize, Default, schemars::JsonSchema)]

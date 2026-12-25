@@ -13,8 +13,7 @@ pip install perspective-python
 ```
 
 That's it! If JupyterLab is installed in this Python environment, you'll also
-get the `perspective.widget.PerspectiveWidget` class when you import
-`perspective` in a Jupyter Lab kernel.
+get the notebook widgets in `perspective.widget`, such as `PerspectivePanel`.
 
 <!--
 ### Anaconda

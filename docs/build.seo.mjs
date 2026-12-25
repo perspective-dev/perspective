@@ -142,7 +142,7 @@ const LINKS = [
             ["React", "/guide/how_to/javascript/react.html"],
             ["Python installation", "/guide/how_to/python/installation.html"],
             [
-                "PerspectiveWidget for Jupyter",
+                "Perspective in notebooks",
                 "/guide/how_to/python/jupyterlab.html",
             ],
             ["Example gallery", "/gallery/index.html"],

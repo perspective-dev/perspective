@@ -16,9 +16,10 @@ use std::future::Future;
 use std::rc::Rc;
 
 use perspective_js::utils::global;
-use serde::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
+
+use crate::config::RenderTimerStats;
 
 /// A utility struct to track and calculate framerate metrics.
 #[derive(Default, Clone)]
@@ -42,16 +43,6 @@ pub struct RenderTimerState {
     /// so its giant sample would land in the freshly-cleared window and pin
     /// the throttle at its cap.
     epoch: u64,
-}
-
-/// Serialization of snapshot stats for the JS API call.
-#[derive(Clone, Serialize)]
-pub struct RenderTimerStats {
-    render_times: VecDeque<f64>,
-    total_render_count: u32,
-    total_time: f64,
-    virtual_fps: f64,
-    actual_fps: f64,
 }
 
 impl MovingWindowRenderTimer {
@@ -148,12 +139,15 @@ impl RenderTimerState {
     }
 }
 
-#[extend::ext]
-impl RefCell<RenderTimerState> {
+trait RefCellRenderTimerStateExt {
     /// We need to clear the throttle queue when the browser tab is hidden, else
     /// the next frame timing will be the time the tab was hidden + render time.
     /// The epoch bump (not just the clear) is what invalidates an IN-FLIGHT
     /// `capture_time` — its sample resolves after this reset runs.
+    fn register_on_visibility_change(self: &Rc<Self>) -> Closure<dyn Fn(JsValue)>;
+}
+
+impl RefCellRenderTimerStateExt for RefCell<RenderTimerState> {
     fn register_on_visibility_change(self: &Rc<Self>) -> Closure<dyn Fn(JsValue)> {
         let state = self.clone();
         let closure = Closure::new(move |_| {

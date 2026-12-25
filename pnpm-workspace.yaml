@@ -64,7 +64,7 @@ catalog:
     "pro_self_extracting_wasm": "0.0.11"
     "react-dom": ">17 <20"
     "react": ">17 <20"
-    "regular-layout": "=0.9.0"
+    "regular-layout": "=0.10.1"
     "regular-table": "=0.10.0"
     "stoppable": "=1.1.0"
     "ws": "^8.17.0"
@@ -131,5 +131,5 @@ catalog:
     "zx": ">=8 <9"
 
 minimumReleaseAgeExclude:
-    - regular-layout@0.9.0
+    - regular-layout@0.10.1
     - regular-table@0.10.0

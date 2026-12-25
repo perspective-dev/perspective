@@ -17,7 +17,7 @@ use wasm_bindgen::prelude::*;
 use crate::components::viewer::PerspectiveViewerMsg;
 use crate::config::*;
 use crate::renderer::*;
-use crate::session::{Disposal, Session};
+use crate::session::{Disposal, OpenedTable, Session};
 use crate::tasks::*;
 use crate::workspace::PanelId;
 use crate::*;
@@ -39,10 +39,12 @@ pub type SyncUpdatePanelsResult = (
 
 /// Synchronously apply a `WorkspaceConfigUpdate` to the element's models
 /// field-wise, replacing the panel set only when `panels` is present, and
-/// return the fresh panels to restore plus the eject tasks.
+/// return the fresh panels to restore, bound to their opened `tables`, plus the
+/// eject tasks.
 pub fn sync_update_panels(
     this: &WorkspaceHost,
     update: WorkspaceConfigUpdate,
+    mut tables: HashMap<String, OpenedTable>,
 ) -> ApiResult<SyncUpdatePanelsResult> {
     let WorkspaceConfigUpdate {
         version,
@@ -68,7 +70,7 @@ pub fn sync_update_panels(
     }
     .map(Layout::from);
 
-    let mut panels = match panels {
+    let panels = match panels {
         OptionalUpdate::Missing => None,
         OptionalUpdate::SetDefault => Some(Default::default()),
         OptionalUpdate::Update(panels) => Some(panels),
@@ -83,30 +85,20 @@ pub fn sync_update_panels(
     let palette = match palette {
         OptionalUpdate::Missing => None,
         OptionalUpdate::SetDefault => Some(Default::default()),
-        OptionalUpdate::Update(palette) => {
-            Some(validate_palette(palette).map_err(|e| ApiError::from(JsValue::from_str(&e)))?)
-        },
+        OptionalUpdate::Update(palette) => Some(palette),
     };
 
     let old_ids = this.workspace.panel_ids();
     let replace = panels.is_some();
     let mut unplaced = Vec::new();
-    if let Some(layout) = &layout {
-        let ids = match &panels {
-            Some(panels) => panels.keys().cloned().collect::<Vec<_>>(),
-            None => old_ids.iter().map(|id| id.as_str().to_owned()).collect(),
-        };
-
+    if let (Some(layout), None) = (&layout, &panels) {
+        let ids = old_ids.iter().map(|id| id.as_str().to_owned());
         unplaced = layout
-            .validate(&ids)
+            .validate(&ids.collect::<Vec<_>>())
             .map_err(|e| ApiError::from(JsValue::from_str(&e)))?;
 
         for id in &unplaced {
             tracing::warn!("`layout` does not place panel \"{id}\", dropping it");
-        }
-
-        if let Some(panels) = &mut panels {
-            panels.retain(|id, _| !unplaced.contains(id));
         }
     }
 
@@ -142,13 +134,13 @@ pub fn sync_update_panels(
             // by these names across the round-trip).
             if let Some(panel) = this.workspace.take_reserved() {
                 panel.renderer.retire_slot();
-                eject_tasks.push(eject_panel(panel, Disposal::Reject));
+                eject_tasks.push(eject_panel(panel, Disposal::Resolve));
             }
 
             for old in &old_ids {
                 if let Some(panel) = this.workspace.remove_panel(old) {
                     panel.renderer.retire_slot();
-                    eject_tasks.push(eject_panel(panel, Disposal::Reject));
+                    eject_tasks.push(eject_panel(panel, Disposal::Resolve));
                 }
             }
 
@@ -163,6 +155,10 @@ pub fn sync_update_panels(
                     Placement::Placed,
                 );
 
+                if let Some(table) = tables.remove(&saved_id) {
+                    session.bind_ahead(table);
+                }
+
                 id_map.insert(saved_id, fresh.as_str().to_owned());
                 contents.push((fresh, session, renderer, config));
             }
@@ -173,7 +169,7 @@ pub fn sync_update_panels(
                     id_map.insert(id.as_str().to_owned(), id.as_str().to_owned());
                 } else if let Some(panel) = this.workspace.remove_panel(id) {
                     panel.renderer.retire_slot();
-                    eject_tasks.push(eject_panel(panel, Disposal::Reject));
+                    eject_tasks.push(eject_panel(panel, Disposal::Resolve));
                 }
             }
         },
@@ -276,13 +272,7 @@ pub fn sync_update_panels(
                 if before.contains(id) != is_master
                     && let Some(panel) = this.workspace.panel(id)
                 {
-                    let mode = if is_master {
-                        "SELECT_ROW_TREE"
-                    } else {
-                        "READ_ONLY"
-                    };
-
-                    set_edit_mode(&panel.session, &panel.renderer, mode);
+                    redeliver_plugin_config(&panel.session, &panel.renderer);
                     if !is_master {
                         this.workspace.clear_contribution(id);
                     }

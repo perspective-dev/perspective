@@ -5,8 +5,8 @@
 <link rel="stylesheet" crossorigin="anonymous" href="$psp_cdn_perspective_viewer_themes" />
 
 <div class="perspective-envelope" id="perspective-envelope-$viewer_id">
-    <script type="application/vnd.apache.arrow.file">
-    $b64_data
+    <script type="application/json">
+    $state
     </script>
     <perspective-viewer style="height: 690px;"></perspective-viewer>
     <script type="module">
@@ -17,23 +17,52 @@
         }
 
         import * as perspective from "$psp_cdn_perspective";
-        const viewerId = "$viewer_id";
-        const currentScript = document.scripts[document.scripts.length - 1];
-        const envelope = document.getElementById(`perspective-envelope-$${viewerId}`);
-        const dataScript = envelope.querySelector('script[type="application/vnd.apache.arrow.file"]');
-        if (!dataScript)
-            throw new Error('data script missing for viewer', viewerId);
-        const data = base64ToBytes(dataScript.textContent);
-        const viewerAttrs = $viewer_attrs;
+        const envelope = document.getElementById("perspective-envelope-$viewer_id");
+        const state = JSON.parse(envelope.querySelector('script[type="application/json"]').textContent);
+        const viewer = envelope.querySelector("perspective-viewer");
 
-        // Create a new worker, then a new table on that worker. `worker()`
-        // sources the client wasm from the registered `<perspective-viewer>`
-        // Custom Element, which registers asynchronously.
+        // `worker()` sources the client wasm from the registered
+        // `<perspective-viewer>` Custom Element, which registers asynchronously.
         await customElements.whenDefined("perspective-viewer");
-        const client = await perspective.worker();
-        const table = await client.table(data.buffer);
-        const viewer = envelope.querySelector('perspective-viewer');
-        viewer.load(table);
-        viewer.restore(viewerAttrs);
+        for (const { method, args } of state.defaults) {
+            try {
+                customElements.get("perspective-viewer")[method](...args);
+            } catch (error) {
+                console.error(error);
+            }
+        }
+
+        const clients = new Map();
+        for (const name of state.clients) {
+            const client = await perspective.worker(undefined, { name });
+            clients.set(name, client);
+            for (const table of state.tables.filter((x) => x.client === name)) {
+                const options = { name: table.name };
+                if (table.index !== null) {
+                    options.index = table.index;
+                }
+
+                await client.table(base64ToBytes(table.data).buffer, options);
+            }
+
+            await viewer.load(client);
+        }
+
+        if (Object.keys(state.workspace).length > 0) {
+            await viewer.restoreWorkspace(state.workspace);
+        }
+
+        for (const { method, args } of state.calls) {
+            try {
+                if (method === "load_table") {
+                    const [{ name }, table] = args;
+                    await viewer.load(await clients.get(name).open_table(table));
+                } else {
+                    await viewer[method](...args);
+                }
+            } catch (error) {
+                console.error(error);
+            }
+        }
     </script>
 </div>

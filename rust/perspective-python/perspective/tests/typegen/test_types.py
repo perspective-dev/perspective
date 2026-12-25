@@ -10,9 +10,14 @@
 #  ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 #  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+import ast
+import pathlib
 import typing
 
+import perspective
 import perspective.types as types
+
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 class TestTypes:
@@ -37,12 +42,19 @@ class TestTypes:
         (group_by,) = typing.get_args(hints["group_by"])
         assert type(None) in typing.get_args(group_by)
 
-    def test_widget_options_are_the_widget_keywords(self):
-        from perspective.widget import _TABLE_OPTIONS, PerspectiveWidgetOptions
-        from perspective.widget.viewer.viewer_traitlets import PerspectiveTraitlets
 
-        traits = set(PerspectiveTraitlets.class_trait_names(sync=True))
-        internal = {"table_name", "server", "binding_mode", "version"}
-        assert PerspectiveWidgetOptions.__optional_keys__ == (traits - internal) | set(
-            _TABLE_OPTIONS
-        )
+class TestStubs:
+    def test_the_stub_declares_the_extension(self):
+        path = pathlib.Path(perspective.__file__).parent / "perspective.pyi"
+        module = ast.parse(path.read_text(encoding="utf-8"))
+        declared = {
+            node.name: {x.name for x in node.body if isinstance(x, FUNCTIONS)}
+            for node in module.body
+            if isinstance(node, ast.ClassDef)
+        }
+
+        assert {"Client", "Table", "View", "AsyncClient"} <= set(declared)
+        for name, methods in declared.items():
+            members = vars(getattr(perspective.perspective, name))
+            public = {x for x in members if not x.startswith("_")}
+            assert {x for x in methods if not x.startswith("_")} == public, name

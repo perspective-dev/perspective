@@ -33,12 +33,21 @@ fn offers_aggregate(metadata: &SessionMetadata, column: &str, aggregate: &str) -
     })
 }
 
-#[extend::ext(name = AggregateHintsUpdate)]
-pub impl ViewConfigUpdate {
+pub trait AggregateHintsUpdate {
     /// Write the aggregate `to` suggests for each column this update places in
     /// a new slot, replacing any aggregate of a column it adds, and for a
     /// column already placed only the one `from` suggested for the slot it
     /// left.
+    fn set_update_aggregate_hints(
+        &mut self,
+        metadata: &SessionMetadata,
+        current: &ViewConfig,
+        from: Option<&PluginStaticConfig>,
+        to: &PluginStaticConfig,
+    );
+}
+
+impl AggregateHintsUpdate for ViewConfigUpdate {
     fn set_update_aggregate_hints(
         &mut self,
         metadata: &SessionMetadata,

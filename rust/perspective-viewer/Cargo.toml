@@ -56,17 +56,6 @@ async-lock = "2.5.0"
 # Encode HTML export
 base64 = "0.22.1"
 
-console_error_panic_hook = "0.1.6"
-
-# Timezone correction
-chrono = "0.4"
-
-# More derivable traits
-derivative = "2.2.0"
-
-# Easy way to define & implement a singleton trait (type extension)
-extend = "1.1.2"
-
 fixed_decimal = { version = "=0.7.3", features = ["ryu"] }
 icu_calendar = { version = "=2.4.0" }
 icu_datetime = { version = "=2.4.0" }
@@ -84,9 +73,6 @@ writeable = { version = "=0.6.4" }
 
 # General async tools
 futures = "0.3.31"
-
-# General iterator improvements
-itertools = "0.14.0"
 
 # JavaScript stdlib bindings
 js-sys = "0.3.85"
@@ -108,19 +94,13 @@ serde-wasm-bindgen = "0.6.0"
 
 strum = { version = "0.26.1", features = ["derive"] }
 
-thiserror = { version = "1.0.55" }
-
 # specta = { version = "2.0.0-rc.9", features = ["typescript"] }
 
 # Async-aware logging that can be disabled at compile-time.
 tracing = { version = ">=0.1.36" }
-tracing-subscriber = "0.3.15"
 
 # Browser API bindings
 wasm-bindgen = { version = "=0.2.108", features = ["enable-interning"] }
-
-# Pass perspective-js arguments to viewer
-wasm-bindgen-derive = "0.3.0"
 
 # Browser `Promise` bindings
 wasm-bindgen-futures = "0.4.41"

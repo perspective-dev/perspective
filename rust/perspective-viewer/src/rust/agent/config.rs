@@ -20,59 +20,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use perspective_js::utils::{ApiError, ApiResult};
-use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
 use super::host_tools::HostTools;
-use super::tools::Entitlement;
-
-/// The serde-compatible subset of the `agentConfig()` argument; the
-/// `engine` and `docs` fields are live JS values (an engine object; a
-/// fetch `Response`/buffer/promise or entry array) and are extracted
-/// separately by reference.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentConfigFields {
-    /// Cosmetic label for the chat badge (presets set this).
-    name: Option<String>,
-
-    /// Full chat-completions endpoint URL, e.g.
-    /// `https://api.anthropic.com/v1/chat/completions`.
-    url: Option<String>,
-
-    /// Extra request headers sent verbatim (e.g. Anthropic's
-    /// `anthropic-dangerous-direct-browser-access`).
-    headers: Option<HashMap<String, String>>,
-
-    /// Sugar for `Authorization: Bearer <apiKey>` — verified accepted by
-    /// every supported OpenAI-compat endpoint (incl. Anthropic + Gemini).
-    api_key: Option<String>,
-
-    model: Option<String>,
-    system_prompt: Option<String>,
-    system_role: Option<SystemRole>,
-    max_turns: Option<usize>,
-
-    /// Access grants (snake_case [`Entitlement`] names); omitted ⇒ the
-    /// default set (everything except `execute_code` and `read_data`).
-    entitlements: Option<Vec<String>>,
-}
-
-/// Where the preamble (plus any `systemPrompt`) is placed in a request.
-///
-/// Some engines refuse to accept a system message alongside `tools`
-/// because they need to own the system prompt themselves — WebLLM's
-/// Hermes function-calling rejects the whole request with
-/// `CustomSystemPromptError`. [`SystemRole::User`] folds the same text
-/// into the conversation's first USER message instead, which those
-/// engines accept and which reads identically to the model.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum SystemRole {
-    #[default]
-    System,
-    User,
-}
+use crate::config::{AgentConfigFields, Entitlement, SystemRole};
 
 /// Parsed `viewer.agentConfig({...})` argument.
 pub struct AgentConfig {

@@ -10,45 +10,37 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-//! Utility functions for dealing with datetime types.
-//! TODO These methods should use JavaSript `Intl`.
+use std::panic::PanicHookInfo;
+use std::sync::Once;
 
-use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
-use perspective_js::utils::*;
 use wasm_bindgen::prelude::*;
 
-fn input_value_format(x: &str) -> Result<&str, JsValue> {
-    match x.len() {
-        23 => Ok("%Y-%m-%dT%H:%M:%S%.3f"),
-        19 => Ok("%Y-%m-%dT%H:%M:%S"),
-        16 => Ok("%Y-%m-%dT%H:%M"),
-        _ => Err(format!("Unknown format {x}").into()),
-    }
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(msg: String);
+
+    #[wasm_bindgen(js_name = Error)]
+    type JsError;
+
+    #[wasm_bindgen(constructor, js_class = "Error")]
+    fn new() -> JsError;
+
+    #[wasm_bindgen(structural, method, getter)]
+    fn stack(error: &JsError) -> String;
 }
 
-fn get_local_tz() -> FixedOffset {
-    FixedOffset::west_opt(js_sys::Date::new(&0.into()).get_timezone_offset() as i32 * 60).unwrap()
+fn panic_hook(info: &PanicHookInfo) {
+    let mut msg = info.to_string();
+    msg.push_str("\n\nStack:\n\n");
+    msg.push_str(&JsError::new().stack());
+    msg.push_str("\n\n");
+    console_error(msg);
 }
 
-/// Convert POSIX timestamp to a formatted string.
-pub fn posix_to_utc_str(x: f64) -> ApiResult<String> {
-    let tz = get_local_tz();
-    if x > 0_f64 {
-        Ok(Utc
-            .timestamp_opt(x as i64 / 1000, ((x as i64 % 1000) * 1000000) as u32)
-            .earliest()
-            .into_apierror()?
-            .with_timezone(&tz)
-            .format("%Y-%m-%dT%H:%M:%S%.3f")
-            .to_string())
-    } else {
-        Err(format!("Unknown timestamp {x}").into())
-    }
-}
-
-/// Convert a `String` datetime representation to a POSIX timestamp.
-pub fn str_to_utc_posix(val: &str) -> Result<f64, ApiError> {
-    let tz = get_local_tz();
-    let posix = NaiveDateTime::parse_from_str(val, input_value_format(val)?)?;
-    Ok(DateTime::<Utc>::from(tz.from_local_datetime(&posix).unwrap()).timestamp_millis() as f64)
+/// Installs a panic hook which logs the panic message and JS stack via
+/// `console.error`, once per process.
+pub fn set_panic_hook() {
+    static SET_HOOK: Once = Once::new();
+    SET_HOOK.call_once(|| std::panic::set_hook(Box::new(panic_hook)));
 }

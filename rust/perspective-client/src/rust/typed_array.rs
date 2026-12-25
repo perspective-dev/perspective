@@ -14,7 +14,7 @@ use std::io::Cursor;
 
 use arrow_array::cast::AsArray;
 use arrow_array::types::*;
-use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray};
+use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, PrimitiveArray};
 use arrow_buffer::{ArrowNativeType, Buffer, ScalarBuffer};
 use arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, TimeUnit};
@@ -158,14 +158,7 @@ fn decode_values(column: &dyn Array, float32: bool) -> ClientResult<TypedArrayVa
             column.as_primitive::<TimestampMillisecondType>(),
             |v| v as f64,
         )),
-        DataType::Boolean => {
-            let typed = column.as_boolean();
-            TypedArrayValues::Int32(
-                (0..typed.len())
-                    .map(|i| i32::from(typed.is_valid(i) && typed.value(i)))
-                    .collect(),
-            )
-        },
+        DataType::Boolean => TypedArrayValues::Int32(decode_boolean(column.as_boolean())),
         DataType::Dictionary(..) => decode_dictionary(column)?,
         dt => {
             return Err(ClientError::TypedArrayError(format!(
@@ -173,6 +166,15 @@ fn decode_values(column: &dyn Array, float32: bool) -> ClientResult<TypedArrayVa
             )));
         },
     })
+}
+
+/// Decodes a boolean array to `0` or `1`, with invalid slots as `0`.
+#[optimize(speed)]
+#[inline(never)]
+fn decode_boolean(array: &BooleanArray) -> ScalarBuffer<i32> {
+    (0..array.len())
+        .map(|i| i32::from(array.is_valid(i) && array.value(i)))
+        .collect()
 }
 
 fn decode_dictionary(column: &dyn Array) -> ClientResult<TypedArrayValues> {

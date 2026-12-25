@@ -13,7 +13,7 @@
 //! This implementation liberally borrows from the excellent
 //! [`rand-unique`](https://github.com/hoxxep/rand-unique) crate, MIT licensed.
 //! Unlike `rand-unique`, this hacked up version only implements u32 (for wasm),
-//! but is compatible with `rand>0.8` and ~20kb smaller (in wasm).
+//! and is ~20kb smaller (in wasm).
 
 const INIT_BASE: u32 = 0x682f0161;
 const INIT_OFFSET: u32 = 0x46790905;

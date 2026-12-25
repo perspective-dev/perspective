@@ -2,7 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/perspective-python.svg?style=for-the-badge)](https://pypi.org/project/perspective-python/)
 
-Perspective is an open-source data grid, pivot table and charting component for 
+Perspective is an open-source data grid, pivot table and charting component for
 large, real-time and streaming datasets.
 
 `perspective-python` is the Python distribution of Perspective:
@@ -10,11 +10,11 @@ large, real-time and streaming datasets.
 - A streaming query engine — `Table` and `View` — with incremental pivots,
   aggregates, filters, expressions and joins, reading and writing
   [Apache Arrow](https://arrow.apache.org/), CSV, JSON, `pandas`, `polars` and
-  `pyarrow`. Tables can be memory-mapped from disk with `page_to_disk=True`
-  to exceed available memory.
-- `PerspectiveWidget`, an interactive data grid, pivot table and charting
-  widget for JupyterLab, Jupyter Notebook, VS Code notebooks, Google Colab and
-  marimo, built on [anywidget](https://anywidget.dev/).
+  `pyarrow`. Tables can be memory-mapped from disk with `page_to_disk=True` to
+  exceed available memory.
+- `PerspectiveViewer`, an interactive data grid, pivot table and charting widget
+  for JupyterLab, Jupyter Notebook, VS Code notebooks, Google Colab and marimo,
+  built on [anywidget](https://anywidget.dev/).
 - WebSocket handlers for Tornado, Starlette (FastAPI) and aiohttp, which serve
   real-time dashboards to `<perspective-viewer>` in the browser.
 - Virtual servers which run the same UI directly against DuckDB, ClickHouse,
@@ -36,10 +36,37 @@ pip install "perspective-python[jupyter]"
 
 ```python
 import pandas as pd
-from perspective.widget import PerspectiveWidget
+from perspective.widget import PerspectivePanel
 
 df = pd.read_csv("superstore.csv")
-PerspectiveWidget(df, plugin="Y Bar", group_by=["Region"], columns=["Sales"])
+PerspectivePanel(df, plugin="Y Bar", group_by=["Region"], columns=["Sales"])
+```
+
+To update its data later, or show several panels, host the `Table` yourself:
+
+```python
+import perspective
+from perspective.widget import PerspectiveWorkspace
+
+client = perspective.Server().new_local_client()
+table = client.table(df, name="superstore")
+
+PerspectiveWorkspace(
+    client,
+    panels={
+        "chart": {"table": "superstore", "plugin": "Y Bar", "group_by": ["Region"]},
+        "grid": {"table": "superstore"},
+    },
+    layout={
+        "type": "split-layout",
+        "orientation": "horizontal",
+        "sizes": [0.5, 0.5],
+        "children": [
+            {"type": "tab-layout", "tabs": ["chart"]},
+            {"type": "tab-layout", "tabs": ["grid"]},
+        ],
+    },
+)
 ```
 
 ## A streaming `Table`

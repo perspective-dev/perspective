@@ -225,6 +225,9 @@ pub struct RendererData {
     /// ([`Renderer::stamp_active`]), for the same one-paint-commit reason.
     is_solo_panel: Cell<bool>,
 
+    /// Whether this renderer's panel broadcasts its selection.
+    is_broadcast: Cell<bool>,
+
     /// A `table_updated` redraw was DROPPED because this panel's plugin was
     /// hidden (an unslotted tab-stack panel — see
     /// `tasks::create_panel::wire_panel_render_sub`), so the plugin's
@@ -328,6 +331,7 @@ impl Renderer {
             active_context: Default::default(),
             is_active_panel: Cell::new(false),
             is_solo_panel: Cell::new(true),
+            is_broadcast: Cell::new(false),
             data_stale: Cell::new(false),
         }))
     }
@@ -678,6 +682,10 @@ impl Renderer {
         self.0.is_solo_panel.set(is_solo);
     }
 
+    pub fn set_broadcast(&self, is_broadcast: bool) {
+        self.0.is_broadcast.set(is_broadcast);
+    }
+
     pub fn set_throttle(&self, val: Option<f64>) {
         self.0.borrow_mut().timer.set_throttle(val);
     }
@@ -699,7 +707,7 @@ impl Renderer {
         self.0.render_warning.set(false);
     }
 
-    /// Resolve a [`PluginUpdate`] against the current selection. Returns the
+    /// Resolve a [`PluginUpdate`] against the selection in `state`. Returns the
     /// target plugin's index + static config when the update names a plugin
     /// (or the registry default, for `SetDefault`) that differs from the
     /// current selection; `None` when the update is `Missing`, names an
@@ -713,6 +721,7 @@ impl Renderer {
     /// commit a half-applied swap.
     pub fn resolve_plugin_update(
         &self,
+        state: &RendererState,
         update: &PluginUpdate,
     ) -> Option<(usize, Rc<PluginStaticConfig>)> {
         let default_plugin_name = PLUGIN_REGISTRY.default_plugin_name();
@@ -723,12 +732,7 @@ impl Renderer {
         };
 
         let idx = self.find_plugin_idx(name)?;
-        let changed = !matches!(
-            self.selected_idx(),
-            Some(selected_idx) if selected_idx == idx
-        );
-
-        if changed {
+        if state.plugin.as_ref().is_none_or(|plugin| plugin.idx != idx) {
             let config = self
                 .0
                 .borrow_mut()
@@ -925,6 +929,7 @@ impl Renderer {
             config_defaults: CONFIG_DEFAULTS.with(ConfigDefaults::slots),
             theme_capture: self.0.captured_theme.borrow().clone(),
             render_error: self.failure(),
+            is_broadcast: self.0.is_broadcast.get(),
         }
     }
 }

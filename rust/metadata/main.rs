@@ -24,6 +24,8 @@
 //!     - JSON Schema (draft 2020-12) for the agent's tool parameters
 //! - `perspective-python`
 //!     - The `perspective.types` module, via `rust/typegen`
+//!     - The `perspective.widget._calls` module and the extension module's
+//!       stub, from Rust signatures
 //!
 //! The `metadata` binary must be run for these assets to be updated in
 //! your local dev tree!
@@ -34,6 +36,9 @@ use std::fs;
 
 use perspective_viewer::config::{ViewerConfigInitial, ViewerConfigUpdate, WorkspaceConfigUpdate};
 
+mod calls;
+mod signatures;
+mod stubs;
 mod types;
 
 pub fn generate_json_schemas() -> Result<(), Box<dyn Error>> {

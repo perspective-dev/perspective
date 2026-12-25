@@ -375,7 +375,6 @@ impl Component for PerspectiveViewer {
                 self.on_master_contribution(ctx, panel, selection)
             },
             RemoveGlobalFilter(index) => self.on_remove_global_filter(ctx, index),
-            ClearGlobalFilters => self.on_clear_global_filters(ctx),
 
             // Settings sidebar + divider pump + column settings (`settings.rs`)
             ToggleSettingsInit(update, announce, resolve) => {

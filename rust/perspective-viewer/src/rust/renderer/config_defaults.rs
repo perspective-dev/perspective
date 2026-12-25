@@ -15,12 +15,14 @@ use std::collections::{HashMap, HashSet};
 
 use perspective_client::proto::ColumnType;
 use perspective_js::utils::{ApiResult, JsValueSerdeExt};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use wasm_bindgen::JsValue;
 
 use super::make_short_name;
 use super::registry::*;
-use crate::config::{CustomNumberFormatConfig, DatetimeFormat};
+use crate::config::{
+    ColumnConfigDefaultsSlot, CustomNumberFormatConfig, DatetimeFormat, PluginConfigDefaultsSlot,
+};
 use crate::utils::{PtrEqRc, PubSub};
 
 type ConfigMap = Map<String, Value>;
@@ -137,48 +139,31 @@ impl ConfigDefaultsSlots {
         self.plugin.is_empty() && self.column.is_empty()
     }
 
-    /// The plugin slots as JSON, unqualified first.
-    pub fn snapshot_plugin(&self) -> Value {
+    /// The plugin slots, unqualified first.
+    pub fn snapshot_plugin(&self) -> Vec<PluginConfigDefaultsSlot> {
         let mut slots: Vec<_> = self.plugin.iter().collect();
         slots.sort_by(|a, b| a.0.cmp(b.0));
-        Value::Array(
-            slots
-                .into_iter()
-                .map(|(plugin, defaults)| match plugin {
-                    Some(plugin) => json!({ "plugin": plugin, "defaults": defaults }),
-                    None => json!({ "defaults": defaults }),
-                })
-                .collect(),
-        )
+        slots
+            .into_iter()
+            .map(|(plugin, defaults)| PluginConfigDefaultsSlot {
+                plugin: plugin.clone(),
+                defaults: defaults.clone(),
+            })
+            .collect()
     }
 
-    /// The column slots as JSON, unqualified first.
-    pub fn snapshot_column(&self) -> Value {
-        let mut slots: Vec<_> = self
-            .column
-            .iter()
-            .map(|((plugin, ty), defaults)| ((plugin, ty.map(|t| t.to_string())), defaults))
-            .collect();
-
-        slots.sort_by(|a, b| a.0.cmp(&b.0));
-        Value::Array(
-            slots
-                .into_iter()
-                .map(|((plugin, ty), defaults)| {
-                    let mut entry = Map::new();
-                    if let Some(plugin) = plugin {
-                        entry.insert("plugin".to_owned(), Value::from(plugin.clone()));
-                    }
-
-                    if let Some(ty) = ty {
-                        entry.insert("type".to_owned(), Value::from(ty));
-                    }
-
-                    entry.insert("defaults".to_owned(), Value::Object(defaults.clone()));
-                    Value::Object(entry)
-                })
-                .collect(),
-        )
+    /// The column slots, unqualified first.
+    pub fn snapshot_column(&self) -> Vec<ColumnConfigDefaultsSlot> {
+        let mut slots: Vec<_> = self.column.iter().collect();
+        slots.sort_by_key(|((plugin, ty), _)| (plugin.clone(), ty.map(|t| t.to_string())));
+        slots
+            .into_iter()
+            .map(|((plugin, ty), defaults)| ColumnConfigDefaultsSlot {
+                plugin: plugin.clone(),
+                ty: *ty,
+                defaults: defaults.clone(),
+            })
+            .collect()
     }
 }
 

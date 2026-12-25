@@ -12,7 +12,6 @@
 
 use std::fmt::Display;
 
-use itertools::Itertools;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -82,8 +81,10 @@ impl Display for FilterTerm {
             Self::Array(xs) => write!(
                 fmt,
                 "{}",
-                Itertools::intersperse(xs.iter().map(|x| format!("{x}")), ",".to_owned())
-                    .collect::<String>()
+                xs.iter()
+                    .map(|x| format!("{x}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
             )?,
         }
 

@@ -19,25 +19,30 @@ use std::fs;
 use std::path::Path;
 
 use perspective_client::config::*;
+use perspective_client::proto::ViewDimensionsResp as ViewDimensions;
 use perspective_client::virtual_server::Features;
 use perspective_client::{
-    ClientInitOptions, ColumnMetadata, ColumnWindow, DeleteOptions, JoinOptions, OnRemoveData,
-    OnUpdateData, OnUpdateOptions, ServerInitOptions, SystemInfo, TableInitOptions, TableMetadata,
-    TypedArrayWindow, UpdateOptions, ViewWindow,
+    ClientInitOptions, ClientMetadata, ColumnMetadata, ColumnWindow, DeleteOptions,
+    DescribeVerdict, ExprValidationResult, JoinOptions, JoinType, OnRemoveData, OnUpdateData,
+    OnUpdateMode, OnUpdateOptions, ServerInitOptions, ServerMetadata, SystemInfo, TableInitOptions,
+    TableMetadata, TypedArrayWindow, UpdateOptions, ViewWindow,
 };
 use perspective_typegen::{Bundle, Schema};
 use perspective_viewer::config::{
-    AddPanelOptions, AgentRequestTool, ClientOptions, ColumnConfigDefaultsOptions, CommandLocation,
-    CommandSchema, CommandSchemaOptions, ConfigDefaultsOptions, CustomNumberFormatConfig,
-    DatetimeFormat, DerivedTableConfig, ExportMethod, ExportOptions, GetClientOptions,
-    GetTableOptions, GetViewOptions, Notation, NumberFormatStyle, PanelOptions, PerspectiveHit,
-    PerspectiveHitRef, PluginStaticConfig, RestoreOptions, RestoreWorkspaceOptions,
-    SaveWorkspaceOptions, ViewerConfig, ViewerConfigInitial, ViewerConfigUpdate, WorkspaceConfig,
-    WorkspaceConfigUpdate,
+    AddPanelOptions, AgentConfigFields, AgentConfigJson, AgentRequestTool, ClientOptions,
+    ColumnConfigDefaultsOptions, ColumnConfigDefaultsSlot, CommandLocation, CommandSchema,
+    CommandSchemaOptions, ConfigDefaultsOptions, CustomNumberFormatConfig, DatetimeFormat,
+    DerivedTableConfig, ExportMethod, ExportOptions, GetClientOptions, GetTableOptions,
+    GetViewOptions, Notation, NumberFormatStyle, PanelOptions, PerspectiveHit, PerspectiveHitRef,
+    PluginConfigDefaultsSlot, PluginStaticConfig, RenderTimerStats, ResizeOptions, RestoreOptions,
+    RestoreWorkspaceOptions, SaveWorkspaceOptions, ViewerConfig, ViewerConfigInitial,
+    ViewerConfigUpdate, WorkspaceConfig, WorkspaceConfigUpdate,
 };
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value, json};
+
+use crate::{calls, stubs};
 
 /// Definitions allowed to have different input and output schemas, each
 /// keeping its input schema, with the reason.
@@ -293,6 +298,11 @@ fn viewer_roots() -> Roots {
         .input::<SaveWorkspaceOptions>()
         .input::<ConfigDefaultsOptions>()
         .input::<ColumnConfigDefaultsOptions>()
+        .output::<PluginConfigDefaultsSlot>()
+        .output::<ColumnConfigDefaultsSlot>()
+        .input::<ResizeOptions>()
+        .output::<RenderTimerStats>()
+        .input::<AgentConfigFields>()
         .input::<CommandSchema>()
         .input::<CommandLocation>()
         .input::<CommandSchemaOptions>()
@@ -323,6 +333,30 @@ fn python_roots() -> Roots {
         .input::<WorkspaceConfigUpdate>()
         .input::<CustomNumberFormatConfig>()
         .input::<DatetimeFormat>()
+        .input::<PanelOptions>()
+        .input::<RestoreOptions>()
+        .input::<RestoreWorkspaceOptions>()
+        .input::<AddPanelOptions>()
+        .input::<ExportOptions>()
+        .input::<ExportMethod>()
+        .input::<ResizeOptions>()
+        .output::<RenderTimerStats>()
+        .input::<ViewWindow>()
+        .input::<ColumnWindow>()
+        .input::<JoinType>()
+        .input::<OnUpdateMode>()
+        .output::<DescribeVerdict>()
+        .output::<ExprValidationResult>()
+        .output::<ViewDimensions>()
+        .input::<ClientMetadata>()
+        .output::<ServerMetadata>()
+        .output::<TableMetadata>()
+        .output::<ColumnMetadata>()
+        .output::<SystemInfo<f64>>()
+        .output::<PluginStaticConfig>()
+        .output::<PluginConfigDefaultsSlot>()
+        .output::<ColumnConfigDefaultsSlot>()
+        .input::<AgentConfigJson>()
 }
 
 fn write_typescript(bundle: &Bundle, dir: &Path) -> Result<(), Box<dyn Error>> {
@@ -373,9 +407,21 @@ pub fn generate_types() -> Result<(), Box<dyn Error>> {
     record("viewer", issues);
 
     let (bundle, issues) = python_roots().bundle()?;
+    let package = cwd.join("../perspective-python/perspective");
+    let names = perspective_typegen::python_names(&bundle)?;
     fs::write(
-        cwd.join("../perspective-python/perspective/types.py"),
+        package.join("types.py"),
         perspective_typegen::python(&bundle)?,
+    )?;
+
+    fs::write(
+        package.join("widget/_calls.py"),
+        calls::generate(&cwd, &names)?,
+    )?;
+
+    fs::write(
+        package.join("perspective.pyi"),
+        stubs::generate(&cwd, &names)?,
     )?;
 
     record("python", issues);

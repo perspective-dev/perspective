@@ -22,8 +22,6 @@ mod tests;
 use std::sync::Arc;
 use std::time::SystemTimeError;
 
-use rand::prelude::*;
-use rand::rngs::StdRng;
 use thiserror::*;
 
 use crate::proto;
@@ -164,8 +162,9 @@ impl Default for IDGen {
 
 impl IDGen {
     fn new_seq() -> RandomSequence {
-        let mut rng = rand::rngs::ThreadRng::default();
-        let config = RandomSequence::new(rng.next_u32(), rng.next_u32());
+        let seed_base = getrandom::u32().expect("OS random source unavailable");
+        let seed_offset = getrandom::u32().expect("OS random source unavailable");
+        let config = RandomSequence::new(seed_base, seed_offset);
         config.into_iter()
     }
 
@@ -194,10 +193,8 @@ pub fn randid() -> String {
     let step: usize = 8 * SIZE / 5;
     let mut id = String::with_capacity(SIZE);
     loop {
-        let mut rng = rand::rngs::ThreadRng::default();
-        let mut random = StdRng::from_rng(&mut rng);
         let mut bytes: Vec<u8> = vec![0; step];
-        random.fill(&mut bytes[..]);
+        getrandom::fill(&mut bytes[..]).expect("OS random source unavailable");
         for &byte in &bytes {
             let byte = byte as usize & mask;
             if CHARACTERS.len() > byte {

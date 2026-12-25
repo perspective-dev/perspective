@@ -25,7 +25,8 @@ use wasm_bindgen::prelude::*;
 
 use super::runtime::{AgentRuntime, TurnError};
 use super::sandbox::AgentSandbox;
-use super::tools::{Entitlement, EntitlementState};
+use super::tools::EntitlementState;
+use crate::config::Entitlement;
 use crate::utils::PubSub;
 
 /// One rendered transcript entry. `Tool` entries are appended live as the

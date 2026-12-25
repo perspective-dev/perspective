@@ -4,7 +4,7 @@ This package builds the **JupyterLab labextension (file renderers)**.
 
 Registers `Perspective` as a viewer for `.csv`, `.json`, and `.arrow` files in
 the JupyterLab file browser. Pure JupyterLab plugin — no ipywidgets, no
-`PerspectiveWidget`.
+`PerspectiveViewer`.
 
 1. esbuild produces a bundle in `dist/esm/perspective-jupyterlab.js` from
    `src/js/index.js`.
@@ -18,9 +18,9 @@ This means running `jupyter labextension build` or `watch` out-of-band from
 
 The renderer lazy-loads the Perspective runtime from `@perspective-dev/anywidget`
 on first file-open (custom-element registration is idempotent, so it coexists
-with a `PerspectiveWidget` on the same page).
+with a `PerspectiveViewer` on the same page).
 
-## `PerspectiveWidget` (the AnyWidget bundle)
+## `PerspectiveViewer` (the AnyWidget bundle)
 
 The widget itself is **no longer built here** — it lives in the
 `@perspective-dev/anywidget` package, which builds a single wasm-inlined ESM

@@ -28,7 +28,7 @@ use crate::js::{Layout, LayoutExt, RegularLayout};
 use crate::queries::{ResolvedCommands, resolve_commands};
 use crate::renderer::SUBPIXEL_EPSILON;
 use crate::session::duplicate_column_update::*;
-use crate::tasks::{apply_and_render, resize_callback};
+use crate::tasks::{activation_render, apply_and_render, resize_callback};
 use crate::utils::{PtrEqRc, spawn_owned};
 use crate::workspace::PanelId;
 
@@ -111,12 +111,36 @@ impl MainPanel {
             }
         }
 
-        // Recompute which panels are hidden behind an unselected stack
-        // index. Selection changes route through `restore` and so also
-        // fire `regular-layout-update` — this is the single point of
-        // truth for tab visibility. Re-render only when it changed, so
-        // each `PanelTab` re-syncs its `visible` class.
         let tree = layout.save().into_serde_ext::<Layout>().ok();
+        self.set_visible_tabs(tree) || closed_any
+    }
+
+    /// Draw the panels a drag has revealed in the stack it left.
+    pub(super) fn on_layout_previewed(&mut self, ctx: &Context<Self>, tree: Layout) -> bool {
+        if self.drag.is_none() {
+            return false;
+        }
+
+        let hidden = self.hidden_tabs.clone();
+        let changed = self.set_visible_tabs(Some(tree));
+        for id in hidden.difference(&self.hidden_tabs) {
+            if let Some(panel) = ctx.props().workspace.panel(&PanelId::from(id.as_str()))
+                && panel.renderer.is_plugin_activated().unwrap_or(false)
+            {
+                spawn_owned(
+                    "main-panel",
+                    activation_render(panel.session, panel.renderer),
+                );
+            }
+        }
+
+        changed
+    }
+
+    /// Recompute which panels are hidden behind an unselected stack index in
+    /// `tree`, returning whether each `PanelTab` must re-sync its `visible`
+    /// class.
+    fn set_visible_tabs(&mut self, tree: Option<Layout>) -> bool {
         let hidden = tree
             .as_ref()
             .map(|tree| tree.hidden_slot_names().into_iter().collect())
@@ -130,7 +154,7 @@ impl MainPanel {
         let changed = hidden != self.hidden_tabs || top_left != self.top_left_tab;
         self.hidden_tabs = hidden;
         self.top_left_tab = top_left;
-        changed || closed_any
+        changed
     }
 
     pub(super) fn on_tab_selected(&self, ctx: &Context<Self>, name: String) -> bool {

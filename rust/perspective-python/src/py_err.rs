@@ -14,8 +14,11 @@ use perspective_client::ClientError;
 use pyo3::create_exception;
 use pyo3::prelude::*;
 
-#[extend::ext]
-pub impl<T> Result<T, ClientError> {
+pub trait ResultTClientErrorExt<T> {
+    fn into_pyerr(self) -> PyResult<T>;
+}
+
+impl<T> ResultTClientErrorExt<T> for Result<T, ClientError> {
     fn into_pyerr(self) -> PyResult<T> {
         match self {
             Ok(x) => Ok(x),

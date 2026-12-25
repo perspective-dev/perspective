@@ -52,10 +52,19 @@ impl Visit for LogLineBuffer {
     }
 }
 
-#[extend::ext]
-impl tracing::Level {
+#[allow(non_camel_case_types)]
+trait tracingLevelExt {
     /// Convert a `tracing::Level` to an equivalent 4-arg call to the
     /// browser console via the `web_sys::console` module.
+    fn web_logger_4(&self) -> fn(&JsValue, &JsValue, &JsValue, &JsValue);
+
+    fn web_logger_1(&self) -> fn(&JsValue);
+
+    /// Return a pretty color theme for a `tracing::Level`.
+    fn web_log_color(&self) -> &'static str;
+}
+
+impl tracingLevelExt for tracing::Level {
     fn web_logger_4(&self) -> fn(&JsValue, &JsValue, &JsValue, &JsValue) {
         match *self {
             tracing::Level::TRACE => web_sys::console::trace_4,
@@ -76,7 +85,6 @@ impl tracing::Level {
         }
     }
 
-    /// Return a pretty color theme for a `tracing::Level`.
     fn web_log_color(&self) -> &'static str {
         match *self {
             tracing::Level::TRACE => "background: #005F73; color: #000",
@@ -98,9 +106,13 @@ fn detect_chrome() -> bool {
     }
 }
 
-#[extend::ext]
-impl<'a> tracing::Metadata<'a> {
+#[allow(non_camel_case_types)]
+trait tracingMetadataaExt<'a> {
     /// Log a message in the style of `WasmLogger`.
+    fn console_log(&self, msg: &str);
+}
+
+impl<'a> tracingMetadataaExt<'a> for tracing::Metadata<'a> {
     fn console_log(&self, msg: &str) {
         let level = self.level();
         let origin = self

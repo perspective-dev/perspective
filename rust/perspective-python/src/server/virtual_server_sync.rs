@@ -497,7 +497,7 @@ impl VirtualServerHandler for PyServerHandler {
         let view_id = view_id.to_string();
         let config = config.clone();
         let schema = schema.clone();
-        let window: PyViewPort = viewport.clone().into();
+        let window: PyViewPort = (*viewport).into();
         Box::pin(async move {
             Python::attach(|py| {
                 let data = PyVirtualDataSlice(Arc::new(Mutex::new(Some(VirtualDataSlice::new(

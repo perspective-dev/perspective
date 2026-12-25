@@ -54,7 +54,6 @@
 
             resize: none;
             outline: none;
-            overscroll-behavior: none;
 
             /* Functional, not visual: keystrokes, selection and caret
              * only. The glyphs the user reads are the mirror's. */

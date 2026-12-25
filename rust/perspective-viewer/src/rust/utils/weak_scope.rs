@@ -14,15 +14,24 @@ use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
 
-use derivative::Derivative;
 use yew::html::Scope;
 use yew::prelude::*;
 
 /// A mutable reference for capturing the [`Scope`] props arguments, a useful
 /// function for tests.
-#[derive(Derivative)]
-#[derivative(Clone(bound = ""), Default(bound = ""))]
 pub struct WeakScope<C: Component>(Rc<RefCell<Option<Scope<C>>>>);
+
+impl<C: Component> Clone for WeakScope<C> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<C: Component> Default for WeakScope<C> {
+    fn default() -> Self {
+        Self(Default::default())
+    }
+}
 
 impl<C: Component> Deref for WeakScope<C> {
     type Target = Rc<RefCell<Option<Scope<C>>>>;

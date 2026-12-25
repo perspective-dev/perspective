@@ -12,13 +12,14 @@
 
 use std::iter::IntoIterator;
 
-use itertools::Itertools;
 use perspective_client::config::viewer::{OptionalUpdate, ViewerViewConfigUpdate};
 use perspective_client::config::*;
+use serde::Serialize;
 
 use super::aggregate_hints_update::*;
 use super::metadata::*;
 use crate::config::PluginStaticConfig;
+use crate::utils::IteratorExt;
 
 fn resolve<T: Clone>(update: OptionalUpdate<T>, default: T) -> Option<T> {
     match update {
@@ -28,10 +29,41 @@ fn resolve<T: Clone>(update: OptionalUpdate<T>, default: T) -> Option<T> {
     }
 }
 
-#[extend::ext]
-pub impl ViewerViewConfigUpdate {
+/// Drop a requested mode which is not `accepted`, with a warning, then replace
+/// a `current` mode which is not `accepted` either.
+fn coerce_mode<T: Copy + PartialEq + Serialize>(
+    key: &str,
+    update: &mut Option<T>,
+    current: T,
+    accepted: &[T],
+    plugin: &str,
+) {
+    let rejected = update.take_if(|mode| !accepted.contains(mode));
+    if !accepted.contains(&update.unwrap_or(current)) {
+        *update = accepted.first().copied();
+    }
+
+    if let Some(mode) = rejected
+        && mode != update.unwrap_or(current)
+    {
+        tracing::warn!(
+            "Dropping `{key}`: {} is not supported by plugin \"{plugin}\" with this server",
+            serde_json::json!(mode)
+        );
+    }
+}
+
+pub trait ViewerViewConfigUpdateExt {
     /// This update as a [`ViewConfigUpdate`], each `null` key taking the value
     /// a new panel on `plugin` and `metadata`'s table would.
+    fn resolve(
+        self,
+        metadata: &SessionMetadata,
+        plugin: Option<&PluginStaticConfig>,
+    ) -> ViewConfigUpdate;
+}
+
+impl ViewerViewConfigUpdateExt for ViewerViewConfigUpdate {
     fn resolve(
         self,
         metadata: &SessionMetadata,
@@ -87,8 +119,7 @@ pub impl ViewerViewConfigUpdate {
     }
 }
 
-#[extend::ext]
-pub impl ViewConfigUpdate {
+pub trait ViewConfigUpdateExt {
     /// Coerce this update's `group_rollup_mode` / `split_rollup_mode` to one
     /// the plugin accepts (`PluginStaticConfig::*_rollup_modes`,
     /// feature-filtered). An absent mode counts as `current`'s committed mode
@@ -109,6 +140,29 @@ pub impl ViewConfigUpdate {
         metadata: &SessionMetadata,
         current: &ViewConfig,
         config_static: &PluginStaticConfig,
+    );
+
+    /// Appends additional columns to the `columns` field of this
+    /// `ViewConfigUpdate` by picking appropriate new columns from the
+    /// `SessionMetadata`, given the necessary column requirements of the
+    /// plugin provided by a `PluginStaticConfig`. For example, an "X/Y
+    /// Scatter" chart needs a minimum of 2 numeric columns to be
+    /// drawable.
+    fn set_update_column_defaults(
+        &mut self,
+        metadata: &SessionMetadata,
+        current: &ViewConfig,
+        columns: &[Option<String>],
+        config_static: &PluginStaticConfig,
+    );
+}
+
+impl ViewConfigUpdateExt for ViewConfigUpdate {
+    fn set_update_rollup_defaults(
+        &mut self,
+        metadata: &SessionMetadata,
+        current: &ViewConfig,
+        config_static: &PluginStaticConfig,
     ) {
         let rollup_features = metadata
             .get_features()
@@ -116,17 +170,13 @@ pub impl ViewConfigUpdate {
             .unwrap_or_default();
 
         let group_rollups = config_static.get_group_rollups(&rollup_features);
-        if !group_rollups.contains(
-            self.group_rollup_mode
-                .as_ref()
-                .unwrap_or(&current.group_rollup_mode),
-        ) {
-            self.group_rollup_mode = group_rollups.first().cloned();
-            tracing::debug!(
-                "Setting plugin-advised rollup mode {:?}",
-                self.group_rollup_mode
-            );
-        }
+        coerce_mode(
+            "group_rollup_mode",
+            &mut self.group_rollup_mode,
+            current.group_rollup_mode,
+            &group_rollups,
+            &config_static.name,
+        );
 
         let flips_to_rollup = self.group_rollup_mode.unwrap_or(current.group_rollup_mode)
             == GroupRollupMode::Total
@@ -150,25 +200,15 @@ pub impl ViewConfigUpdate {
             .unwrap_or_default();
 
         let split_rollups = config_static.get_split_rollups(&split_rollup_features);
-        if !split_rollups.contains(
-            self.split_rollup_mode
-                .as_ref()
-                .unwrap_or(&current.split_rollup_mode),
-        ) {
-            self.split_rollup_mode = split_rollups.first().cloned();
-            tracing::debug!(
-                "Setting plugin-advised split rollup mode {:?}",
-                self.split_rollup_mode
-            );
-        }
+        coerce_mode(
+            "split_rollup_mode",
+            &mut self.split_rollup_mode,
+            current.split_rollup_mode,
+            &split_rollups,
+            &config_static.name,
+        );
     }
 
-    /// Appends additional columns to the `columns` field of this
-    /// `ViewConfigUpdate` by picking appropriate new columns from the
-    /// `SessionMetadata`, given the necessary column requirements of the
-    /// plugin provided by a `PluginStaticConfig`. For example, an "X/Y
-    /// Scatter" chart needs a minimum of 2 numeric columns to be
-    /// drawable.
     fn set_update_column_defaults(
         &mut self,
         metadata: &SessionMetadata,

@@ -285,13 +285,15 @@ copy(await document.querySelector("perspective-viewer").save());
 
 Whenever a `<perspective-viewer>`s underlying `table()` is changed via the
 `load()` or `update()` methods, a `perspective-view-update` DOM event is fired.
-Similarly, `view()` updates instigated either through the Attribute API or
-through user interaction will fire a `perspective-config-update` event:
+Similarly, a change to a panel's config, made through the API or through user
+interaction, fires a `perspective-panel-update` event
+(`perspective-config-update` is its deprecated alias), and any change
+`saveWorkspace()` reflects fires `perspective-workspace-update`:
 
 ```javascript
-elem.addEventListener("perspective-config-update", function (event) {
-    var config = elem.save();
-    console.log("The view() config has changed to " + JSON.stringify(config));
+elem.addEventListener("perspective-panel-update", function (event) {
+    const config = event.detail.getConfig();
+    console.log("The panel config has changed to " + JSON.stringify(config));
 });
 ```
 

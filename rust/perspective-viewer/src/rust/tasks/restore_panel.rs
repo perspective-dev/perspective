@@ -10,16 +10,21 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
+use futures::future::LocalBoxFuture;
 use perspective_client::clone;
 use perspective_client::utils::PerspectiveResultExt;
 
 use crate::config::*;
 use crate::presentation::Presentation;
 use crate::renderer::Renderer;
-use crate::session::{BindPlan, MissingTable, OpCtx, OpKind, Session, probe_table};
-use crate::tasks::transactional_restore::{Outcome, commit_and_render, prepare};
+use crate::session::{
+    BindPlan, MissingTable, OpCtx, OpKind, PanelState, RestoreCall, RestoreIntent, Session,
+    probe_table,
+};
+use crate::tasks::transactional_restore::{Draft, Outcome, commit_and_render, prepare};
 use crate::tasks::*;
 use crate::workspace::{PanelId, Workspace};
 use crate::*;
@@ -32,8 +37,8 @@ pub(crate) enum RestoreMode {
 }
 
 /// Where the error of a restore that COMMITTED and then failed to render goes.
-#[derive(Clone, Copy)]
-pub(crate) enum RestoreErrors {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RestoreErrors {
     // Raise errors in the UI.
     Publish,
 
@@ -50,13 +55,13 @@ type Probed = (
 /// Resolve and probe the client hosting `name` without touching the
 /// session's own binding.
 async fn probe(
-    session: &Session,
+    panel: &PanelState,
     workspace: &Workspace,
     name: &str,
     client: Option<&str>,
     missing: MissingTable,
 ) -> ApiResult<Probed> {
-    let current = session.get_client();
+    let current = panel.client();
     let resolved = workspace
         .resolve_client_for_table(name, client, current.as_ref())
         .await;
@@ -78,13 +83,14 @@ pub(crate) enum Rebind {
     Complete,
 }
 
-/// Decide a restore's [`BindPlan`], probing the incoming table — without
-/// touching the session's own binding.
+/// Decide the [`BindPlan`] of a restore of `panel`, whose last draw may have
+/// `failed`, probing the incoming table — without touching the session's own
+/// binding.
 #[allow(clippy::too_many_arguments)]
 async fn plan_binding(
     ctx: &OpCtx,
-    session: &Session,
-    renderer: &Renderer,
+    panel: &PanelState,
+    failed: bool,
     workspace: &Workspace,
     table: &TableUpdate,
     client: Option<&str>,
@@ -98,28 +104,25 @@ async fn plan_binding(
 
     let name = table.name().map_err(ApiError::new)?;
     let client = workspace.registered_client(client, name);
-    let same = session.get_table().is_some_and(|t| t.get_name() == name)
+    let same = panel.bound().is_some_and(|x| x.table.get_name() == name)
         && client
             .as_deref()
-            .is_none_or(|client| session.get_client().is_some_and(|x| x.get_name() == client));
+            .is_none_or(|client| panel.client().is_some_and(|x| x.get_name() == client));
 
-    if same && !session.is_errored() && renderer.failure().is_none() {
+    if !fresh && same && panel.lost().is_none() && !failed {
         return Ok(Some(BindPlan::Keep));
     }
 
-    let (client, table) = probe(session, workspace, name, client.as_deref(), missing).await?;
+    let (client, table) = probe(panel, workspace, name, client.as_deref(), missing).await?;
     if !fresh && ctx.is_superseded() {
         return Ok(None);
     }
 
-    if table.is_none()
-        && rebind == Rebind::Complete
-        && session.pending_table().as_deref() == Some(name)
-    {
+    if table.is_none() && rebind == Rebind::Complete && panel.awaiting() == Some(name) {
         return Ok(None);
     }
 
-    let reset = !fresh && rebind == Rebind::Replace;
+    let reset = !fresh && rebind != Rebind::Complete;
     Ok(Some(match table {
         Some(table) => BindPlan::Bind {
             table: Box::new(table),
@@ -132,6 +135,10 @@ async fn plan_binding(
         },
     }))
 }
+
+/// Applies a restore's element-level `settings` ahead of its panel's config.
+pub(crate) type SettingsToggle =
+    Box<dyn FnOnce(SettingsUpdate) -> LocalBoxFuture<'static, ApiResult<()>>>;
 
 /// Apply a [`ViewerConfigUpdate`] to a single panel and re-draw — the one
 /// pipeline shared by `restorePanel` (an existing panel), `restoreWorkspace`,
@@ -146,19 +153,32 @@ pub(crate) async fn restore_panel(
     update: ViewerConfigUpdate,
     errors: RestoreErrors,
     missing: MissingTable,
-    preamble: Option<futures::future::LocalBoxFuture<'static, ApiResult<()>>>,
+    toggle: Option<SettingsToggle>,
 ) -> ApiResult<()> {
-    let update = Rc::new(update);
+    let call = Rc::new(RestoreCall::from(update));
+    let intent = Rc::new(RestoreIntent {
+        calls: RefCell::new(vec![call.clone()]),
+        options: (missing, errors, toggle.is_some()),
+    });
+
     let kind = OpKind::Restore {
-        update: (!matches!(mode, RestoreMode::Fresh)).then(|| update.clone()),
+        update: Some(intent.clone()),
     };
 
     let ticket = session.submit(kind, {
         clone!(session, renderer, presentation, workspace);
         move |ctx| {
             Box::pin(async move {
-                if let Some(preamble) = preamble {
-                    preamble.await?;
+                let calls = intent.calls.take();
+                if let Some(toggle) = toggle {
+                    let mut settings = SettingsUpdate::Missing;
+                    for call in &calls {
+                        settings.merge(std::mem::take(&mut call.update.borrow_mut().settings));
+                    }
+
+                    if !settings.is_missing() {
+                        toggle(settings).await?;
+                    }
                 }
 
                 restore_panel_step(
@@ -170,7 +190,7 @@ pub(crate) async fn restore_panel(
                     mode,
                     Rebind::Replace,
                     RunOrigin::Public,
-                    Rc::unwrap_or_clone(update),
+                    &calls,
                     errors,
                     missing,
                 )
@@ -181,26 +201,25 @@ pub(crate) async fn restore_panel(
         }
     });
 
-    ticket.settle().await
+    let result = ticket.settle().await;
+    call.result()?;
+    result
 }
 
-/// The body of [`restore_panel`], to be called only from a running op's step.
+/// Follow `draft` with one more restore, returning `false` when a later
+/// `load()` or a table still missing makes the whole op pointless.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn restore_panel_step(
+async fn prepare_call(
     ctx: &OpCtx,
     session: &Session,
     renderer: &Renderer,
-    presentation: &Presentation,
     workspace: &Workspace,
-    mode: RestoreMode,
+    draft: &mut Draft,
+    fresh: bool,
     rebind: Rebind,
-    origin: RunOrigin,
     mut update: ViewerConfigUpdate,
-    errors: RestoreErrors,
     missing: MissingTable,
-) -> ApiResult<()> {
-    let fresh = matches!(mode, RestoreMode::Fresh);
-
+) -> ApiResult<bool> {
     crate::tasks::resolve_table_ref(workspace, &mut update, missing).await?;
 
     // A derived definition parked in the pending registry is a known-future
@@ -220,8 +239,8 @@ pub(crate) async fn restore_panel_step(
     renderer.check_plugin_update(&update.plugin)?;
     let Some(plan) = plan_binding(
         ctx,
-        session,
-        renderer,
+        &draft.panel,
+        draft.steps.is_empty() && renderer.failure().is_some(),
         workspace,
         &update.table,
         update.client.as_deref(),
@@ -231,7 +250,7 @@ pub(crate) async fn restore_panel_step(
     )
     .await?
     else {
-        return Ok(());
+        return Ok(false);
     };
 
     if !fresh {
@@ -242,10 +261,53 @@ pub(crate) async fn restore_panel_step(
         .slot_name()
         .map(|id| overlay_for(workspace, &PanelId::from(id)));
 
-    let rebound = !matches!(plan, BindPlan::Keep);
-    let prepared = prepare(session, renderer, plan, overlay, update).await?;
+    draft.push(prepare(session, renderer, draft, plan, overlay, update).await?);
+    Ok(true)
+}
+
+/// The body of [`restore_panel`], to be called only from a running op's step:
+/// reject each of `calls` which is invalid after those before it, then commit
+/// and draw the rest together.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn restore_panel_step(
+    ctx: &OpCtx,
+    session: &Session,
+    renderer: &Renderer,
+    presentation: &Presentation,
+    workspace: &Workspace,
+    mode: RestoreMode,
+    rebind: Rebind,
+    origin: RunOrigin,
+    calls: &[Rc<RestoreCall>],
+    errors: RestoreErrors,
+    missing: MissingTable,
+) -> ApiResult<()> {
+    let fresh = matches!(mode, RestoreMode::Fresh);
+    let mut draft = Draft::new(session, renderer);
+    for (idx, call) in calls.iter().enumerate() {
+        let (creates, update) = (fresh && idx == 0, call.update.take());
+        let prepared = prepare_call(
+            ctx, session, renderer, workspace, &mut draft, creates, rebind, update, missing,
+        );
+
+        match prepared.await {
+            Ok(true) => {},
+            Ok(false) => return Ok(()),
+            Err(error) if creates => {
+                calls.iter().for_each(|call| call.reject(error.clone()));
+                return Ok(());
+            },
+            Err(error) => call.reject(error),
+        }
+    }
+
+    if draft.steps.is_empty() {
+        return Ok(());
+    }
+
+    let rebound = draft.rebinds();
     let Outcome { committed, result } =
-        commit_and_render(session, renderer, presentation, origin, prepared).await;
+        commit_and_render(session, renderer, presentation, origin, draft.steps).await;
 
     if let Err(e) = &result
         && committed

@@ -56,7 +56,7 @@ path = "src/rust/lib.rs"
 
 
 [build-dependencies]
-prost-build = { version = "0.12.3" }
+prost-build = { version = "0.14.1" }
 
 protoc-bin-vendored = { version = "3", optional = true }
 
@@ -69,14 +69,9 @@ arrow-select = { version = "57.3.0", default-features = false }
 async-lock = { version = "2.5.0" }
 futures = { version = "0.3.28" }
 indexmap = { version = "2.2.6", features = ["serde"] }
-itertools = { version = "0.10.1" }
-paste = { version = "1.0.12" }
-prost-types = { version = "0.12.3" }
-
-# `rand` dependency that needs features unified.
-getrandom = { version = "0", features = ["wasm_js"] }
+prost-types = { version = "0.14.1" }
+getrandom = { version = "0.3", features = ["wasm_js"] }
 num-traits = "0.2.19"
-rand = { version = ">=0.9,<1" }
 
 # JSON Schema (draft 2020-12) for the config types, emitted by `rust/metadata`
 # for the viewer agent's tool parameters. `preserve_order` keeps properties in
@@ -85,11 +80,11 @@ schemars = { version = "1.2.3", features = ["indexmap2", "preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_bytes = { version = "0.11" }
 serde_json = { version = "1.0.107", features = ["raw_value", "preserve_order"] }
-thiserror = { version = "1.0.55" }
+thiserror = "2.0.17"
 tracing = { version = "0.1.36" }
 
 [dependencies.prost]
-version = "0.12.3"
+version = "0.14.1"
 default-features = false
-features = ["prost-derive", "std"]
+features = ["derive", "std"]
 

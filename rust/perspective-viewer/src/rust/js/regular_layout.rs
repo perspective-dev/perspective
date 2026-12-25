@@ -70,9 +70,10 @@ extern "C" {
     #[wasm_bindgen(method, js_name = "diffCoordinates")]
     pub fn diff_coordinates(this: &RegularLayout, coordinates: &JsValue, target: &JsValue) -> f64;
 
-    /// Convert a `ViewWindow` (normalized 0–1) to a `DOMRect` in screen pixels.
-    #[wasm_bindgen(method, js_name = "realCoordinates")]
-    pub fn real_coordinates(this: &RegularLayout, window: &JsValue) -> JsValue;
+    /// Measure the layout's bounds now, as a snapshot that converts any
+    /// number of view windows without measuring again.
+    #[wasm_bindgen(method)]
+    pub fn measure(this: &RegularLayout) -> LayoutMeasurement;
 
     /// Configure resize physics (edge tolerances, divider size).
     #[wasm_bindgen(method, js_name = "restorePhysics")]
@@ -104,7 +105,7 @@ extern "C" {
     /// containing stack; dispatches a `regular-layout-select` event
     /// (`detail: { name }`). Fires even when re-selecting the active tab.
     #[wasm_bindgen(method)]
-    pub fn select(this: &RegularLayout, name: &str) -> Promise;
+    pub fn select(this: &RegularLayout, name: &str, options: &JsValue) -> Promise;
 
     /// Maximize the panel `name` (full-size, others hidden). Transient — not
     /// persisted by [`Self::save`]; a subsequent [`Self::restore`] resets it.
@@ -115,13 +116,22 @@ extern "C" {
     #[wasm_bindgen(method)]
     pub fn minimize(this: &RegularLayout);
 
-    /// The `detail` of a [`Self::BEFORE_RESIZE_EVENT`] event.
+    /// A snapshot of a layout's bounds from [`RegularLayout::measure`], stale
+    /// once the layout moves or resizes.
+    pub type LayoutMeasurement;
+
+    /// Convert a `ViewWindow` (normalized 0–1) to a `DOMRect` in screen pixels
+    /// against this snapshot.
+    #[wasm_bindgen(method, js_name = "realCoordinates")]
+    pub fn real_coordinates(this: &LayoutMeasurement, window: &JsValue) -> JsValue;
+
+    /// The `detail` of a [`RegularLayout::BEFORE_RESIZE_EVENT`] event.
     pub type PresizeDetail;
 
     /// Each panel's pending-resize target as a `Record<name, LayoutPath>`; each
     /// `LayoutPath` carries a normalized `view_window` that
-    /// [`Self::real_coordinates`] converts to a pixel box. Used to pre-size
-    /// panel contents before the layout commits.
+    /// [`LayoutMeasurement::real_coordinates`] converts to a pixel box. Used to
+    /// pre-size panel contents before the layout commits.
     #[wasm_bindgen(method, js_name = "calculatePresizePaths")]
     pub fn calculate_presize_paths(this: &PresizeDetail) -> JsValue;
 
@@ -141,10 +151,11 @@ impl RegularLayout {
     /// Emitted before the layout resizes its panels, so consumers can pre-size
     /// panel contents (`CustomEvent<PresizeDetail>`); cancelable.
     pub const BEFORE_RESIZE_EVENT: &'static str = "regular-layout-before-resize";
-    /// Emitted before the layout tree changes (`CustomEvent<Layout>`).
-    pub const BEFORE_UPDATE_EVENT: &'static str = "regular-layout-before-update";
     /// The `<regular-layout-frame>` chrome element tag name (titlebar + tabs).
     pub const FRAME_TAG_NAME: &'static str = "regular-layout-frame";
+    /// Emitted when a panel drag moves, once its preview is applied, with the
+    /// layout tree without the dragged panel as detail.
+    pub const PREVIEW_EVENT: &'static str = "regular-layout-preview";
     /// Emitted when a tab is selected (`CustomEvent<{ name: string }>`). Fires
     /// on every tab interaction — including re-selecting the active tab or
     /// selecting the sole tab of a single-element stack — so consumers can
@@ -152,8 +163,26 @@ impl RegularLayout {
     pub const SELECT_EVENT: &'static str = "regular-layout-select";
     /// The custom element tag name.
     pub const TAG_NAME: &'static str = "regular-layout";
-    /// Emitted after the layout tree changes (`CustomEvent<Layout>`).
+    /// Emitted when a layout tree is applied, with detail `{layout, source}`
+    /// where `source` is `"user"`, `"api"`, or `null` when nothing changed.
     pub const UPDATE_EVENT: &'static str = "regular-layout-update";
+
+    /// Select the panel `name` on behalf of a user's gesture, so the
+    /// resulting [`Self::UPDATE_EVENT`] reports `source: "user"`.
+    pub fn select_by_user(&self, name: &str) -> Promise {
+        let options = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(&options, &"source".into(), &"user".into());
+        self.select(name, &options)
+    }
+
+    /// Whether the `detail.source` of an [`Self::UPDATE_EVENT`] is `"user"`.
+    pub fn is_user_update(event: &web_sys::Event) -> bool {
+        event
+            .dyn_ref::<web_sys::CustomEvent>()
+            .and_then(|event| js_sys::Reflect::get(&event.detail(), &"source".into()).ok())
+            .and_then(|source| source.as_string())
+            .is_some_and(|source| source == "user")
+    }
 
     /// Whether `name` is currently placed in this layout's tree (a non-null
     /// [`Self::calculate_path`]).

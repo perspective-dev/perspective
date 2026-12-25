@@ -515,6 +515,7 @@ impl Component for ColumnSelector {
                     selected_column={ctx.props().selected_column.clone()}
                     ondragenter={ctx.link().callback(|()| Redraw)}
                     view_config={ctx.props().view_config.clone()}
+                    columns_config={ctx.props().columns_config.clone()}
                     drag_column={ctx.props().drag_column.clone()}
                     metadata={metadata.clone()}
                     plugin_static_config={ctx.props().plugin_static_config.clone()}

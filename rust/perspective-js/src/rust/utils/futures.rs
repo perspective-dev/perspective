@@ -248,8 +248,7 @@ where
     }
 }
 
-#[extend::ext]
-pub impl<T> Result<T, ApiError> {
+pub trait ResultTApiErrorExt<T> {
     /// Wraps an error `JsValue` return from a caught JavaScript exception,
     /// checking for the explicit error type indicating that a
     /// `JsPerspectiveView` call has been cancelled due to it already being
@@ -263,6 +262,10 @@ pub impl<T> Result<T, ApiError> {
     /// silently be replaced with `Ok`.  The message itself is returned in this
     /// case (instead of whatever the `async` returns), which is helpful for
     /// detecting this condition when debugging.
+    fn ignore_view_delete(self) -> Result<Option<T>, ApiError>;
+}
+
+impl<T> ResultTApiErrorExt<T> for Result<T, ApiError> {
     fn ignore_view_delete(self) -> Result<Option<T>, ApiError> {
         self.map(|x| Some(x)).or_else(|err| match err.inner() {
             ApiErrorType::ClientError(ClientError::ViewNotFound) => Ok(None),

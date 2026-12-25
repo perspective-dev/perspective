@@ -157,7 +157,7 @@ pub(crate) async fn discard_rejected(
     session: &Session,
     result: &ApiResult<()>,
 ) -> ApiResult<bool> {
-    if result.is_ok() || session.get_table().is_some() || session.pending_table().is_some() {
+    if result.is_ok() || session.has_committed_table() || session.pending_table().is_some() {
         return Ok(false);
     }
 
@@ -242,11 +242,14 @@ pub(crate) fn create_panel_model(
 
     update.theme = OptionalUpdate::Missing;
     if let Some(client) = client.or_else(|| workspace.default_client()) {
-        workspace.register_client(client.clone());
+        if let Err(error) = workspace.register_client(client.clone()) {
+            tracing::error!("{}", error);
+        }
+
         session.set_client(client);
     }
 
-    if let Some((idx, _)) = renderer.resolve_plugin_update(&update.plugin) {
+    if let Some((idx, _)) = renderer.resolve_plugin_update(&renderer.state(), &update.plugin) {
         let _ = renderer.commit_plugin(Some(idx));
         let _ = renderer.mount_active_plugin();
     }

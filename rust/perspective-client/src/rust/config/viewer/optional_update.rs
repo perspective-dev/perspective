@@ -63,6 +63,13 @@ impl<T: Clone> OptionalUpdate<T> {
     pub fn is_missing(&self) -> bool {
         matches!(self, Self::Missing)
     }
+
+    /// Follow this update with a `later` one.
+    pub fn merge(&mut self, later: Self) {
+        if !later.is_missing() {
+            *self = later;
+        }
+    }
 }
 
 impl<T: Clone> From<Option<T>> for OptionalUpdate<T> {

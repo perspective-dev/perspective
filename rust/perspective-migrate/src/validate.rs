@@ -10,13 +10,11 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use std::collections::BTreeMap;
 use std::fmt;
 
 use perspective_client::config::viewer::{
-    DerivedTableConfig, OptionalUpdate, PanelViewerConfig, TableRef, ViewerConfig,
-    ViewerConfigInitial, ViewerConfigUpdate, WorkspaceConfig, WorkspaceConfigUpdate,
-    WorkspaceLayout, validate_palette,
+    PanelViewerConfig, TableRef, ViewerConfig, ViewerConfigInitial, ViewerConfigUpdate,
+    WorkspaceConfig, WorkspaceConfigUpdate,
 };
 use perspective_client::config::{ViewConfig, ViewConfigUpdate};
 use serde::de::DeserializeOwned;
@@ -78,31 +76,16 @@ pub fn validate(kind: Kind, form: Form, value: &Value) -> Result<(), ValidateErr
         (Kind::Panel, Form::Complete) => {
             shape::<PanelViewerConfig<String>>(value)?;
         },
-        (Kind::Workspace, Form::Update) => {
-            let workspace = shape::<WorkspaceConfigUpdate>(value)?;
-            if let (OptionalUpdate::Update(layout), OptionalUpdate::Update(panels)) =
-                (&workspace.layout, &workspace.panels)
-            {
-                layout_places(layout, panels.keys().cloned().collect())?;
+        (Kind::Workspace, form) => {
+            if form == Form::Complete {
+                shape::<WorkspaceConfig>(value)?;
             }
 
-            if let OptionalUpdate::Update(palette) = &workspace.palette {
-                palette_canonical(palette)?;
-            }
-
-            if let OptionalUpdate::Update(derived) = &workspace.derived_tables {
-                derived_acyclic(derived)?;
-            }
-        },
-        (Kind::Workspace, Form::Complete) => {
-            let workspace = shape::<WorkspaceConfig>(value)?;
-            layout_places(
-                &workspace.layout,
-                workspace.panels.keys().cloned().collect(),
-            )?;
-
-            palette_canonical(&workspace.palette)?;
-            derived_acyclic(&workspace.derived_tables)?;
+            let update = shape::<WorkspaceConfigUpdate>(value)?;
+            update.validate().map_err(|error| ValidateError {
+                pointer: error.pointer,
+                message: error.message,
+            })?;
         },
     }
 
@@ -126,43 +109,4 @@ fn pointer_of(path: &serde_path_to_error::Path) -> String {
             },
         })
         .collect()
-}
-
-fn layout_places(layout: &WorkspaceLayout, ids: Vec<String>) -> Result<(), ValidateError> {
-    layout
-        .validate(&ids)
-        .map(|_| ())
-        .map_err(|message| ValidateError {
-            pointer: "/layout".to_owned(),
-            message,
-        })
-}
-
-fn palette_canonical(palette: &BTreeMap<String, String>) -> Result<(), ValidateError> {
-    validate_palette(palette.clone())
-        .map(|_| ())
-        .map_err(|message| ValidateError {
-            pointer: "/palette".to_owned(),
-            message,
-        })
-}
-
-fn derived_acyclic(derived: &BTreeMap<String, DerivedTableConfig>) -> Result<(), ValidateError> {
-    for start in derived.keys() {
-        let mut seen = vec![start.as_str()];
-        let mut next = derived.get(start).map(|x| x.table.as_str());
-        while let Some(name) = next {
-            if seen.contains(&name) {
-                return Err(ValidateError {
-                    pointer: format!("/derived_tables/{}", escape(start)),
-                    message: format!("`derived_tables` cycle through `{name}`"),
-                });
-            }
-
-            seen.push(name);
-            next = derived.get(name).map(|x| x.table.as_str());
-        }
-    }
-
-    Ok(())
 }

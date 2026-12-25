@@ -62,6 +62,10 @@ pub struct RendererProps {
 
     /// The failure of the last draw, which stands until the next commit.
     pub render_error: Option<RenderError>,
+
+    /// Whether this panel broadcasts its selection, which forces its
+    /// `edit_mode`.
+    pub is_broadcast: bool,
 }
 
 impl RendererProps {

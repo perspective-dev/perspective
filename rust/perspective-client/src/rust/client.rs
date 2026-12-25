@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::ops::Deref;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use async_lock::{Mutex, RwLock};
 use futures::Future;
@@ -190,73 +191,7 @@ pub trait ClientHandler: Clone + Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), Box<dyn Error + Send + Sync>>> + Send;
 }
 
-mod name_registry {
-    use std::collections::HashSet;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, LazyLock, Mutex};
-
-    use crate::ClientError;
-    use crate::view::ClientResult;
-
-    static CLIENT_ID_GEN: LazyLock<Arc<Mutex<u32>>> = LazyLock::new(Arc::default);
-    static REGISTERED_CLIENTS: LazyLock<Arc<Mutex<HashSet<String>>>> = LazyLock::new(Arc::default);
-
-    /// A `Client` name held in the registry until released or dropped.
-    pub(crate) struct NameGuard {
-        name: String,
-        released: AtomicBool,
-    }
-
-    impl NameGuard {
-        pub(crate) fn name(&self) -> &str {
-            self.name.as_str()
-        }
-
-        /// Return the name to the registry, once.
-        pub(crate) fn release(&self) {
-            if !self.released.swap(true, Ordering::SeqCst) {
-                REGISTERED_CLIENTS
-                    .lock()
-                    .unwrap_or_else(|x| x.into_inner())
-                    .remove(&self.name);
-            }
-        }
-    }
-
-    impl Drop for NameGuard {
-        fn drop(&mut self) {
-            self.release();
-        }
-    }
-
-    /// Register `name`, or a generated name which is free, rejecting a name
-    /// already registered.
-    pub(crate) fn register_name(name: Option<&str>) -> ClientResult<NameGuard> {
-        let mut registered = REGISTERED_CLIENTS.lock().map_err(ClientError::from)?;
-        let name = match name {
-            Some(name) if registered.contains(name) => {
-                return Err(ClientError::DuplicateNameError(name.to_owned()));
-            },
-            Some(name) => name.to_owned(),
-            None => {
-                let mut id = CLIENT_ID_GEN.lock()?;
-                loop {
-                    *id += 1;
-                    let name = format!("client-{id}");
-                    if !registered.contains(&name) {
-                        break name;
-                    }
-                }
-            },
-        };
-
-        registered.insert(name.clone());
-        Ok(NameGuard {
-            name,
-            released: AtomicBool::new(false),
-        })
-    }
-}
+static CLIENT_ID_GEN: AtomicU32 = AtomicU32::new(1);
 
 /// The header of a [`Response`], decodable when the rest of it is not.
 #[derive(Clone, PartialEq, prost::Message)]
@@ -355,7 +290,7 @@ fn same_names(left: &[HostedTable], right: &[HostedTable]) -> bool {
 /// transport like a WebSocket.
 #[derive(Clone)]
 pub struct Client {
-    name: Arc<name_registry::NameGuard>,
+    name: Arc<str>,
     metadata: Arc<ClientMetadata>,
     handshake: Handshake,
     hosted: HostedSnapshot,
@@ -370,7 +305,7 @@ pub struct Client {
 
 impl PartialEq for Client {
     fn eq(&self, other: &Self) -> bool {
-        self.name.name() == other.name.name()
+        Arc::ptr_eq(&self.name, &other.name)
     }
 }
 
@@ -391,7 +326,10 @@ impl Client {
         T: Fn(Vec<u8>) -> U + 'static + Sync + Send,
         U: Future<Output = Result<(), Box<dyn Error + Send + Sync>>> + Send + 'static,
     {
-        let name = name_registry::register_name(options.name.as_deref())?;
+        let name = options
+            .name
+            .unwrap_or_else(|| format!("client-{}", CLIENT_ID_GEN.fetch_add(1, Ordering::Relaxed)));
+
         let metadata = options.metadata.unwrap_or_default().normalize();
         let send_request = Arc::new(send_request);
         let send: SendCallback = Arc::new(move |req| {
@@ -402,7 +340,7 @@ impl Client {
         });
 
         Ok(Client {
-            name: Arc::new(name),
+            name: name.into(),
             metadata: Arc::new(metadata),
             handshake: Handshake::default(),
             hosted: HostedSnapshot::default(),
@@ -430,19 +368,12 @@ impl Client {
     }
 
     pub fn get_name(&self) -> &'_ str {
-        self.name.name()
+        &self.name
     }
 
     /// The [`ClientMetadata`] this [`Client`] was created with.
     pub fn get_metadata(&self) -> &ClientMetadata {
         &self.metadata
-    }
-
-    /// Return this [`Client`]'s name to the registry, so a new [`Client`] may
-    /// take it, as when this one is terminated.
-    #[doc(hidden)]
-    pub fn release_name(&self) {
-        self.name.release();
     }
 
     /// The display name of the server this [`Client`] is connected to, from

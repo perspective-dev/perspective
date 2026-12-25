@@ -12,6 +12,7 @@
 
 import { sortHandler } from "./sort.ts";
 import { expandCollapseHandler } from "./expand_collapse.ts";
+import { is_row_click_mode } from "../model/toolbar.ts";
 import type { RegularTable, DatagridModel } from "../types.ts";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 
@@ -43,7 +44,7 @@ export function createMousedownListener(
         }
 
         if (target.classList.contains("psp-tree-label")) {
-            if (model._edit_mode !== "SELECT_ROW_TREE") {
+            if (!is_row_click_mode(model._edit_mode)) {
                 expandCollapseHandler(model, regularTable, mouseEvent);
             }
 

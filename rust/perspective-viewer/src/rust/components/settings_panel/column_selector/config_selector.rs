@@ -59,6 +59,10 @@ pub struct ConfigSelectorProps {
     /// diffing rather than a PubSub `view_created` subscription.
     pub view_config: PtrEqRc<ViewConfig>,
 
+    /// Snapshot of the active plugin's `columns_config` bucket, from which a
+    /// datetime filter reads the time zone its column is shown in.
+    pub columns_config: PtrEqRc<ColumnConfigMap>,
+
     /// Column currently being dragged — threaded to show `dragdrop-highlight`
     /// without subscribing to `dragstart_received`/`dragend_received`.
     pub drag_column: Option<String>,
@@ -83,6 +87,7 @@ pub struct ConfigSelectorProps {
 impl PartialEq for ConfigSelectorProps {
     fn eq(&self, other: &Self) -> bool {
         self.view_config == other.view_config
+            && self.columns_config == other.columns_config
             && self.selected_column == other.selected_column
             && self.drag_column == other.drag_column
             && self.metadata == other.metadata
@@ -831,6 +836,17 @@ impl Component for ConfigSelector {
                                 let filter_keydown = ctx.link()
                                     .callback(move |txt| ConfigSelectorMsg::SetFilterValue(idx, txt));
 
+                                let column = filter.column();
+                                let is_datetime = metadata.get_column_table_type(column)
+                                    == Some(ColumnType::Datetime);
+
+                                let time_zone = if is_datetime {
+                                    let stored = ctx.props().columns_config.get(column);
+                                    renderer.column_time_zone(config, session, column, stored)
+                                } else {
+                                    String::new()
+                                };
+
                                 html_nested! {
                                     <FilterColumn
                                         idx={ idx }
@@ -838,6 +854,7 @@ impl Component for ConfigSelector {
                                         filter={ filter.clone() }
                                         on_keydown={ filter_keydown }
                                         view_config={config.clone()}
+                                        {time_zone}
                                         metadata={metadata.clone()}
                                         {presentation}
                                         {renderer}

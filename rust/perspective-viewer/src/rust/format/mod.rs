@@ -14,6 +14,7 @@
 mod baked_data;
 mod datetime;
 mod digits;
+mod input_value;
 mod locale_data;
 mod number;
 pub mod spec;
@@ -26,6 +27,9 @@ use std::rc::{Rc, Weak};
 pub use baked_data::BakedData;
 pub use datetime::prefers_hour12;
 use icu_locale_core::Locale;
+pub use input_value::{
+    date_input_value, datetime_input_value, parse_date_input_value, parse_datetime_input_value,
+};
 pub use locale_data::{CurrencySymbol, LocaleData, NameKind, OffsetSpan};
 pub use number::currency_digits;
 use spec::FormatSpec;

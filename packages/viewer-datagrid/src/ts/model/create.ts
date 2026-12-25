@@ -12,6 +12,8 @@
 
 import { createDataListener } from "../data_listener/index.ts";
 import { plugin_utils } from "../plugin_utils.ts";
+import { resolve_edit_mode } from "./toolbar.ts";
+import { deselect_row } from "./row_selection.ts";
 import type {
     ColumnType,
     Table,
@@ -23,7 +25,6 @@ import {
     type DatagridPluginElement,
     type RegularTable,
     type Schema,
-    type EditMode,
 } from "../types.ts";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 import type { CellScalar } from "regular-table/dist/esm/types.js";
@@ -76,26 +77,6 @@ function arraysChanged<T>(a: T[], b: T[]): boolean {
     return false;
 }
 
-function nestedArraysChanged<T>(a: T[][], b: T[][]): boolean {
-    if (a.length !== b.length) {
-        return true;
-    }
-
-    for (let i = 0; i < a.length; i++) {
-        if (a[i].length !== b[i].length) {
-            return true;
-        }
-
-        for (let j = 0; j < a[i].length; j++) {
-            if (a[i][j] !== b[i][j]) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
 export async function createModel(
     this: DatagridPluginElement,
     regular: RegularTable,
@@ -114,16 +95,6 @@ export async function createModel(
 
         const split_by_changed = arraysChanged(old.split_by, config.split_by);
         const columns_changed = arraysChanged(old.columns, config.columns);
-        const filter_changed = nestedArraysChanged(
-            old.filter as unknown[][],
-            config.filter as unknown[][],
-        );
-
-        const sort_changed = nestedArraysChanged(
-            old.sort as unknown[][],
-            config.sort as unknown[][],
-        );
-
         const group_rollup_mode_changed =
             old.group_rollup_mode !== config.group_rollup_mode;
 
@@ -133,13 +104,6 @@ export async function createModel(
         const theme_changed = this.model._theme !== style._theme;
         this._reset_scroll_top = group_by_changed;
         this._reset_scroll_left = split_by_changed;
-        this._reset_select =
-            group_by_changed ||
-            split_by_changed ||
-            filter_changed ||
-            sort_changed ||
-            columns_changed;
-
         this._reset_column_size =
             group_rollup_mode_changed ||
             split_rollup_mode_changed ||
@@ -193,23 +157,21 @@ export async function createModel(
 
     const _is_editable: boolean[] = [];
     const _column_types: ColumnType[] = [];
-    let _edit_mode: EditMode = this._edit_mode || "READ_ONLY";
+    if (this._edit_mode === "EDIT" && !features.update) {
+        this._edit_mode = "READ_ONLY";
+    }
 
-    if (_edit_mode === "EDIT" && !features.update) {
-        _edit_mode = "READ_ONLY";
-        this._edit_mode = _edit_mode;
-    } else if (
-        _edit_mode === "SELECT_ROW_TREE" &&
-        config.group_by.length === 0
+    const _edit_mode = resolve_edit_mode(
+        this._edit_mode || "READ_ONLY",
+        config,
+    );
+
+    if (
+        this.model &&
+        (this.model._edit_mode !== _edit_mode ||
+            arraysChanged(this.model._config.group_by, config.group_by))
     ) {
-        _edit_mode = "READ_ONLY";
-        this._edit_mode = _edit_mode;
-    } else if (
-        _edit_mode === "SELECT_ROW_TREE" &&
-        config.group_rollup_mode === "flat"
-    ) {
-        _edit_mode = "SELECT_ROW";
-        this._edit_mode = _edit_mode;
+        deselect_row.call(this);
     }
 
     if (this._edit_button !== undefined) {

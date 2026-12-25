@@ -22,7 +22,11 @@ import {
 import type { ColumnType } from "@perspective-dev/client";
 import { measure_px, wrap_lines } from "../plugin/plugin_config_schema.ts";
 import { plugin_utils } from "../plugin_utils.ts";
-import { cell_style_row_header } from "./table_cell/row_header.ts";
+import {
+    cell_style_row_header,
+    is_ancestor_header,
+} from "./table_cell/row_header.ts";
+import { same_key } from "../model/row_selection.ts";
 import { is_type_text_editable } from "../event_handlers/edit_focus.ts";
 import {
     sync_column_alignment,
@@ -86,14 +90,6 @@ interface StyleMemo {
     theme: unknown;
     bits: number;
     value: unknown;
-}
-
-function same_key(a: unknown, b: unknown): boolean {
-    if (Array.isArray(a) && Array.isArray(b)) {
-        return a.length === b.length && a.every((v, i) => v === b[i]);
-    }
-
-    return a === b;
 }
 
 function row_header_depth(
@@ -419,11 +415,11 @@ export function applyBodyCellStyles(
             cell_style_row_header(model, td, metadata as any);
         }
 
-        // Apply tree selection styling (SELECT_ROW_TREE).
+        // Apply row selection styling.
         // psp-select-region-inactive is exclusively a tree-selection class,
         // so always clean it up. psp-select-region is shared with the
         // coordinate-based selection modes, so only touch it when in
-        // SELECT_ROW_TREE mode (isSelectable).
+        // a row-click mode (isSelectable).
         td.classList.toggle("psp-select-region-inactive", false);
         if (isSelectable) {
             if (!selectedId) {
@@ -431,9 +427,7 @@ export function applyBodyCellStyles(
             } else if (
                 isHeader &&
                 metadata.type === "row_header" &&
-                metadata.row_header_x !== undefined &&
-                metadata.row_header_x <
-                    model._ids[(metadata.y ?? 0) - (metadata.y0 ?? 0)].length
+                is_ancestor_header(model, metadata)
             ) {
                 td.classList.toggle("psp-select-region", false);
             } else {

@@ -332,7 +332,7 @@ pub struct UpdateOptions {
 
 /// Result of a call to [`Table::validate_expressions`], containing a schema
 /// for valid expressions and error messages for invalid ones.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExprValidationResult {
     pub expression_schema: Schema,
     pub errors: HashMap<String, ExpressionError>,
@@ -390,7 +390,7 @@ impl std::error::Error for DescribeError {}
 /// The wire/serde shape of a [`Table::describe`] verdict, as exchanged with
 /// JavaScript and Python (both client results and virtual-server handler
 /// returns): exactly one of the three arms, discriminated by its keys.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum DescribeVerdict {
     Ok {

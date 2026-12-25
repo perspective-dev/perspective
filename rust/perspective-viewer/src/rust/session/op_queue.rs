@@ -23,7 +23,9 @@ use futures::future::LocalBoxFuture;
 use perspective_client::config::ViewConfigUpdate;
 use perspective_js::utils::*;
 
-use crate::config::{OptionalUpdate, UnknownKeys, ViewerConfigUpdate, ViewerViewConfigUpdate};
+use super::MissingTable;
+use crate::config::{ViewerConfigUpdate, ViewerViewConfigUpdate};
+use crate::tasks::RestoreErrors;
 use crate::utils::InFlightGuard;
 
 /// The render an op's ticket waits on after its write is finished.
@@ -42,6 +44,41 @@ pub enum EditDelta {
     Renderer,
 }
 
+/// One restore call's config, and the error it was rejected with, if any.
+#[derive(Default)]
+pub struct RestoreCall {
+    pub update: RefCell<ViewerConfigUpdate>,
+    rejected: RefCell<Option<ApiError>>,
+}
+
+impl From<ViewerConfigUpdate> for RestoreCall {
+    fn from(update: ViewerConfigUpdate) -> Self {
+        Self {
+            update: RefCell::new(update),
+            ..Self::default()
+        }
+    }
+}
+
+impl RestoreCall {
+    pub fn reject(&self, error: ApiError) {
+        *self.rejected.borrow_mut() = Some(error);
+    }
+
+    pub fn result(&self) -> ApiResult<()> {
+        self.rejected.borrow().clone().map_or(Ok(()), Err)
+    }
+}
+
+/// The calls a restore op runs, in order: its own, and each later one merged
+/// into it.
+pub struct RestoreIntent {
+    pub calls: RefCell<Vec<Rc<RestoreCall>>>,
+
+    /// The calls' options, and whether they can toggle the settings panel.
+    pub options: (MissingTable, RestoreErrors, bool),
+}
+
 pub enum OpKind {
     /// A UI edit, which a later op may supersede unless it swaps the plugin.
     Edit {
@@ -49,11 +86,9 @@ pub enum OpKind {
         swaps_plugin: bool,
     },
 
-    /// A restore-family op, which a later op may supersede when it carries
+    /// A restore-family op, which a later one may merge into when it carries
     /// its `update`.
-    Restore {
-        update: Option<Rc<ViewerConfigUpdate>>,
-    },
+    Restore { update: Option<Rc<RestoreIntent>> },
 
     /// The element's global filter, broadcast to this panel.
     Overlay,
@@ -63,15 +98,38 @@ pub enum OpKind {
 }
 
 impl OpKind {
-    fn writes(&self) -> Option<Writes<'_>> {
+    /// Merge a `later` restore, made with the same options, into this one.
+    fn merge(&self, later: &OpKind) -> bool {
+        let (OpKind::Restore { update: Some(x) }, OpKind::Restore { update: Some(y) }) =
+            (self, later)
+        else {
+            return false;
+        };
+
+        let is_merged = x.options == y.options;
+        if is_merged {
+            x.calls.borrow_mut().append(&mut y.calls.borrow_mut());
+        }
+
+        is_merged
+    }
+
+    fn writes(&self) -> Option<ViewKeys> {
         match self {
             OpKind::Edit {
                 delta: EditDelta::View(update),
                 swaps_plugin: false,
-            } => Some((ViewKeys::of_edit(update), None)),
+            } => Some(ViewKeys::of(&(**update).clone().into())),
             OpKind::Restore {
-                update: Some(update),
-            } => Some((ViewKeys::of_restore(&update.view_config), Some(update))),
+                update: Some(intent),
+            } => {
+                let calls = intent.calls.borrow();
+                let keys = calls
+                    .iter()
+                    .map(|x| ViewKeys::of(&x.update.borrow().view_config));
+
+                keys.reduce(|x, y| ViewKeys(std::array::from_fn(|i| x.0[i] || y.0[i])))
+            },
             OpKind::Edit { .. }
             | OpKind::Restore { .. }
             | OpKind::Load { .. }
@@ -79,8 +137,8 @@ impl OpKind {
         }
     }
 
-    /// Whether this LATER op makes the `earlier` one pointless: everything
-    /// `earlier` would write, this op overwrites.
+    /// Whether this LATER op makes the `earlier` one pointless, as an edit is
+    /// once this op overwrites every key it writes.
     fn covers(&self, earlier: &OpKind) -> bool {
         match (self, earlier) {
             (OpKind::Overlay, OpKind::Overlay) => true,
@@ -88,8 +146,9 @@ impl OpKind {
             (OpKind::Load { .. }, OpKind::Load { .. }) => true,
             (OpKind::Load { table_known }, _) => *table_known,
             (_, OpKind::Load { .. }) => false,
+            (_, OpKind::Restore { .. }) => false,
             (later, earlier) => match (later.writes(), earlier.writes()) {
-                (Some(later), Some(earlier)) => overwrites(later, earlier),
+                (Some(later), Some(earlier)) => earlier.0.iter().zip(later.0).all(|(x, y)| !x || y),
                 _ => false,
             },
         }
@@ -197,7 +256,7 @@ pub struct OpQueue {
 }
 
 impl OpQueue {
-    /// Append an op.
+    /// Append an op, or merge it into the last one still waiting.
     pub fn push(
         self: &std::rc::Rc<Self>,
         kind: OpKind,
@@ -206,15 +265,24 @@ impl OpQueue {
     ) -> (Ticket, bool) {
         let (sender, receiver) = oneshot::channel();
         self.in_flight.set(self.in_flight.get() + 1);
-        self.entries.borrow_mut().push_back(Entry {
-            kind,
-            step: Box::new(step),
-            replies: vec![sender],
-            guards: vec![Pending {
-                _busy: guard,
-                queue: std::rc::Rc::downgrade(self),
-            }],
-        });
+        let pending = Pending {
+            _busy: guard,
+            queue: std::rc::Rc::downgrade(self),
+        };
+
+        let mut entries = self.entries.borrow_mut();
+        match entries.back_mut() {
+            Some(last) if last.kind.merge(&kind) => {
+                last.replies.push(sender);
+                last.guards.push(pending);
+            },
+            _ => entries.push_back(Entry {
+                kind,
+                step: Box::new(step),
+                replies: vec![sender],
+                guards: vec![pending],
+            }),
+        }
 
         (Ticket(receiver), !self.draining.replace(true))
     }
@@ -345,38 +413,7 @@ impl OpQueue {
 struct ViewKeys([bool; 11]);
 
 impl ViewKeys {
-    fn of_edit(update: &ViewConfigUpdate) -> Self {
-        let ViewConfigUpdate {
-            group_by,
-            split_by,
-            columns,
-            filter,
-            sort,
-            expressions,
-            windows,
-            aggregates,
-            group_by_depth,
-            filter_op,
-            group_rollup_mode,
-            split_rollup_mode,
-        } = update;
-
-        Self([
-            group_by.is_some() || group_rollup_mode.is_some(),
-            split_by.is_some(),
-            columns.is_some(),
-            filter.is_some(),
-            sort.is_some(),
-            expressions.is_some(),
-            windows.is_some(),
-            aggregates.is_some(),
-            group_by_depth.is_some(),
-            filter_op.is_some(),
-            split_rollup_mode.is_some(),
-        ])
-    }
-
-    fn of_restore(update: &ViewerViewConfigUpdate) -> Self {
+    fn of(update: &ViewerViewConfigUpdate) -> Self {
         let ViewerViewConfigUpdate {
             group_by,
             split_by,
@@ -406,57 +443,4 @@ impl ViewKeys {
             !split_rollup_mode.is_missing(),
         ])
     }
-}
-
-type Writes<'a> = (ViewKeys, Option<&'a ViewerConfigUpdate>);
-
-/// Whether `later` overwrites every top-level key `earlier` writes, which a
-/// merging `plugin_config` / `columns_config` update never does.
-fn overwrites((later_view, later): Writes, (earlier_view, earlier): Writes) -> bool {
-    let empty = ViewerConfigUpdate::default();
-    let later = later.unwrap_or(&empty);
-    let ViewerConfigUpdate {
-        version,
-        plugin,
-        plugin_config,
-        columns_config,
-        settings,
-        theme,
-        title,
-        table,
-        client,
-        view_config,
-        unknown: UnknownKeys,
-    } = earlier.unwrap_or(&empty);
-
-    let _ = (version, view_config, client);
-
-    fn merges<T: Clone>(update: &OptionalUpdate<T>) -> bool {
-        matches!(update, OptionalUpdate::Update(_))
-    }
-
-    fn kept<T: Clone>(earlier: &OptionalUpdate<T>, later: &OptionalUpdate<T>) -> bool {
-        !matches!(earlier, OptionalUpdate::Missing) && matches!(later, OptionalUpdate::Missing)
-    }
-
-    let merging = merges(plugin_config)
-        || merges(columns_config)
-        || merges(&later.plugin_config)
-        || merges(&later.columns_config);
-
-    let kept_view = earlier_view
-        .0
-        .iter()
-        .zip(later_view.0)
-        .any(|(earlier, later)| *earlier && !later);
-
-    !merging
-        && !kept_view
-        && !kept(plugin, &later.plugin)
-        && !kept(plugin_config, &later.plugin_config)
-        && !kept(columns_config, &later.columns_config)
-        && !kept(settings, &later.settings)
-        && !kept(theme, &later.theme)
-        && !kept(title, &later.title)
-        && !kept(table, &later.table)
 }

@@ -93,9 +93,6 @@ pub struct StatusBarProps {
     /// Remove the global filter at this index (a chip's ×).
     pub on_remove_global_filter: Callback<usize>,
 
-    /// Clear all global filters (the "Clear" affordance).
-    pub on_clear_global_filters: Callback<()>,
-
     // State
     pub session: Session,
     pub renderer: Renderer,
@@ -472,7 +469,6 @@ impl Component for StatusBar {
                             <GlobalFilterBar
                                 filters={ctx.props().global_filters.clone()}
                                 on_remove={ctx.props().on_remove_global_filter.clone()}
-                                on_clear={ctx.props().on_clear_global_filters.clone()}
                             />
                         }
                         <div id="spacer" />

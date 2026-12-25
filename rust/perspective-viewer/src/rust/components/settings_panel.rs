@@ -94,6 +94,9 @@ pub struct SettingsPanelProps {
     /// The theme capture the plugin's schema defaults were read under.
     pub theme_capture: Option<PtrEqRc<Option<String>>>,
 
+    /// Whether the panel broadcasts, forwarded into `PluginTab`.
+    pub is_broadcast: bool,
+
     /// Column currently being dragged (if any) — threaded to show drag
     /// highlights without per-component `DragDrop` PubSub subscriptions.
     pub drag_column: Option<String>,
@@ -151,6 +154,7 @@ impl PartialEq for SettingsPanelProps {
             && self.columns_config == rhs.columns_config
             && self.config_defaults == rhs.config_defaults
             && self.theme_capture == rhs.theme_capture
+            && self.is_broadcast == rhs.is_broadcast
             && self.drag_column == rhs.drag_column
             && self.metadata == rhs.metadata
             && self.open_column_settings == rhs.open_column_settings
@@ -276,8 +280,8 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
             // Pure resolve — the swap itself is committed inside the locked
             // draw task by `update_plugin_and_render`, never staged on the
             // `Renderer` where a concurrent draw could observe it.
-            let resolved_plugin =
-                renderer.resolve_plugin_update(&PluginUpdate::Update(plugin_name));
+            let resolved_plugin = renderer
+                .resolve_plugin_update(&renderer.state(), &PluginUpdate::Update(plugin_name));
             let prev_metadata = renderer.metadata();
             let plugin_config = resolved_plugin
                 .as_ref()
@@ -422,6 +426,7 @@ pub fn SettingsPanel(props: &SettingsPanelProps) -> Html {
                     plugin_config={props.plugin_config.clone()}
                     config_defaults={props.config_defaults.clone()}
                     theme_capture={props.theme_capture.clone()}
+                    is_broadcast={props.is_broadcast}
                     presentation={presentation.clone()}
                     renderer={renderer.clone()}
                     session={session.clone()}

@@ -103,13 +103,14 @@ impl Server {
         name: Option<String>,
         metadata: Option<Py<PyAny>>,
     ) -> PyResult<crate::client::client_sync::Client> {
-        let options = crate::client::client_async::client_init_options(py, name, metadata)?;
+        let (options, name) = crate::client::client_async::client_init_options(py, name, metadata)?;
         let client = crate::client::client_sync::Client(AsyncClient::new_from_client(
             self.server
                 .new_local_client(options)
                 .into_pyerr()?
                 .take()
                 .map_err(PyValueError::new_err)?,
+            name,
         ));
 
         Ok(client)

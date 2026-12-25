@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use perspective_client::config::Scalar;
@@ -332,6 +333,19 @@ impl Client {
     /// [`Client`] has open as well as its callbacks.
     pub fn terminate(&self, py: Python<'_>) -> PyResult<()> {
         self.0.terminate(py)
+    }
+
+    /// Whether `other` is a handle to this same [`Client`].
+    pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<Client>()
+            .is_ok_and(|other| other.borrow().0.client == self.0.client)
+    }
+
+    pub fn __hash__(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.get_name().hash(&mut hasher);
+        hasher.finish()
     }
 
     /// The name of this [`Client`], unique among this process's live

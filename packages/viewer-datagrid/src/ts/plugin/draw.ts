@@ -43,13 +43,6 @@ export async function draw(
         this._reset_scroll_left = false;
     }
 
-    if (this._reset_select) {
-        this.regular_table.dispatchEvent(
-            new CustomEvent("psp-deselect-all", { bubbles: false }),
-        );
-        this._reset_select = false;
-    }
-
     if (this._reset_column_size) {
         this.regular_table.resetAutoSize();
         this.model._projected.clear();

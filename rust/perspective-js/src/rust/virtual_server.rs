@@ -865,7 +865,7 @@ impl VirtualServerHandler for JsServerHandler {
     ) -> HandlerFuture<Result<virtual_server::VirtualDataSlice, Self::Error>> {
         let handler = self.0.clone();
         let view_id = view_id.to_string();
-        let window: JsViewPort = viewport.clone().into();
+        let window: JsViewPort = (*viewport).into();
         let config_value = JsValue::from_serde_ext(config).unwrap();
         let window_value = JsValue::from_serde_ext(&window).unwrap();
         let schema_value = JsValue::from_serde_ext(&schema).unwrap();

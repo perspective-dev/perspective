@@ -12,20 +12,24 @@
 
 import { RegularTableElement } from "regular-table/components";
 import type {
+    DatagridModel,
     DatagridPluginElement,
-    EditMode,
+    ResolvedEditMode,
     SelectionArea,
 } from "../types.ts";
 import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 import type { ViewWindow } from "@perspective-dev/client";
-import type { CellMetadataBody } from "regular-table/dist/esm/types.js";
+import type {
+    CellMetadata,
+    CellMetadataBody,
+} from "regular-table/dist/esm/types.js";
+import { is_row_click_mode } from "../model/toolbar.ts";
+import { is_row_selected } from "../model/row_selection.ts";
+import { is_ancestor_header } from "../style_handlers/table_cell/row_header.ts";
 
 const MOUSE_SELECTED_AREA_CLASS = "mouse-selected-area";
 
-export type OnSelectCallback = (
-    area: SelectionArea,
-    isDeselect: boolean,
-) => void;
+export type OnSelectCallback = (y: number, isDeselect: boolean) => void;
 
 interface AddAreaMouseSelectionOptions {
     className?: string;
@@ -69,8 +73,13 @@ export const addAreaMouseSelection = (
     return table;
 };
 
-function isSingleClickMode(mode: EditMode): boolean {
-    return mode === "SELECT_ROW_TREE";
+function is_flat_row_label(model: DatagridModel, meta: CellMetadata): boolean {
+    return (
+        meta.type === "row_header" &&
+        model._edit_mode === "SELECT_ROW" &&
+        model._config.group_rollup_mode === "flat" &&
+        !is_ancestor_header(model, meta)
+    );
 }
 
 const getMousedownListener =
@@ -81,14 +90,14 @@ const getMousedownListener =
     ) =>
     (event: Event): void => {
         const mouseEvent = event as MouseEvent;
+        if (is_row_click_mode(datagrid.model!._edit_mode)) {
+            return;
+        }
+
         if (
             mouseEvent.button === 0 &&
             isSelectionMode(datagrid.model!._edit_mode)
         ) {
-            if (isSingleClickMode(datagrid.model!._edit_mode)) {
-                return;
-            }
-
             datagrid.model!._selection_state.CURRENT_MOUSEDOWN_COORDINATES = {};
             const meta = table.getMeta(mouseEvent.target as HTMLElement);
             if (
@@ -138,7 +147,7 @@ const getMouseoverListener =
     (event: Event): void => {
         const mouseEvent = event as MouseEvent;
         const mode = datagrid.model!._edit_mode;
-        if (isSelectionMode(mode) && !isSingleClickMode(mode)) {
+        if (isSelectionMode(mode) && !is_row_click_mode(mode)) {
             if (
                 datagrid.model!._selection_state
                     .CURRENT_MOUSEDOWN_COORDINATES &&
@@ -206,19 +215,14 @@ const getMouseupListener =
                 return;
             }
 
-            // For single-click modes (SELECT_ROW_TREE), handle toggle
-            if (isSingleClickMode(mode)) {
+            if (is_row_click_mode(mode)) {
                 if (
+                    mouseEvent.button === 0 &&
                     (meta.type === "body" || meta.type === "row_header") &&
                     meta.y !== undefined &&
                     meta.y >= 0
                 ) {
-                    const existing =
-                        datagrid.model!._selection_state.selected_areas;
-                    const isSameRow =
-                        existing.length > 0 && existing[0].y0 === meta.y;
-
-                    if (isSameRow) {
+                    if (is_row_selected(datagrid.model!, meta.y)) {
                         // Deselect
                         datagrid.model!._selection_state.selected_areas = [];
                         datagrid.model!._selection_state.dirty = true;
@@ -228,7 +232,7 @@ const getMouseupListener =
                             className,
                             [],
                         );
-                        onSelect?.(existing[0], true);
+                        onSelect?.(meta.y, true);
                     } else {
                         // Select new row
                         const area: SelectionArea = {
@@ -242,7 +246,7 @@ const getMouseupListener =
                         ];
                         datagrid.model!._selection_state.dirty = true;
                         applyMouseAreaSelections(datagrid, table, className);
-                        onSelect?.(area, false);
+                        onSelect?.(meta.y, false);
                     }
                 }
 
@@ -320,15 +324,15 @@ const getMouseupListener =
         }
     };
 
-function modeIncludesColumns(mode: EditMode): boolean {
+function modeIncludesColumns(mode: ResolvedEditMode): boolean {
     return mode === "SELECT_COLUMN" || mode === "SELECT_REGION";
 }
 
-function modeIncludesRows(mode: EditMode): boolean {
+function modeIncludesRows(mode: ResolvedEditMode): boolean {
     return (
         mode === "SELECT_ROW" ||
         mode === "SELECT_REGION" ||
-        mode === "SELECT_ROW_TREE"
+        is_row_click_mode(mode)
     );
 }
 
@@ -364,21 +368,20 @@ const SELECTION_PREDICATES: Record<string, CellPredicate> = {
     SELECT_REGION: (m, a) =>
         a.x0 <= m.x && m.x <= a.x1 && a.y0 <= m.y && m.y <= a.y1,
     SELECT_ROW: (m, a) => a.y0 <= m.y && m.y <= a.y1,
-    SELECT_ROW_TREE: (m, a) => a.y0 <= m.y && m.y <= a.y1,
     SELECT_COLUMN: (m, a) => a.x0 <= m.x && m.x <= a.x1,
 };
 
 /** Whether a drag in `mode` selects the cells it covers. */
-export function is_drag_select_mode(mode: EditMode): boolean {
-    return isSelectionMode(mode) && !isSingleClickMode(mode);
+export function is_drag_select_mode(mode: ResolvedEditMode): boolean {
+    return isSelectionMode(mode) && !is_row_click_mode(mode);
 }
 
-function isSelectionMode(mode: EditMode): boolean {
+function isSelectionMode(mode: ResolvedEditMode): boolean {
     return (
         mode === "SELECT_REGION" ||
         mode === "SELECT_ROW" ||
         mode === "SELECT_COLUMN" ||
-        mode === "SELECT_ROW_TREE"
+        is_row_click_mode(mode)
     );
 }
 
@@ -402,19 +405,23 @@ export const applyMouseAreaSelections = (
                 selected[0],
             );
 
-            // SELECT_ROW_TREE styling is handled entirely by the
+            // Row-click styling is handled entirely by the
             // identity-based system in body.ts, which styles both td
             // and th uniformly in a single draw pass.
-            if (!isSingleClickMode(mode)) {
+            if (!is_row_click_mode(mode)) {
                 applyMouseAreaSelection(datagrid, table, selected, className);
             }
         } else {
             (
                 datagrid.parentElement as HTMLPerspectiveViewerElement
             ).setSelection(undefined, { panel: datagrid.model!._panel });
-            const tds = table.querySelectorAll("tbody td");
-            for (const td of tds) {
-                td.classList.remove(className);
+            if (is_row_click_mode(mode)) {
+                return;
+            }
+
+            const cells = table.querySelectorAll("tbody td, tbody th");
+            for (const cell of cells) {
+                cell.classList.remove(className);
             }
         }
     } else if (datagrid.model!._selection_state.dirty) {
@@ -437,10 +444,14 @@ const applyMouseAreaSelection = (
         return;
     }
 
-    const tds = table.querySelectorAll("tbody td");
-    for (const td of tds) {
-        const meta = table.getMeta(td as HTMLElement);
-        if (!meta || meta.type !== "body") {
+    const cells = table.querySelectorAll("tbody td, tbody th");
+    for (const cell of cells) {
+        const meta = table.getMeta(cell as HTMLElement);
+        if (
+            !meta ||
+            (meta.type !== "body" && !is_flat_row_label(datagrid.model!, meta))
+        ) {
+            cell.classList.remove(className);
             continue;
         }
 
@@ -451,16 +462,16 @@ const applyMouseAreaSelection = (
                 area.y0 !== undefined &&
                 area.x1 !== undefined &&
                 area.y1 !== undefined &&
-                predicate(meta, area)
+                predicate(meta as CellMetadataBody, area)
             ) {
                 rendered = true;
                 datagrid.model!._selection_state.dirty = true;
-                td.classList.add(className);
+                cell.classList.add(className);
             }
         }
 
         if (!rendered) {
-            td.classList.remove(className);
+            cell.classList.remove(className);
         }
     }
 };

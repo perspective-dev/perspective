@@ -184,3 +184,105 @@ test.describe("StatusIndicator 'updating' settles", () => {
         await assert_settled(page);
     });
 });
+
+test.describe("StatusIndicator while the status bar is hidden", () => {
+    async function restore_recording_status(
+        page: Page,
+        rename: boolean,
+        options: Record<string, unknown> = {},
+        table = TABLE,
+    ) {
+        return await page.evaluate(
+            async ({ rename, options, table }) => {
+                const viewer = document.querySelector(
+                    "perspective-viewer",
+                )! as any;
+
+                await viewer.restore({ settings: false });
+                await viewer.flush();
+                const config = await viewer.saveWorkspace();
+                const [id] = Object.keys(config.panels);
+                const next = rename ? "renamed" : id;
+                const seen = { docked: false, updating: false };
+                const sample = () => {
+                    const bar = viewer.shadowRoot.querySelector("#status_bar");
+                    seen.docked ||= !bar.classList.contains("floating");
+                    seen.updating ||= [
+                        ...viewer.querySelectorAll("perspective-viewer-tab"),
+                    ].some((tab: any) =>
+                        tab.shadowRoot.querySelector(
+                            ".psp-tab-status-updating.updating",
+                        ),
+                    );
+                };
+
+                const observer = new MutationObserver(sample);
+                const init = {
+                    attributes: true,
+                    childList: true,
+                    subtree: true,
+                };
+
+                observer.observe(viewer.shadowRoot, init);
+                let is_running = true;
+                const poll = () => {
+                    sample();
+                    if (is_running) {
+                        requestAnimationFrame(poll);
+                    }
+                };
+
+                poll();
+                await viewer.restoreWorkspace(
+                    {
+                        panels: {
+                            [next]: { ...config.panels[id], table },
+                        },
+                        layout: { type: "tab-layout", tabs: [next] },
+                    },
+                    options,
+                );
+
+                await viewer.flush();
+                await new Promise((x) => requestAnimationFrame(x));
+                is_running = false;
+                observer.disconnect();
+                const bar = viewer.shadowRoot.querySelector("#status_bar");
+                return {
+                    ...seen,
+                    ends_docked: !bar.classList.contains("floating"),
+                };
+            },
+            { rename, options, table },
+        );
+    }
+
+    test.beforeEach(async ({ page }) => {
+        await goto(page, "/rust/perspective-viewer/test/html/superstore.html");
+    });
+
+    for (const rename of [false, true]) {
+        test(`restoreWorkspace shows its status in the tab, with ${rename ? "new" : "the same"} panel ids`, async ({
+            page,
+        }) => {
+            expect(await restore_recording_status(page, rename)).toEqual({
+                docked: false,
+                updating: true,
+                ends_docked: false,
+            });
+        });
+    }
+
+    test("a panel left pending by restoreWorkspace docks the status bar", async ({
+        page,
+    }) => {
+        const status = await restore_recording_status(
+            page,
+            false,
+            { wait_for_table: true },
+            "missing-table",
+        );
+
+        expect(status.ends_docked).toBe(true);
+    });
+});

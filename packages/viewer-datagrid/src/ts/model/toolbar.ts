@@ -15,7 +15,10 @@ import type {
     DatagridModel,
     DatagridPluginElement,
     EditMode,
+    ResolvedEditMode,
 } from "../types.ts";
+import type { ViewConfig } from "@perspective-dev/client";
+import { deselect_row } from "./row_selection.ts";
 
 export const EDIT_MODES: readonly EditMode[] = [
     "READ_ONLY",
@@ -26,21 +29,27 @@ export const EDIT_MODES: readonly EditMode[] = [
     "SELECT_ROW_TREE",
 ] as const;
 
-function isSelectRowTreeAvailable(model?: DatagridModel): boolean {
-    if (!model) {
-        return false;
-    }
+/** The mode a grid of `config` runs in when `mode` is requested. */
+export function resolve_edit_mode(
+    mode: EditMode,
+    config: Partial<ViewConfig>,
+): ResolvedEditMode {
+    const has_tree =
+        (config.group_by?.length ?? 0) > 0 &&
+        (config.group_rollup_mode ?? "rollup") === "rollup";
 
-    return (
-        model._config.group_by.length > 0 &&
-        model._config.group_rollup_mode !== "flat"
-    );
+    return mode === "SELECT_ROW_TREE" && !has_tree ? "SELECT_SINGLE_ROW" : mode;
+}
+
+/** Whether `mode` selects one row per click. */
+export function is_row_click_mode(mode: ResolvedEditMode): boolean {
+    return mode === "SELECT_ROW_TREE" || mode === "SELECT_SINGLE_ROW";
 }
 
 /** Whether `mode` can be entered, given the current model. */
 function isEditModeAvailable(mode: EditMode, model?: DatagridModel): boolean {
     if (mode === "SELECT_ROW_TREE") {
-        return isSelectRowTreeAvailable(model);
+        return !!model && resolve_edit_mode(mode, model._config) === mode;
     }
 
     if (mode === "EDIT") {
@@ -67,14 +76,21 @@ export function toggle_edit_mode(
     }
 
     const panel = this.getAttribute("slot") ?? undefined;
-    (this.parentElement as HTMLPerspectiveViewerElement)?.setSelection?.(
-        undefined,
-        { panel },
-    );
+    const resolved = resolve_edit_mode(mode, this.model?._config ?? {});
+    const is_kept =
+        is_row_click_mode(resolved) && this.model?._edit_mode === resolved;
+
     this._edit_mode = mode;
-    if (this.model) {
-        this.model._edit_mode = mode;
-        this.model._tree_selection_id = undefined;
+    if (!is_kept) {
+        (this.parentElement as HTMLPerspectiveViewerElement)?.setSelection?.(
+            undefined,
+            { panel },
+        );
+    }
+
+    if (this.model && !is_kept) {
+        deselect_row.call(this);
+        this.model._edit_mode = resolved;
         this.model._selection_state = {
             selected_areas: [],
             dirty: true,
@@ -91,8 +107,17 @@ export function toggle_edit_mode(
     }
 
     if (this._edit_button !== undefined) {
-        this._edit_button.dataset.editMode = mode;
+        this._edit_button.dataset.editMode = resolved;
     }
+}
+
+/** Disable the toolbar's edit mode button while the host picks the mode. */
+export function lock_edit_mode(
+    this: DatagridPluginElement,
+    locked: boolean,
+): void {
+    this._edit_mode_locked = locked;
+    this._edit_button?.classList.toggle("disabled", locked);
 }
 
 export function toggle_scroll_lock(

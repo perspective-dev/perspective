@@ -12,7 +12,6 @@
 
 use std::rc::Rc;
 
-use itertools::Itertools;
 use web_sys::{FocusEvent, HtmlInputElement, KeyboardEvent};
 use yew::prelude::*;
 
@@ -71,7 +70,7 @@ impl EditableHeaderProps {
             .iter()
             .chain(metadata.get_expression_columns())
             .chain(metadata.get_window_columns())
-            .contains(value)
+            .any(|x| x == value)
     }
 }
 

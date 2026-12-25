@@ -196,36 +196,6 @@ impl DerivedRegistry {
     }
 }
 
-/// Order `configs` parents-first, or report the names forming a cycle.
-pub fn topo_order(configs: &BTreeMap<String, DerivedTableConfig>) -> Result<Vec<String>, String> {
-    let mut pending = configs.keys().cloned().collect::<BTreeSet<_>>();
-    let mut out = Vec::with_capacity(configs.len());
-    while !pending.is_empty() {
-        let ready = pending
-            .iter()
-            .filter(|name| {
-                let parent = &configs[*name].table;
-                !pending.contains(parent)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-
-        if ready.is_empty() {
-            let cycle = pending.into_iter().collect::<Vec<_>>().join("`, `");
-            return Err(format!(
-                "`derived_tables` has a dependency cycle among `{cycle}`"
-            ));
-        }
-
-        for name in ready {
-            pending.remove(&name);
-            out.push(name);
-        }
-    }
-
-    Ok(out)
-}
-
 /// The subset of `order` that may be reused from `registry`, which requires
 /// every ancestor within `configs` to be reusable too.
 pub fn reusable(

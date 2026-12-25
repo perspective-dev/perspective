@@ -23,10 +23,11 @@ use super::pipeline::{Committed, RunCommit, RunOrigin, RunSpec, locked_run, run_
 use crate::config::{OptionalUpdate, SettingsUpdate, ViewerConfigUpdate, ViewerViewConfigUpdate};
 use crate::presentation::Presentation;
 use crate::renderer::{
-    PluginRef, PreparedRenderer, Renderer, ValidatedColumnsConfig, ValidatedPluginConfig,
+    PluginRef, PreparedRenderer, Renderer, RendererState, ValidatedColumnsConfig,
+    ValidatedPluginConfig,
 };
 use crate::session::{
-    BindPlan, BindingEffects, OverlayClause, PreparedView, Session, ViewDefaults,
+    BindPlan, BindingEffects, OverlayClause, PanelState, PreparedView, Session, ViewDefaults,
 };
 
 /// A restore that has passed every check and only awaits [`commit`].
@@ -35,7 +36,39 @@ pub(crate) struct Prepared {
     effects: Effects,
 }
 
+/// Restores which will commit together, and the state they leave a panel in.
+pub(crate) struct Draft {
+    pub panel: Rc<PanelState>,
+    renderer: Rc<RendererState>,
+    pub steps: Vec<Prepared>,
+}
+
+impl Draft {
+    /// A panel's committed state.
+    pub fn new(session: &Session, renderer: &Renderer) -> Self {
+        Self {
+            panel: session.state(),
+            renderer: renderer.state(),
+            steps: vec![],
+        }
+    }
+
+    /// Whether any of these restores replaces the panel's table binding.
+    pub fn rebinds(&self) -> bool {
+        self.steps.iter().any(|step| step.state.view.rebinds())
+    }
+
+    /// Follow these restores with one prepared from this draft.
+    pub fn push(&mut self, prepared: Prepared) {
+        let ((view, title), renderer) = prepared.state.clone().split();
+        self.panel = Rc::new(Session::apply_view(&self.panel, view, title));
+        self.renderer = Rc::new(Renderer::apply(&self.renderer, renderer).0);
+        self.steps.push(prepared);
+    }
+}
+
 /// The panel state a [`Prepared`] restore commits.
+#[derive(Clone)]
 struct PreparedState {
     view: PreparedView,
 
@@ -58,10 +91,11 @@ pub(crate) struct Effects {
     settings: SettingsUpdate,
 }
 
-/// Every fallible and asynchronous part of a restore.
+/// Every fallible and asynchronous part of a restore of what `draft` leaves.
 pub(crate) async fn prepare(
     session: &Session,
     renderer: &Renderer,
+    draft: &Draft,
     plan: BindPlan,
     overlay: Option<Rc<Vec<OverlayClause>>>,
     update: ViewerConfigUpdate,
@@ -78,8 +112,8 @@ pub(crate) async fn prepare(
     } = update;
 
     renderer.check_plugin_update(&plugin)?;
-    let named = renderer.resolve_plugin_update(&plugin);
-    let (target, swap_idx) = renderer.resolve_target(&plugin)?;
+    let named = renderer.resolve_plugin_update(&draft.renderer, &plugin);
+    let (target, swap_idx) = renderer.resolve_target(&draft.renderer, &plugin)?;
     let rebinds = !matches!(plan, BindPlan::Keep);
     let defaults = match &named {
         Some((_, metadata)) => ViewDefaults::Swap(metadata),
@@ -89,14 +123,16 @@ pub(crate) async fn prepare(
         None => ViewDefaults::Rollup(&target.static_config),
     };
     let view = session
-        .prepare_view(plan, view_config, defaults, overlay)
+        .prepare_view(&draft.panel, plan, view_config, defaults, overlay)
         .await?;
     let (plugin_config, columns_config) = renderer.prepare_buckets(
+        &draft.renderer,
         &target,
         session,
+        draft.panel.bound().map(|bound| &*bound.metadata),
         view.config(),
         view.view_schema(),
-        rebinds,
+        rebinds || draft.rebinds(),
         plugin_config,
         columns_config,
     )?;
@@ -139,11 +175,17 @@ pub(crate) async fn prepare_edit(
     let selected = renderer.committed_plugin_idx();
     let (target, swap_idx) = match plugin_idx.filter(|idx| Some(*idx) != selected) {
         Some(idx) => (renderer.target_at(idx)?, Some(idx)),
-        None => renderer.resolve_target(&OptionalUpdate::Missing)?,
+        None => renderer.resolve_target(&renderer.state(), &OptionalUpdate::Missing)?,
     };
 
     let view = session
-        .prepare_view(BindPlan::Keep, update.into(), ViewDefaults::AsGiven, None)
+        .prepare_view(
+            &session.state(),
+            BindPlan::Keep,
+            update.into(),
+            ViewDefaults::AsGiven,
+            None,
+        )
         .await?
         .projected();
 
@@ -157,9 +199,11 @@ pub(crate) async fn prepare_overlay(
     renderer: &Renderer,
     overlay: Rc<Vec<OverlayClause>>,
 ) -> ApiResult<Prepared> {
-    let (target, swap_idx) = renderer.resolve_target(&OptionalUpdate::Missing)?;
+    let (target, swap_idx) =
+        renderer.resolve_target(&renderer.state(), &OptionalUpdate::Missing)?;
     let view = session
         .prepare_view(
+            &session.state(),
             BindPlan::Keep,
             ViewerViewConfigUpdate::default(),
             ViewDefaults::AsGiven,
@@ -195,7 +239,7 @@ fn edit_of(
 /// Commit a [`prepare_edit`] NOW, in the op's step — so the write is the
 /// drain's, and the render that follows may be detached.
 pub(crate) fn commit_edit(session: &Session, renderer: &Renderer, prepared: Prepared) -> Committed {
-    let (committed, binding) = commit(session, renderer, prepared.state);
+    let (committed, binding) = commit(session, renderer, vec![prepared.state]);
     debug_assert!(!binding.rebound());
     binding.forget();
     committed
@@ -211,7 +255,7 @@ pub(crate) async fn commit_and_render_locked(
 ) -> ApiResult<()> {
     let commit = {
         let (session, renderer) = (session.clone(), renderer.clone());
-        Box::new(move || commit(&session, &renderer, state))
+        Box::new(move || commit(&session, &renderer, vec![state]))
     };
 
     run_locked(guard, session.clone(), renderer.clone(), RunSpec {
@@ -222,34 +266,34 @@ pub(crate) async fn commit_and_render_locked(
     .await
 }
 
-/// Commit a [`Prepared`] restore to both engines, with no `await` between.
+impl PreparedState {
+    /// Each engine's part of this state.
+    fn split(self) -> ((PreparedView, Option<Option<String>>), PreparedRenderer) {
+        let renderer = PreparedRenderer {
+            plugin: self.plugin,
+            target_name: self.target_name,
+            plugin_config: self.plugin_config,
+            columns_config: self.columns_config,
+            theme: self.theme,
+        };
+
+        ((self.view, self.title), renderer)
+    }
+}
+
+/// Commit [`Prepared`] restores, in order, to both engines, with no `await`
+/// between.
 fn commit(
     session: &Session,
     renderer: &Renderer,
-    prepared: PreparedState,
+    prepared: Vec<PreparedState>,
 ) -> (Committed, BindingEffects) {
-    let PreparedState {
-        view,
-        plugin,
-        target_name,
-        plugin_config,
-        columns_config,
-        theme,
-        title,
-    } = prepared;
-
-    let activate = plugin.is_some();
-    let binding = session.commit_view(view, title);
-    let changed = renderer.commit(PreparedRenderer {
-        plugin,
-        target_name,
-        plugin_config,
-        columns_config,
-        theme,
-    });
-
+    let selected = renderer.committed_plugin_idx();
+    let (views, renderers) = prepared.into_iter().map(PreparedState::split).unzip();
+    let binding = session.commit_views(views);
+    let changed = renderer.commit(renderers);
     let committed = Committed {
-        activate,
+        activate: renderer.committed_plugin_idx() != selected,
         plugin_config_changed: changed.plugin_config,
         columns_config_changed: changed.columns_config,
     };
@@ -266,8 +310,9 @@ pub(crate) async fn restore_in_place(
     origin: RunOrigin,
     update: ViewerConfigUpdate,
 ) -> ApiResult<()> {
-    let prepared = prepare(session, renderer, BindPlan::Keep, None, update).await?;
-    commit_and_render(session, renderer, presentation, origin, prepared)
+    let draft = Draft::new(session, renderer);
+    let prepared = prepare(session, renderer, &draft, BindPlan::Keep, None, update).await?;
+    commit_and_render(session, renderer, presentation, origin, vec![prepared])
         .await
         .result
 }
@@ -279,17 +324,22 @@ pub(crate) struct Outcome {
     pub result: ApiResult<()>,
 }
 
-/// Commit a [`Prepared`] restore and render it: element-level effects, then the
-/// locked run, whose first act is the commit — under the draw lock, so no
+/// Commit [`Prepared`] restores and render once: element-level effects, then
+/// the locked run, whose first act is the commit — under the draw lock, so no
 /// render of the outgoing state can bind a `View` over the incoming table.
 pub(crate) async fn commit_and_render(
     session: &Session,
     renderer: &Renderer,
     presentation: &Presentation,
     origin: RunOrigin,
-    Prepared { state, effects }: Prepared,
+    prepared: Vec<Prepared>,
 ) -> Outcome {
-    let Effects { settings } = effects;
+    let mut settings = SettingsUpdate::Missing;
+    let mut states = Vec::with_capacity(prepared.len());
+    for Prepared { state, effects } in prepared {
+        settings.merge(effects.settings);
+        states.push(state);
+    }
 
     let did_commit = std::rc::Rc::new(std::cell::Cell::new(false));
     let result = render(session, renderer, presentation, origin, settings, {
@@ -297,7 +347,7 @@ pub(crate) async fn commit_and_render(
             (session.clone(), renderer.clone(), did_commit.clone());
         Box::new(move || {
             did_commit.set(true);
-            commit(&session, &renderer, state)
+            commit(&session, &renderer, states)
         })
     })
     .await;

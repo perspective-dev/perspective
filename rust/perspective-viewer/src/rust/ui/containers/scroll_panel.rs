@@ -13,7 +13,6 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use itertools::Itertools;
 use web_sys::Element;
 use yew::prelude::*;
 use yew::virtual_dom::VChild;

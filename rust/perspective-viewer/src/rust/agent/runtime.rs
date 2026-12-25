@@ -17,9 +17,10 @@ use perspective_js::utils::{ApiError, ApiResult};
 use wasm_bindgen::prelude::*;
 
 use super::client::{AgentTransport, ChatMessage, OnDelta, run_turn};
-use super::config::{AgentConfig, SystemRole};
+use super::config::AgentConfig;
 use super::docs::DocsCell;
-use super::tools::{Entitlement, EntitlementGrant, EntitlementState, ToolCtx};
+use super::tools::{EntitlementGrant, EntitlementState, ToolCtx};
+use crate::config::{Entitlement, SystemRole};
 use crate::custom_elements::viewer::PerspectiveViewerElement;
 
 /// The agent's system preamble — the ONE copy, authored as markdown and

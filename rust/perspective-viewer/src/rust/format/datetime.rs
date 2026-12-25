@@ -244,7 +244,7 @@ fn try_write<T: TryWriteable>(value: T, out: &mut String) -> Result<(), String> 
 /// The UTC offset in seconds of `zone` when it names a time zone that has
 /// only ever had one.
 #[optimize(speed)]
-fn fixed_offset(zone: &str) -> Option<i32> {
+pub(super) fn fixed_offset(zone: &str) -> Option<i32> {
     if UTC_ZONES.iter().any(|x| x.eq_ignore_ascii_case(zone)) {
         return Some(0);
     }

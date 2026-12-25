@@ -189,7 +189,7 @@ impl ViewSubscription {
     /// The bound `View`'s latest known dimensions (`None` until the first
     /// fetch resolves).
     pub fn dimensions(&self) -> Option<ViewDimensionsResp> {
-        self.data.dimensions.borrow().clone()
+        *self.data.dimensions.borrow()
     }
 
     /// User-facing snapshot of the [`ViewConfig`] the bound `View` was
@@ -244,8 +244,11 @@ impl ViewSubscription {
 
 // Conveniently lift [`ViewSubscription::delete`] to a commonly used storage
 // container.
-#[extend::ext]
-pub impl Option<ViewSubscription> {
+pub trait OptionViewSubscriptionExt {
+    async fn delete(self) -> ApiResult<()>;
+}
+
+impl OptionViewSubscriptionExt for Option<ViewSubscription> {
     async fn delete(self) -> ApiResult<()> {
         if let Some(x) = self {
             x.delete().await?;

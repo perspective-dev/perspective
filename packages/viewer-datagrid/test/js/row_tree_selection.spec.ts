@@ -160,7 +160,7 @@ test.describe("SELECT_ROW_TREE selection styling", () => {
         }
     });
 
-    test("flat rollup mode downgrades SELECT_ROW_TREE to SELECT_ROW", async ({
+    test("flat rollup mode resolves SELECT_ROW_TREE to SELECT_SINGLE_ROW", async ({
         page,
     }) => {
         await await_ready(page);
@@ -181,6 +181,67 @@ test.describe("SELECT_ROW_TREE selection styling", () => {
             return datagrid.model._edit_mode;
         });
 
-        expect(edit_mode).toEqual("SELECT_ROW");
+        expect(edit_mode).toEqual("SELECT_SINGLE_ROW");
+    });
+
+    test("flat rollup mode styles only the leaf group label in SELECT_ROW", async ({
+        page,
+    }) => {
+        await await_ready(page);
+        await page.evaluate(async () => {
+            await document.querySelector("perspective-viewer")!.restore({
+                plugin: "Datagrid",
+                group_by: ["Category", "Sub-Category"],
+                group_rollup_mode: "flat",
+                columns: ["Sales", "Profit"],
+                plugin_config: { edit_mode: "SELECT_ROW" },
+            });
+        });
+
+        await click_row(page, 0);
+        await wait_for_selection_class(page, "psp-select-region");
+        const rows = await read_rows(page, 2);
+        expect(rows[0].map((c) => [c.tag, c.sel])).toEqual([
+            ["TH", false],
+            ["TH", true],
+            ["TD", true],
+            ["TD", true],
+        ]);
+
+        expect(rows[1].some((c) => c.sel || c.sub)).toEqual(false);
+        await click_row(page, 0);
+        await expect
+            .poll(async () =>
+                (await read_rows(page, 2)).flat().some((c) => c.sel),
+            )
+            .toEqual(false);
+    });
+
+    test("flat rollup mode does not merge equal leaf labels of different groups", async ({
+        page,
+    }) => {
+        await await_ready(page);
+        await page.evaluate(async () => {
+            await document.querySelector("perspective-viewer")!.restore({
+                plugin: "Datagrid",
+                group_by: ["Sub-Category", "Category"],
+                group_rollup_mode: "flat",
+                columns: ["Sales"],
+                plugin_config: { edit_mode: "SELECT_ROW" },
+            });
+        });
+
+        await click_row(page, 2);
+        await wait_for_selection_class(page, "psp-select-region");
+        const rows = (await read_rows(page, 3)).slice(1);
+        expect(rows.map((row) => row[1].text)).toEqual([
+            "Office Supplies",
+            "Office Supplies",
+        ]);
+
+        expect(rows.map((row) => row.map((c) => c.sel))).toEqual([
+            [false, false, false],
+            [false, true, true],
+        ]);
     });
 });

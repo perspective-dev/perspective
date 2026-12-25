@@ -124,6 +124,8 @@ jobs:
                       rust/target/json_schema/
                       rust/perspective-python/LICENSE_THIRDPARTY_cargo.yml
                       rust/perspective-python/perspective/types.py
+                      rust/perspective-python/perspective/perspective.pyi
+                      rust/perspective-python/perspective/widget/_calls.py
 
     # ,-,---.       .    .   ,-_/              .---.               .
     #  '|___/ . . . |  ,-|   '  | ,-. .  , ,-. \___  ,-. ,-. . ,-. |-
@@ -193,7 +195,7 @@ jobs:
                       packages/viewer-summary/dist
                       packages/react/dist
 
-            # The `PerspectiveWidget` anywidget JS/CSS bundle, needed by any
+            # The `PerspectiveViewer` anywidget JS/CSS bundle, needed by any
             # job which imports `perspective.widget` from the source tree
             # (the `build_python` wheel is built in parallel with this job and
             # can't include it; `repack_wheel.mjs` injects it into the wheel).

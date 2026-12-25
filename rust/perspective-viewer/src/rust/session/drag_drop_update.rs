@@ -16,10 +16,23 @@ use crate::config::PluginStaticConfig;
 use crate::utils::{DragEffect, DragTarget};
 
 #[allow(clippy::too_many_arguments)]
-#[extend::ext]
-pub impl ViewConfig {
+pub trait ViewConfigExt {
     /// Create an update for this `ViewConfig` which applies a drag/drop action.
     /// This method is designed to be called from `crate::session`.
+    fn create_drag_drop_update(
+        &self,
+        column: String,
+        col_type: ColumnType,
+        index: usize,
+        drop: DragTarget,
+        drag: DragEffect,
+        config_static: &PluginStaticConfig,
+        features: &perspective_client::Features,
+    ) -> ViewConfigUpdate;
+}
+
+#[allow(clippy::too_many_arguments)]
+impl ViewConfigExt for ViewConfig {
     fn create_drag_drop_update(
         &self,
         column: String,

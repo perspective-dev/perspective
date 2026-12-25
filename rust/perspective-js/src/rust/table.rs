@@ -16,17 +16,18 @@ use perspective_client::{
     DeleteOptions, DescribeVerdict, UpdateData, UpdateOptions, assert_table_api,
 };
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_derive::TryFromJsValue;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::Client;
 use crate::table_data::UpdateDataExt;
-use crate::utils::{ApiFuture, ApiResult, JsValueSerdeExt, LocalPollLoop};
+use crate::utils::{ApiFuture, ApiResult, JsValueSerdeExt, LocalPollLoop, impl_try_from_js_value};
 pub use crate::view::*;
 
-#[derive(TryFromJsValue, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 #[wasm_bindgen]
 pub struct Table(pub(crate) perspective_client::Table);
+
+impl_try_from_js_value!(Table);
 
 assert_table_api!(Table);
 

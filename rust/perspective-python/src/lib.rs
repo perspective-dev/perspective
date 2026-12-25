@@ -25,18 +25,19 @@ pub use perspective_client::ViewWindow;
 pub use perspective_client::config::ViewConfigUpdate;
 use py_err::PyPerspectiveError;
 use pyo3::prelude::*;
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::fmt;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
-use tracing_subscriber::{EnvFilter, fmt};
 
-/// Create a tracing filter which mimics the default behavior of reading from
-/// env, customized to exclude timestamp.
-/// [`tracing` filter docs](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/layer/index.html#per-layer-filtering)
+/// Log without timestamps, filtered by `RUST_LOG`'s `target=level` directives
+/// (see [`Targets`]) or at `info` when it is unset or invalid.
 fn init_tracing() {
     let fmt_layer = fmt::layer().without_time().with_target(true);
-    let filter_layer = EnvFilter::try_from_default_env()
-        .or_else(|_| EnvFilter::try_new("info"))
-        .unwrap();
+    let filter_layer = std::env::var("RUST_LOG")
+        .ok()
+        .and_then(|directives| directives.parse::<Targets>().ok())
+        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
 
     tracing_subscriber::registry()
         .with(filter_layer)

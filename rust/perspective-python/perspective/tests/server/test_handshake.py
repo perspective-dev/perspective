@@ -37,3 +37,14 @@ class TestClientServerIdentity(object):
             server.new_local_client(name=name)
 
         assert client.get_name() == name
+
+
+class TestClientEquality(object):
+    def test_handles_to_one_client_are_equal(self):
+        server = psp.Server()
+        client, other = server.new_local_client(), server.new_local_client()
+        handle = client.table({"a": [1]}).get_client()
+        assert handle == client
+        assert hash(handle) == hash(client)
+        assert client != other
+        assert client != client.get_name()

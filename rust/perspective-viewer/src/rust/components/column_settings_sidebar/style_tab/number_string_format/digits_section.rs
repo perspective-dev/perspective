@@ -12,7 +12,6 @@
 
 use std::rc::Rc;
 
-use itertools::Itertools;
 use perspective_client::config::ColumnType;
 use yew::html;
 
@@ -49,7 +48,7 @@ impl CustomNumberFormat {
             .iter()
             .map(|val| RoundingIncrement::Custom(*val))
             .map(SelectItem::Option)
-            .collect_vec();
+            .collect::<Vec<_>>();
 
         let values = Rc::new([vec![SelectItem::Option(RoundingIncrement::Auto)], values].concat());
         let on_check = ctx

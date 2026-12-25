@@ -10,7 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::css::CssKind;
 use super::{
@@ -248,9 +248,107 @@ pub struct WorkspaceConfigUpdate {
     pub unknown: UnknownKeys,
 }
 
-/// Validate a restored palette map: each key's `--psp-user--<kind>-`
+/// Why a [`WorkspaceConfigUpdate`] is not valid.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[error("{message}")]
+pub struct WorkspaceConfigError {
+    /// A JSON pointer to the value at fault.
+    pub pointer: String,
+    pub message: String,
+}
+
+impl WorkspaceConfigUpdate {
+    /// This update as it applies after an `earlier` one whose panels it
+    /// replaces.
+    pub fn replacing(self, mut earlier: Self) -> Self {
+        earlier.theme.merge(self.theme);
+        earlier.derived_tables.merge(self.derived_tables);
+        earlier.global_filters.merge(self.global_filters);
+        earlier.palette.merge(self.palette);
+        Self {
+            theme: earlier.theme,
+            derived_tables: earlier.derived_tables,
+            global_filters: earlier.global_filters,
+            palette: earlier.palette,
+            ..self
+        }
+    }
+
+    /// This update without the `panels` its `layout` does not place and with
+    /// its `palette` canonicalized, if every field is valid and consistent with
+    /// the others.
+    pub fn validate(mut self) -> Result<Self, WorkspaceConfigError> {
+        let invalid = |field| {
+            move |message| WorkspaceConfigError {
+                pointer: format!("/{field}"),
+                message,
+            }
+        };
+
+        let layout = match &self.layout {
+            OptionalUpdate::Missing => None,
+            OptionalUpdate::SetDefault => Some(&WorkspaceLayout::Empty {}),
+            OptionalUpdate::Update(layout) => Some(layout),
+        };
+
+        if let (Some(layout), OptionalUpdate::Update(panels)) = (layout, &mut self.panels) {
+            let ids = panels.keys().cloned().collect::<Vec<_>>();
+            for id in layout.validate(&ids).map_err(invalid("layout"))? {
+                tracing::warn!("`layout` does not place panel \"{id}\", dropping it");
+                panels.remove(&id);
+            }
+        }
+
+        if let OptionalUpdate::Update(derived) = &self.derived_tables {
+            topo_order(derived)?;
+        }
+
+        if let OptionalUpdate::Update(palette) = self.palette {
+            let palette = canonical_palette(palette).map_err(invalid("palette"))?;
+            self.palette = OptionalUpdate::Update(palette);
+        }
+
+        Ok(self)
+    }
+}
+
+/// Order `configs` parents-first, or report the names forming a cycle.
+pub fn topo_order(
+    configs: &BTreeMap<String, DerivedTableConfig>,
+) -> Result<Vec<String>, WorkspaceConfigError> {
+    let mut pending = configs.keys().cloned().collect::<BTreeSet<_>>();
+    let mut out = Vec::with_capacity(configs.len());
+    while !pending.is_empty() {
+        let ready = pending
+            .iter()
+            .filter(|name| {
+                let parent = &configs[*name].table;
+                !pending.contains(parent)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+
+        if let (true, Some(first)) = (ready.is_empty(), pending.first()) {
+            let name = first.replace('~', "~0").replace('/', "~1");
+            let cycle = pending.into_iter().collect::<Vec<_>>().join("`, `");
+            return Err(WorkspaceConfigError {
+                pointer: format!("/derived_tables/{name}"),
+                message: format!("`derived_tables` has a dependency cycle among `{cycle}`"),
+            });
+        }
+
+        for name in ready {
+            pending.remove(&name);
+            out.push(name);
+        }
+    }
+
+    Ok(out)
+}
+
+/// Canonicalize a restored palette map: each key's `--psp-user--<kind>-`
 /// prefix selects the reader that canonicalizes its value.
-pub fn validate_palette(
+fn canonical_palette(
     palette: BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, String>, String> {
     palette

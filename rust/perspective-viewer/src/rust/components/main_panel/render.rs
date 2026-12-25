@@ -167,7 +167,7 @@ impl MainPanel {
             let on_select = {
                 let layout = self.layout.clone();
                 Callback::from(move |id: String| {
-                    let _ = layout.unchecked_ref::<RegularLayout>().select(&id);
+                    let _ = layout.unchecked_ref::<RegularLayout>().select_by_user(&id);
                 })
             };
             // Close routes through the root `ClosePanel` (the same channel the
@@ -404,7 +404,6 @@ impl MainPanel {
                     on_status_click={ctx.props().on_status_click.clone()}
                     global_filters={ctx.props().global_filters.clone()}
                     on_remove_global_filter={ctx.props().on_remove_global_filter.clone()}
-                    on_clear_global_filters={ctx.props().on_clear_global_filters.clone()}
                     {presentation}
                     {renderer}
                     {session}
