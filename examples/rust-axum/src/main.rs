@@ -19,7 +19,7 @@ use std::net::SocketAddr;
 use axum::Router;
 #[cfg(feature = "_hack")]
 use axum::routing::get_service;
-use perspective::client::{TableInitOptions, UpdateData};
+use perspective::client::{ClientInitOptions, ServerInitOptions, TableInitOptions, UpdateData};
 use perspective::server::Server;
 #[cfg(feature = "_hack")]
 use tower_http::{
@@ -43,7 +43,7 @@ type AppError = Box<dyn std::error::Error + Send + Sync>;
 /// Load the example Apache Arrow file from disk and create a
 /// [`perspective::Table`] named "my_data_source".
 async fn load_server_arrow(server: &Server) -> Result<(), AppError> {
-    let client = server.new_local_client();
+    let client = server.new_local_client(ClientInitOptions::default())?;
     let mut file = File::open(std::path::Path::new(ROOT_PATH).join(ARROW_FILE_PATH))?;
     let mut feather = Vec::with_capacity(file.metadata()?.len() as usize);
     file.read_to_end(&mut feather)?;
@@ -84,7 +84,7 @@ async fn main() -> Result<(), AppError> {
         .with(layer().compact().with_filter(LevelFilter::INFO))
         .init();
 
-    let server = Server::new(None);
+    let server = Server::new(None, ServerInitOptions::default());
     load_server_arrow(&server).await?;
     start_web_server_and_block(server).await?;
     Ok(())

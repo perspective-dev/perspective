@@ -196,8 +196,7 @@ async fn restore_workspace_step(
     missing: MissingTable,
     errors: RestoreErrors,
 ) -> ApiResult<()> {
-    let mut outgoing = host.workspace.panels();
-    outgoing.extend(host.workspace.reserved_panel());
+    let outgoing = host.workspace.panels();
     join_all(outgoing.iter().map(|x| x.session.settle_ops())).await;
     let Some(update) = restore.update.take() else {
         return Ok(());

@@ -13,10 +13,9 @@
 mod client;
 mod config;
 mod docs;
-mod host_tools;
 mod runtime;
-mod sandbox;
 mod slot;
+mod tool;
 mod tools;
 mod url_template;
 

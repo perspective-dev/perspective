@@ -357,6 +357,7 @@ fn python_roots() -> Roots {
         .output::<PluginConfigDefaultsSlot>()
         .output::<ColumnConfigDefaultsSlot>()
         .input::<AgentConfigJson>()
+        .input::<AgentRequestTool>()
 }
 
 fn write_typescript(bundle: &Bundle, dir: &Path) -> Result<(), Box<dyn Error>> {

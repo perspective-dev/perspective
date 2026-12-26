@@ -17,13 +17,11 @@
 //! spread into the config (`{...providers.anthropic, apiKey}`).
 
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use perspective_js::utils::{ApiError, ApiResult};
 use wasm_bindgen::prelude::*;
 
-use super::host_tools::HostTools;
-use crate::config::{AgentConfigFields, Entitlement, SystemRole};
+use crate::config::{AgentConfigFields, SystemRole};
 
 /// Parsed `viewer.agentConfig({...})` argument.
 pub struct AgentConfig {
@@ -35,10 +33,9 @@ pub struct AgentConfig {
     pub system_prompt: Option<String>,
     pub system_role: SystemRole,
     pub max_turns: Option<usize>,
-    pub entitlements: Vec<Entitlement>,
+    pub entitlements: Option<Vec<String>>,
     pub engine: Option<JsValue>,
     pub docs: Option<JsValue>,
-    pub tools: Rc<HostTools>,
 }
 
 impl AgentConfig {
@@ -65,20 +62,6 @@ impl AgentConfig {
             _ => (),
         }
 
-        let entitlements = match fields.entitlements {
-            None => Entitlement::default_set(),
-            Some(names) => names
-                .iter()
-                .map(|x| x.parse())
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(ApiError::from)?,
-        };
-
-        let tools = match js_sys::Reflect::get(config, &JsValue::from_str("tools")) {
-            Ok(tools) if !tools.is_undefined() && !tools.is_null() => HostTools::from_js(&tools)?,
-            _ => HostTools::default(),
-        };
-
         Ok(Self {
             name: fields.name,
             url: fields.url,
@@ -88,10 +71,9 @@ impl AgentConfig {
             system_prompt: fields.system_prompt,
             system_role: fields.system_role.unwrap_or_default(),
             max_turns: fields.max_turns,
-            entitlements,
+            entitlements: fields.entitlements,
             engine,
             docs,
-            tools: Rc::new(tools),
         })
     }
 

@@ -35,9 +35,8 @@ pub fn delete_all<T: Component>(workspace: &Workspace, root: &Root<T>) -> ApiFut
         // outlive the panels it names.
         workspace.take_pending_layout();
         let panels = workspace
-            .take_reserved()
+            .take_all_closing()
             .into_iter()
-            .chain(workspace.take_all_closing())
             .chain(
                 workspace
                     .panel_ids()

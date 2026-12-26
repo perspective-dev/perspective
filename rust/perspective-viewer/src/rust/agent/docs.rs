@@ -10,187 +10,66 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use std::collections::HashMap;
+//! The agent's `docs` bundle: its instructions and tools, and the corpus its
+//! tools search, resolved from any form `agentConfig({docs})` accepts.
+
 use std::rc::Rc;
 
-use serde::Deserialize;
-use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
-/// One retrievable unit. `title`/`path` are optional in host-supplied
-/// entries; oversized `text` is split at paragraph boundaries on ingest so
-/// hosts never need to understand chunking.
-#[derive(Clone, Deserialize)]
-pub struct Chunk {
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub path: String,
-    pub text: String,
-}
+use super::tool::Tool;
 
-const SPLIT_OVER: usize = 2500;
-
-/// Words too common to discriminate; deliberately tiny — the caller is a
-/// model that writes keyword-style queries.
-const STOP_WORDS: &[&str] = &["the", "a", "an", "of", "to", "is", "in", "and", "or", "for"];
-
-/// Lowercase alphanumeric-and-`_` tokens; identifiers containing `_` also
-/// emit their parts, so `split_by` matches both the exact API token and the
-/// natural-language query "split by".
-fn tokenize(text: &str) -> Vec<String> {
-    let mut tokens = vec![];
-    for raw in text
-        .to_lowercase()
-        .split(|x: char| !x.is_alphanumeric() && x != '_')
-    {
-        if raw.is_empty() || STOP_WORDS.contains(&raw) {
-            continue;
-        }
-
-        tokens.push(raw.to_owned());
-        if raw.contains('_') {
-            for part in raw.split('_').filter(|x| !x.is_empty()) {
-                tokens.push(part.to_owned());
-            }
-        }
-    }
-
-    tokens
-}
-
-pub struct DocsIndex {
-    chunks: Vec<Chunk>,
-    postings: HashMap<String, Vec<(usize, f64)>>,
-    lens: Vec<f64>,
-    avg_len: f64,
-}
-
-impl DocsIndex {
-    pub fn build(entries: Vec<Chunk>) -> Self {
-        let chunks = normalize(entries);
-        let mut postings: HashMap<String, Vec<(usize, f64)>> = HashMap::new();
-        let mut lens = Vec::with_capacity(chunks.len());
-        for (idx, chunk) in chunks.iter().enumerate() {
-            let tokens = tokenize(&format!("{} {}", chunk.title, chunk.text));
-            lens.push(tokens.len() as f64);
-            let mut counts: HashMap<String, f64> = HashMap::new();
-            for token in tokens {
-                *counts.entry(token).or_default() += 1.0;
-            }
-
-            for (token, count) in counts {
-                postings.entry(token).or_default().push((idx, count));
-            }
-        }
-
-        let avg_len = (lens.iter().sum::<f64>() / lens.len().max(1) as f64).max(1.0);
-        Self {
-            chunks,
-            postings,
-            lens,
-            avg_len,
-        }
-    }
-
-    /// BM25 (k1 = 1.2, b = 0.75) top-`limit` chunks for a keyword query.
-    pub fn search(&self, query: &str, limit: usize) -> Vec<&Chunk> {
-        const K1: f64 = 1.2;
-        const B: f64 = 0.75;
-        let n = self.chunks.len() as f64;
-        let mut terms = tokenize(query);
-        terms.sort();
-        terms.dedup();
-        let mut scores: HashMap<usize, f64> = HashMap::new();
-        for term in terms {
-            let Some(posting) = self.postings.get(&term) else {
-                continue;
-            };
-
-            let df = posting.len() as f64;
-            let idf = ((n - df + 0.5) / (df + 0.5) + 1.0).ln();
-            for (idx, tf) in posting {
-                let norm = K1 * (1.0 - B + B * self.lens[*idx] / self.avg_len);
-                *scores.entry(*idx).or_default() += idf * tf / (tf + norm);
-            }
-        }
-
-        let mut ranked = scores.into_iter().collect::<Vec<_>>();
-        ranked.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(&y.0)));
-        ranked
-            .into_iter()
-            .take(limit)
-            .map(|(idx, _)| &self.chunks[idx])
-            .collect()
-    }
-}
-
-/// Default titles from a text prefix; split oversized entries at paragraph
-/// boundaries (a single paragraph longer than the limit stays whole).
-fn normalize(entries: Vec<Chunk>) -> Vec<Chunk> {
-    let mut out = vec![];
-    for mut chunk in entries {
-        if chunk.title.is_empty() {
-            chunk.title = chunk.text.chars().take(60).collect::<String>();
-        }
-
-        if chunk.text.len() <= SPLIT_OVER {
-            out.push(chunk);
-            continue;
-        }
-
-        let mut part = String::new();
-        for para in chunk.text.split("\n\n") {
-            if !part.is_empty() && part.len() + para.len() > SPLIT_OVER {
-                out.push(Chunk {
-                    text: std::mem::take(&mut part),
-                    ..chunk.clone()
-                });
-            }
-
-            if !part.is_empty() {
-                part.push_str("\n\n");
-            }
-
-            part.push_str(para);
-        }
-
-        if !part.is_empty() {
-            out.push(Chunk {
-                text: part,
-                ..chunk
-            });
-        }
-    }
-
-    out
-}
-
-/// One resolved `docs` source: tool-parameter schemas, the searchable
-/// corpus index, and an optional host preamble override.
+/// One resolved `docs` source, whose text is empty where the source has none.
 pub struct DocsBundle {
-    pub schemas: HashMap<String, Value>,
-    pub index: DocsIndex,
-    pub preamble: Option<String>,
+    /// The source object, as tools receive it.
+    pub source: JsValue,
+
+    pub preamble: String,
+    pub nudge: String,
+    pub tools: Vec<Tool>,
+
+    /// Why each invalid entry of `tools` was skipped.
+    pub skipped: Vec<String>,
 }
 
-/// The two accepted source shapes: a bare entry array (host inline
-/// entries), or the metadata-bundle object.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawDocs {
-    Entries(Vec<Chunk>),
-    Bundle {
-        #[serde(default)]
-        schemas: HashMap<String, Value>,
+impl DocsBundle {
+    fn from_js(source: JsValue) -> Result<Self, String> {
+        let get = |key: &str| js_sys::Reflect::get(&source, &JsValue::from_str(key));
+        let text = |key: &str| {
+            get(key)
+                .map(|x| x.as_string().unwrap_or_default())
+                .map_err(js_error)
+        };
 
-        #[serde(default)]
-        chunks: Vec<Chunk>,
+        let preamble = text("preamble")?;
+        let nudge = text("nudge")?;
+        let entries = get("tools").map_err(js_error)?;
+        let mut tools = vec![];
+        let mut skipped = vec![];
+        if js_sys::Array::is_array(&entries) {
+            return Err("`tools` must be an object keyed by tool name".to_owned());
+        }
 
-        #[serde(default)]
-        preamble: Option<String>,
-    },
+        if let Some(entries) = entries.dyn_ref::<js_sys::Object>() {
+            for entry in js_sys::Object::entries(entries).iter() {
+                let entry: js_sys::Array = entry.unchecked_into();
+                let name = entry.get(0).as_string().unwrap_or_default();
+                match Tool::from_js(name, &entry.get(1)) {
+                    Ok(tool) => tools.push(tool),
+                    Err(err) => skipped.push(format!("{err}")),
+                }
+            }
+        }
+
+        Ok(Self {
+            source,
+            preamble,
+            nudge,
+            tools,
+            skipped,
+        })
+    }
 }
 
 /// The lazily-resolved, cached bundle for one configured `docs` source.
@@ -209,13 +88,11 @@ impl DocsCell {
         }
     }
 
-    /// Whether the source has resolved successfully, without waiting.
-    /// [`Self::bundle`] holds the cache lock for the whole resolve, so a
-    /// held lock means "not yet".
-    pub fn is_loaded(&self) -> bool {
-        self.cache
-            .try_lock()
-            .is_some_and(|cache| matches!(cache.as_deref(), Some(Ok(_))))
+    /// The bundle, if it has already loaded, without waiting: [`Self::bundle`]
+    /// holds the cache lock for the whole resolve.
+    pub fn loaded(&self) -> Option<Rc<Result<DocsBundle, String>>> {
+        let cache = self.cache.try_lock()?;
+        cache.clone().filter(|x| x.is_ok())
     }
 
     pub async fn bundle(&self) -> Rc<Result<DocsBundle, String>> {
@@ -224,23 +101,7 @@ impl DocsCell {
             return cached.clone();
         }
 
-        let result = Rc::new(resolve(&self.source).await.map(|raw| {
-            let (schemas, chunks, preamble) = match raw {
-                RawDocs::Entries(chunks) => (HashMap::new(), chunks, None),
-                RawDocs::Bundle {
-                    schemas,
-                    chunks,
-                    preamble,
-                } => (schemas, chunks, preamble),
-            };
-
-            DocsBundle {
-                schemas,
-                index: DocsIndex::build(chunks),
-                preamble,
-            }
-        }));
-
+        let result = Rc::new(resolve(&self.source).await.and_then(DocsBundle::from_js));
         *cache = Some(result.clone());
         result
     }
@@ -256,21 +117,15 @@ fn js_error(err: JsValue) -> String {
         .unwrap_or_else(|| format!("{err:?}"))
 }
 
-/// Resolve the `docs` source union to a parsed raw bundle.
-async fn resolve(source: &JsValue) -> Result<RawDocs, String> {
+/// Resolve the `docs` source union to its object.
+async fn resolve(source: &JsValue) -> Result<JsValue, String> {
     let value = JsFuture::from(js_sys::Promise::resolve(source))
         .await
         .map_err(js_error)?;
 
-    let text = if js_sys::Array::is_array(&value) {
-        js_sys::JSON::stringify(&value)
-            .map_err(js_error)?
-            .as_string()
-            .ok_or_else(|| "Unserializable `docs` array".to_owned())?
-    } else if let Some(text) = value.as_string() {
+    let text = if let Some(text) = value.as_string() {
         text
-    } else if value.is_instance_of::<web_sys::Response>() {
-        let response: web_sys::Response = value.unchecked_into();
+    } else if let Some(response) = value.dyn_ref::<web_sys::Response>() {
         if !response.ok() {
             return Err(format!(
                 "HTTP {} {}",
@@ -289,14 +144,25 @@ async fn resolve(source: &JsValue) -> Result<RawDocs, String> {
     {
         let bytes = js_sys::Uint8Array::new(&value).to_vec();
         String::from_utf8(bytes).map_err(|x| format!("Docs source is not UTF-8: {x}"))?
-    } else if value.is_object() {
-        js_sys::JSON::stringify(&value)
-            .map_err(js_error)?
-            .as_string()
-            .ok_or_else(|| "Unserializable `docs` object".to_owned())?
     } else {
-        return Err("Unsupported `docs` type".to_owned());
+        return into_object(value);
     };
 
-    serde_json::from_str(&text).map_err(|x| format!("Invalid docs JSON: {x}"))
+    js_sys::JSON::parse(&text)
+        .map_err(|x| format!("Invalid docs JSON: {}", js_error(x)))
+        .and_then(into_object)
+}
+
+fn into_object(value: JsValue) -> Result<JsValue, String> {
+    if js_sys::Array::is_array(&value) {
+        Err(
+            "`docs` must be an object, not an array - pass entries as its `chunks`, beside the \
+             `tools` of the packaged bundle"
+                .to_owned(),
+        )
+    } else if value.is_object() {
+        Ok(value)
+    } else {
+        Err("Unsupported `docs` type".to_owned())
+    }
 }

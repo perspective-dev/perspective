@@ -290,3 +290,59 @@ test.describe("Control group collapse persistence", () => {
         expect(config.legend).toBeUndefined();
     });
 });
+
+test.describe("get_style_schema agent tool", () => {
+    test("returns the plugin's style keys, and a column's by name", async ({
+        page,
+    }) => {
+        const view = new PageView(page);
+        await view.restore({ plugin: "Debug Styled", columns: ["Sales"] });
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer") as any;
+            const requests: any[] = [];
+            const tool_calls = [
+                {
+                    id: "call_1",
+                    type: "function",
+                    function: {
+                        name: "get_style_schema",
+                        arguments: JSON.stringify({ column: "Sales" }),
+                    },
+                },
+            ];
+
+            const create = async (request) => {
+                requests.push(request);
+                const message =
+                    requests.length === 1
+                        ? { role: "assistant", content: "", tool_calls }
+                        : { role: "assistant", content: "ok" };
+
+                return { choices: [{ index: 0, message }] };
+            };
+
+            viewer.agentConfig({
+                docs: fetch(
+                    "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                ),
+                engine: { chat: { completions: { create } } },
+            });
+
+            await viewer.agentPrompt("Which styles can I set?");
+            const { content } = requests[1].messages.find(
+                (x) => x.role === "tool",
+            );
+
+            return JSON.parse(content);
+        });
+
+        expect(result.plugin).toEqual("Debug Styled");
+        expect(Object.keys(result.plugin_config.properties)).toEqual(
+            expect.arrayContaining(["edit_mode", "legend_on", "legend_width"]),
+        );
+
+        expect(
+            Object.keys(result.column_config.properties).length,
+        ).toBeGreaterThan(0);
+    });
+});

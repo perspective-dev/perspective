@@ -70,14 +70,8 @@ test.describe("Inert load(Client)", () => {
     });
 });
 
-// `load(Promise)` can't classify its payload synchronously, so it RESERVES
-// the first panel for exactly this call pattern; when the payload proves to
-// be a `Client` (inert), the reserved panel is dropped in the epilogue —
-// UNLESS a racing `restore()` claimed it (`in_flight_config_runs`). The
-// docs-site gallery hit the unguarded drop: blank overlay, zero panels, an
-// uncaught "No panel named" from the mid-flight restore.
 test.describe("Reserved panel vs. `load(Promise<Client>)`", () => {
-    test("unawaited load(Promise<Client>) + restore({table}) keeps the claimed panel", async ({
+    test("unawaited load(Promise<Client>) + restore({table}) creates one panel", async ({
         page,
     }) => {
         const result = await page.evaluate(async (tableName) => {
@@ -136,25 +130,83 @@ test.describe("Reserved panel vs. `load(Promise<Client>)`", () => {
         expect(panels).toEqual([]);
     });
 
-    test("unawaited load(Promise<Client>) + table-less restore evicts the claimed panel and fails the load", async ({
+    test("getClient() on an empty viewer returns the loaded client", async ({
         page,
     }) => {
         const result = await page.evaluate(async () => {
-            const worker = (window as any).__TEST_WORKER__;
             const v = document.createElement("perspective-viewer") as any;
             document.body.appendChild(v);
-            const load = v.load(Promise.resolve(worker)).then(
-                () => "",
-                (e: unknown) => String(e),
+            const before = await v.getClient().then(
+                () => "resolved",
+                () => "rejected",
             );
 
-            await v.restore({ theme: "Pro Dark" });
-            const loadError = await load;
-            await new Promise((x) => setTimeout(x, 250));
-            return { panels: v.getPanelNames(), loadError };
+            await v.load((window as any).__TEST_WORKER__);
+            const client = await v.getClient();
+            const tables = await client.get_hosted_table_names();
+            return { before, tables, panels: v.getPanelNames() };
         });
 
-        expect(result.loadError).toContain("table");
+        expect(result.before).toEqual("rejected");
+        expect(result.tables).toContain(TABLE);
         expect(result.panels).toEqual([]);
     });
+
+    const CASES: [string, object, object | undefined, object][] = [
+        [
+            "a table-less restore",
+            { theme: "Pro Dark" },
+            undefined,
+            { load: "fulfilled", restore: "rejected", panels: 0 },
+        ],
+        [
+            "a derived table",
+            { table: { table: TABLE, group_by: ["State"] } },
+            undefined,
+            { load: "fulfilled", restore: "fulfilled", panels: 1 },
+        ],
+        [
+            "a named panel",
+            { table: TABLE, columns: ["Sales"] },
+            { panel: "x" },
+            { load: "fulfilled", restore: "fulfilled", panels: 1 },
+        ],
+    ];
+
+    for (const [name, config, options, expected] of CASES) {
+        test(`restore has the same result whether or not load(Promise<Client>) is awaited: ${name}`, async ({
+            page,
+        }) => {
+            const results = await page.evaluate(
+                async ([config, options]) => {
+                    const run = async (is_awaited: boolean) => {
+                        const v = document.createElement(
+                            "perspective-viewer",
+                        ) as any;
+                        document.body.appendChild(v);
+                        const worker = (window as any).__TEST_WORKER__;
+                        const load = v.load(Promise.resolve(worker));
+                        if (is_awaited) {
+                            await load;
+                        }
+
+                        const [x, y] = await Promise.allSettled([
+                            load,
+                            v.restore(config, options),
+                        ]);
+
+                        const panels = v.getPanelNames().length;
+                        await v.delete();
+                        v.remove();
+                        return { load: x.status, restore: y.status, panels };
+                    };
+
+                    return [await run(true), await run(false)];
+                },
+                [config, options] as const,
+            );
+
+            expect(results).toEqual([expected, expected]);
+        });
+    }
 });

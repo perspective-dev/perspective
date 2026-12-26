@@ -15,6 +15,7 @@ name = "perspective-client"
 version = "5.13.1"
 authors = ["Andrew Stein <steinlink@gmail.com>"]
 edition = "2024"
+rust-version = "1.101"
 description = "Client API for Perspective, a streaming query engine for data grids, pivot tables and charts over large, real-time datasets."
 repository = "https://github.com/perspective-dev/perspective"
 license = "Apache-2.0"
