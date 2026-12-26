@@ -202,7 +202,7 @@ where
     #[inline]
     unsafe fn from_abi(js: Self::Abi) -> Self {
         Self::new(async move {
-            let promise = unsafe { js_sys::Promise::from_abi(js) };
+            let promise: js_sys::Promise = unsafe { js_sys::Promise::from_abi(js) };
             Ok(JsFuture::from(promise).await?.into())
         })
     }

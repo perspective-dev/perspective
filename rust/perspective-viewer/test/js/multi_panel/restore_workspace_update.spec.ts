@@ -98,6 +98,73 @@ async function active_state(page) {
     });
 }
 
+async function record_effects(page, config, options = {}) {
+    return await page.evaluate(
+        async ({ config, options }) => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            const plugins = [
+                ...viewer.querySelectorAll("perspective-viewer-plugin"),
+            ];
+
+            const rendered = new Set<string>();
+            for (const plugin of plugins) {
+                for (const name of ["draw", "update"]) {
+                    const original = plugin[name];
+                    Object.defineProperty(plugin, name, {
+                        value: function (...args) {
+                            rendered.add(this.getAttribute("slot"));
+                            return original.apply(this, args);
+                        },
+                    });
+                }
+            }
+
+            let requests = 0;
+            const restores = [Worker, MessagePort].map((type) => {
+                const original = type.prototype.postMessage;
+                type.prototype.postMessage = function (...args) {
+                    requests++;
+                    return original.apply(this, args);
+                };
+
+                return () => (type.prototype.postMessage = original);
+            });
+
+            const token = config ?? (await viewer.saveWorkspace());
+            let mutations = 0;
+            const observer = new MutationObserver((records) => {
+                mutations += records.length;
+            });
+
+            observer.observe(viewer, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+            });
+
+            observer.observe(viewer.shadowRoot, {
+                childList: true,
+                subtree: true,
+            });
+
+            requests = 0;
+            await viewer.restoreWorkspace(token, options);
+            await viewer.flush();
+            await new Promise((x) => requestAnimationFrame(x));
+            observer.disconnect();
+            restores.forEach((x) => x());
+            const kept = plugins.map((x) => x.isConnected);
+            return {
+                rendered: [...rendered].sort(),
+                requests,
+                mutations,
+                kept,
+            };
+        },
+        { config, options },
+    );
+}
+
 test.describe("restoreWorkspace update semantics", () => {
     test("global_filters alone keeps the panels and filters them", async ({
         page,
@@ -203,7 +270,71 @@ test.describe("restoreWorkspace update semantics", () => {
         expect(await panel_names(page)).toEqual(names);
     });
 
-    test("panels present still replaces every panel", async ({ page }) => {
+    for (const [name, config] of [
+        ["its own saveWorkspace()", null],
+        ["the config it was given", SPLIT_CONFIG],
+    ]) {
+        test(`${name} renders, changes and requests nothing`, async ({
+            page,
+        }) => {
+            expect(await record_effects(page, config)).toEqual({
+                rendered: [],
+                requests: 0,
+                mutations: 0,
+                kept: [true, true],
+            });
+        });
+    }
+
+    test("a changed panel leaves the others alone", async ({ page }) => {
+        const { one, two } = SPLIT_CONFIG.panels;
+        const { rendered, kept } = await record_effects(page, {
+            ...SPLIT_CONFIG,
+            panels: { one, two: { ...two, group_by: ["State"] } },
+        });
+
+        expect(rendered).toEqual(["two"]);
+        expect(kept).toEqual([true, true]);
+        await restore(page, SPLIT_CONFIG);
+        expect((await save(page)).panels.two.group_by ?? []).toEqual([]);
+    });
+
+    for (const [name, config] of [
+        ["with panels", SPLIT_CONFIG],
+        ["without panels", {}],
+    ]) {
+        test(`force updates every visible panel, ${name}`, async ({ page }) => {
+            const { rendered, kept } = await record_effects(page, config, {
+                force: true,
+            });
+
+            expect(rendered).toEqual(["one", "two"]);
+            expect(kept).toEqual([true, true]);
+        });
+    }
+
+    test("panels replaces the plugin and column settings of a kept panel", async ({
+        page,
+    }) => {
+        const two = { table: TABLE, plugin: "Debug" };
+        const configs = [
+            { Sales: { a: 1 }, Profit: { b: 2 } },
+            { Sales: { a: 1 } },
+        ].map((columns_config) => ({
+            panels: {
+                one: { table: TABLE, plugin: "Debug", columns_config },
+                two,
+            },
+        }));
+
+        await restore(page, configs[0]);
+        await restore(page, configs[1]);
+        const { one } = (await save(page)).panels;
+        expect(one.columns_config).toEqual({ Sales: { a: 1 } });
+        expect(one.title ?? null).toBeNull();
+    });
+
+    test("panels removes every panel it does not name", async ({ page }) => {
         const names = await panel_names(page);
         await restore(page, {
             panels: { only: { table: TABLE, title: "Only", plugin: "Debug" } },

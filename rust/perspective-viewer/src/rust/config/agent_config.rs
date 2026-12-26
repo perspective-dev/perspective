@@ -17,6 +17,8 @@ use std::collections::HashMap;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::JsOf;
+
 /// The plain-data fields of the `agentConfig()` argument.
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -81,4 +83,32 @@ pub struct AgentConfigJson {
     /// The packaged docs asset as a string or parsed object, whose `tools` are
     /// all the agent's tools, keyed by name.
     pub docs: Option<Value>,
+}
+
+/// One entry of the corpus `search_docs` searches.
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct AgentDocsEntry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+
+    pub text: String,
+}
+
+/// The plain-data fields of the packaged docs asset.
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct AgentDocsFields {
+    /// The agent's instructions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preamble: Option<String>,
+
+    /// The message added to a turn's final model request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nudge: Option<String>,
+
+    /// The corpus `search_docs` searches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunks: Option<JsOf<Vec<AgentDocsEntry>>>,
 }

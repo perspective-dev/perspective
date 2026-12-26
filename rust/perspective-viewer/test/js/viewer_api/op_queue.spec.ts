@@ -534,6 +534,64 @@ test.describe("op queue", () => {
         });
     }
 
+    for (const [name, update] of [
+        ["a derived table", { table: { table: TABLE, group_by: ["State"] } }],
+        ["the settings panel", { table: TABLE, settings: true }],
+    ] as [string, object][]) {
+        test(`unawaited restores after one which creates a panel apply after it: ${name}`, async ({
+            page,
+        }) => {
+            await loadRecorderPlugin(page);
+            const result = await page.evaluate(async (update) => {
+                const g = window as any;
+                const viewer = document.createElement(
+                    "perspective-viewer",
+                ) as any;
+                document.body.append(viewer);
+                viewer.load(g.__TEST_WORKER__);
+                g.__DRAWS__ = 0;
+                const settled = await Promise.allSettled([
+                    viewer.restore(update),
+                    viewer.restore({ title: "A" }),
+                    viewer.restore({ columns: ["Sales"] }),
+                ]);
+
+                await viewer.flush();
+                const { title, columns } = await viewer.save();
+                return {
+                    statuses: settled.map((x) => x.status),
+                    draws: g.__DRAWS__,
+                    title,
+                    columns,
+                };
+            }, update);
+
+            expect(result).toEqual({
+                statuses: ["fulfilled", "fulfilled", "fulfilled"],
+                draws: 1,
+                title: "A",
+                columns: ["Sales"],
+            });
+        });
+    }
+
+    test("a load after an unawaited restoreWorkspace applies after it", async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            const table = await viewer.getTable();
+            await Promise.all([
+                viewer.restoreWorkspace({ panels: null }),
+                viewer.load(table),
+            ]);
+
+            return (await viewer.save()).table;
+        });
+
+        expect(result).toEqual(TABLE);
+    });
+
     test("an invalid restore after an unawaited restoreWorkspace rejects alone", async ({
         page,
     }) => {

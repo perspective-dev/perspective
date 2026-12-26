@@ -15,7 +15,10 @@ import * as React from "react";
 import { PerspectiveViewer } from "@perspective-dev/react";
 
 import perspective_viewer from "@perspective-dev/viewer";
-import type { ViewerConfigUpdate } from "@perspective-dev/viewer";
+import type {
+    HTMLPerspectiveViewerElement,
+    WorkspaceConfigUpdate,
+} from "@perspective-dev/viewer";
 import "@perspective-dev/viewer-datagrid";
 import "@perspective-dev/viewer-charts";
 
@@ -77,6 +80,7 @@ interface WorkspaceState {
 interface WorkspaceAppProps {
     config: MultiPanelConfig;
     onSpecial?: () => void;
+    onWorkspaceUpdate?: (viewer: HTMLPerspectiveViewerElement) => void;
 }
 
 const WorkspaceApp: React.FC<WorkspaceAppProps> = (props) => {
@@ -132,7 +136,8 @@ const WorkspaceApp: React.FC<WorkspaceAppProps> = (props) => {
             {state.mounted && (
                 <PerspectiveViewer
                     client={CLIENT}
-                    config={state.config as unknown as ViewerConfigUpdate}
+                    config={state.config as unknown as WorkspaceConfigUpdate}
+                    onWorkspaceUpdate={props.onWorkspaceUpdate}
                 />
             )}
         </div>
@@ -144,6 +149,10 @@ const WorkspaceApp: React.FC<WorkspaceAppProps> = (props) => {
 export const EmptyWorkspace: React.FC = () => {
     return <WorkspaceApp config={{ panels: {} }} />;
 };
+
+async function recordWorkspace(viewer: HTMLPerspectiveViewerElement) {
+    (window as any).__WORKSPACE__ = await viewer.saveWorkspace();
+}
 
 export const SingleView: React.FC<{ name: string }> = ({ name }) => {
     const _table = CLIENT.table("a,b,c\n1,2,3", { name });
@@ -162,5 +171,5 @@ export const SingleView: React.FC<{ name: string }> = ({ name }) => {
         },
     };
 
-    return <WorkspaceApp config={config} />;
+    return <WorkspaceApp config={config} onWorkspaceUpdate={recordWorkspace} />;
 };

@@ -35,20 +35,27 @@ import perspective from "@perspective-dev/client";
 import { PerspectiveViewer } from "@perspective-dev/react";
 
 const worker = await perspective.worker();
-const table = worker.table(
-    fetch("/api/orders.arrow").then((resp) => resp.arrayBuffer()),
-);
+const response = await fetch("/api/orders.arrow");
+await worker.table(await response.arrayBuffer(), { name: "orders" });
 
-export function OrdersReport({ saved, onChange }) {
+const DEFAULT_CONFIG = {
+    panels: { orders: { table: "orders", group_by: ["Region"] } },
+};
+
+export function OrdersReport({ saved, onSave }) {
     return (
         <PerspectiveViewer
-            client={table}
-            config={saved ?? { plugin: "Datagrid", group_by: ["Region"] }}
-            onPanelUpdate={onChange}
+            client={worker}
+            config={saved ?? DEFAULT_CONFIG}
+            onWorkspaceUpdate={async (viewer) =>
+                onSave(await viewer.saveWorkspace())
+            }
         />
     );
 }
 ```
+
+`saved` is the workspace loaded for this user, and `onSave` stores a new one.
 
 WebAssembly initialization for your bundler is covered in
 [Importing with or without a bundler](../how_to/javascript/importing.md); with

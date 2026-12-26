@@ -218,6 +218,9 @@ pub trait LayoutExt {
 
     /// The visible panel of the stack at the top-left of the layout.
     fn top_left(&self) -> Option<&str>;
+
+    /// Whether `other` arranges the same panels the same way.
+    fn is_same(&self, other: &Layout) -> bool;
 }
 
 impl LayoutExt for Layout {
@@ -256,6 +259,24 @@ impl LayoutExt for Layout {
                 sizes: vec![0.5, 0.5],
                 orientation,
             }),
+        }
+    }
+
+    fn is_same(&self, other: &Layout) -> bool {
+        match (self, other) {
+            (Layout::Tab(x), Layout::Tab(y)) => {
+                x.tabs == y.tabs && x.selected.unwrap_or_default() == y.selected.unwrap_or_default()
+            },
+            (Layout::Split(x), Layout::Split(y)) => {
+                x.orientation == y.orientation
+                    && x.sizes == y.sizes
+                    && x.children.len() == y.children.len()
+                    && x.children
+                        .iter()
+                        .zip(&y.children)
+                        .all(|(x, y)| x.is_same(y))
+            },
+            _ => false,
         }
     }
 

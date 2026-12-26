@@ -67,7 +67,7 @@ default-features = false
 features = ["derive", "std"]
 
 [dependencies.wasm-bindgen]
-version = "=0.2.108"
+version = "=0.2.114"
 features = ["enable-interning"]
 
 [dependencies.web-sys]
@@ -79,5 +79,6 @@ features = [
     "Navigator",
     "Performance",
     "PerformanceMark",
+    "PerformanceMeasure",
     "Window",
 ]

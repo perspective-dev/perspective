@@ -15,8 +15,8 @@
  *
  * This module exports {@link PerspectiveViewer}, a declarative React wrapper
  * for the `<perspective-viewer>` Custom Element. The component manages the
- * element's imperative lifecycle — `load()` and `restore()` in response to
- * prop changes, `delete()` on unmount — and exposes the element's Custom
+ * element's imperative lifecycle — `load()` and `restoreWorkspace()` in
+ * response to prop changes, `delete()` on unmount — and exposes the element's Custom
  * Events as React-style callback props.
  *
  * Perspective's WebAssembly engine and UI must be initialized (and at least
@@ -38,22 +38,27 @@
  * });
  * ```
  *
- * Then pass a `Table` (or `Client`, or a `Promise` of either) and an optional
- * config:
+ * Then pass a `Client` (or a `Promise` of one) and a config naming its tables:
  *
  * ```tsx
  * import { PerspectiveViewer } from "@perspective-dev/react";
  *
  * const WORKER = await perspective.worker();
- * const TABLE = WORKER.table(
- *     fetch("superstore.lz4.arrow").then((resp) => resp.arrayBuffer()),
- *     { name: "superstore" },
- * );
+ * const RESPONSE = await fetch("superstore.lz4.arrow");
+ * await WORKER.table(await RESPONSE.arrayBuffer(), { name: "superstore" });
  *
  * const App: React.FC = () => (
  *     <PerspectiveViewer
- *         client={TABLE}
- *         config={{ group_by: ["State"], plugin: "Y Bar" }}
+ *         client={WORKER}
+ *         config={{
+ *             panels: {
+ *                 sales: {
+ *                     table: "superstore",
+ *                     group_by: ["State"],
+ *                     plugin: "Y Bar",
+ *                 },
+ *             },
+ *         }}
  *     />
  * );
  * ```

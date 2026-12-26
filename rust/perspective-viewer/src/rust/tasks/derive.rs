@@ -260,6 +260,7 @@ pub async fn create_derived(
         RestoreErrors::Publish,
         MissingTable::Error,
         None,
+        false,
     )
     .await;
 
@@ -304,6 +305,7 @@ pub async fn release_derived(
         RestoreErrors::Publish,
         MissingTable::Error,
         None,
+        false,
     )
     .await?;
 

@@ -58,6 +58,10 @@ pub struct RestoreOptions {
     /// empty and pending until the table is created, instead of the default
     /// error.
     pub wait_for_table: Option<bool>,
+
+    /// When `true`, the panel's plugin is updated even if the config changes
+    /// nothing, instead of the default no-op.
+    pub force: Option<bool>,
 }
 
 /// Options for the `restoreWorkspace()` method.
@@ -65,6 +69,9 @@ pub struct RestoreOptions {
 pub struct RestoreWorkspaceOptions {
     /// As `RestoreOptions::wait_for_table`, applied to every panel entry.
     pub wait_for_table: Option<bool>,
+
+    /// As `RestoreOptions::force`, applied to every visible panel.
+    pub force: Option<bool>,
 }
 
 /// Options for the `addPanel()` method.

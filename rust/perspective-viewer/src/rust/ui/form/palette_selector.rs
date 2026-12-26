@@ -224,8 +224,8 @@ pub fn palette_selector(props: &PaletteProps) -> Html {
             *suppress_click.borrow_mut() = false;
             *press.borrow_mut() = Some(Press {
                 pointer_id: event.pointer_id(),
-                x: event.client_x(),
-                y: event.client_y(),
+                x: event.client_x() as i32,
+                y: event.client_y() as i32,
                 from,
             });
         })
@@ -250,8 +250,8 @@ pub fn palette_selector(props: &PaletteProps) -> Html {
             };
 
             if drag.is_none() {
-                let dx = (event.client_x() - pressed.x) as f64;
-                let dy = (event.client_y() - pressed.y) as f64;
+                let dx = (event.client_x() as i32 - pressed.x) as f64;
+                let dy = (event.client_y() as i32 - pressed.y) as f64;
                 if dx.hypot(dy) < DRAG_THRESHOLD_PX {
                     return;
                 }
@@ -269,7 +269,7 @@ pub fn palette_selector(props: &PaletteProps) -> Html {
             };
 
             let centers = shown.iter().map(|(x, y, _)| (*x, *y)).collect::<Vec<_>>();
-            let slot = insertion_index(&centers, event.client_x() as f64, event.client_y() as f64);
+            let slot = insertion_index(&centers, event.client_x(), event.client_y());
             let insert = slot_from_display(slot, shown_at, pressed.from);
             if *drag != Some((pressed.from, insert)) {
                 drag.set(Some((pressed.from, insert)));

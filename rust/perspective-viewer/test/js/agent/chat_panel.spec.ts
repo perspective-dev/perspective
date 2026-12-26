@@ -507,6 +507,54 @@ test.describe("llm-agent chat entitlements and reset", () => {
         ]);
     });
 
+    for (const open_first of [true, false]) {
+        test(`a docs function is called once when the panel shows, ${open_first ? "already open" : "opened later"}`, async ({
+            page,
+        }) => {
+            const lazy = () =>
+                page.evaluate(async () => {
+                    const viewer = document.querySelector("perspective-viewer");
+                    window["__DOCS_CALLS__"] = 0;
+                    await viewer.agentConfig({
+                        name: "webllm",
+                        docs: () => {
+                            window["__DOCS_CALLS__"]++;
+                            return fetch(
+                                "/rust/perspective-viewer/dist/docs/perspective-docs.json",
+                            );
+                        },
+                        engine: window["__MAKE_ENGINE__"]([{ text: "ok" }]),
+                    });
+                });
+
+            const calls = () => page.evaluate(() => window["__DOCS_CALLS__"]);
+            if (open_first) {
+                await configure(page, []);
+                await openWorkspaceTab(page, "chat");
+                await lazy();
+            } else {
+                await lazy();
+                expect(await calls()).toBe(0);
+                await openWorkspaceTab(page, "chat");
+            }
+
+            await expect(
+                page.locator("perspective-viewer #chat_docs_status"),
+            ).toHaveAttribute("data-loaded", "true");
+
+            await expect(
+                page.locator("perspective-viewer .chat-entitlement").first(),
+            ).toBeVisible();
+
+            await send(page, "hello");
+            await expect(
+                page.locator("perspective-viewer .chat-assistant"),
+            ).toHaveText("ok");
+
+            expect(await calls()).toBe(1);
+        });
+    }
+
     test("switching an entitlement off withholds its tools from the next request", async ({
         page,
     }) => {

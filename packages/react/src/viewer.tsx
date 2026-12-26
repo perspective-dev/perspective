@@ -30,35 +30,17 @@ function PerspectiveViewerImpl(props: PerspectiveViewerProps) {
             return;
         }
 
-        let cancelled = false;
-        (async () => {
-            if (!props.client) {
-                await viewer.eject();
-                return;
-            }
+        if (props.client) {
+            viewer.load(props.client);
+        } else {
+            viewer.eject();
+        }
+    }, [viewer, props.client]);
 
-            await viewer.load(props.client);
-            if (cancelled || !props.config) {
-                return;
-            }
-
-            if ("panels" in props.config) {
-                await viewer.restoreWorkspace(props.config, {
-                    wait_for_table: true,
-                });
-            } else {
-                await viewer.restore(
-                    props.config as pspViewer.ViewerConfigUpdate,
-                    {
-                        wait_for_table: true,
-                    },
-                );
-            }
-        })();
-
-        return () => {
-            cancelled = true;
-        };
+    React.useEffect(() => {
+        if (viewer && props.client && props.config) {
+            viewer.restoreWorkspace(props.config, { wait_for_table: true });
+        }
     }, [viewer, props.client, JSON.stringify(props.config)]);
 
     React.useEffect(() => {
@@ -86,6 +68,13 @@ function PerspectiveViewerImpl(props: PerspectiveViewerProps) {
         (e) => e.detail.getConfig(),
     );
 
+    usePspListener(
+        viewer,
+        "perspective-workspace-update",
+        props.onWorkspaceUpdate,
+        (e) => e.currentTarget as pspViewer.HTMLPerspectiveViewerElement,
+    );
+
     return (
         <perspective-viewer
             ref={setViewer}
@@ -105,48 +94,25 @@ function PerspectiveViewerImpl(props: PerspectiveViewerProps) {
  */
 export interface PerspectiveViewerProps {
     /**
-     * The viewer's data source, forwarded to the element's `load()` method
-     * whenever it changes.
-     *
-     * - A `Table` (or `Promise<Table>`) displays that table directly.
-     * - A `Client` (e.g. from `perspective.worker()` or a WebSocket
-     *   connection to a remote server) connects the viewer to every table
-     *   hosted by that client; the table each panel displays is chosen by
-     *   {@link PerspectiveViewerProps.config} or interactively by the user.
-     * - `undefined` calls `eject()`, returning the viewer to an unloaded
-     *   state without unmounting it.
-     *
-     * The component does not take ownership of the `Table` — delete it
-     * yourself when it is no longer needed, e.g.
-     * `table.delete({ lazy: true })`.
+     * The `Client` (e.g. from `perspective.worker()` or a WebSocket connection
+     * to a remote server) whose tables the viewer can display, forwarded to
+     * the element's `load()` method whenever its identity changes. When
+     * `undefined`, the viewer is unloaded with `eject()`.
      */
-    client?: psp.Client | Promise<psp.Client> | psp.Table | Promise<psp.Table>;
+    client?: psp.Client | Promise<psp.Client>;
 
     /**
-     * Declarative viewer state — group-bys, splits, filters, sorts,
-     * expressions, plugin and plugin config — applied with the element's
-     * `restore()` method whenever it (or
-     * {@link PerspectiveViewerProps.client}) changes. A config with a
-     * `panels` property is treated as a multi-panel workspace layout and
-     * applied with `restoreWorkspace()` instead.
-     *
-     * Configs are compared structurally, so passing a fresh-but-equal object
-     * literal on each render does not re-apply. Combine with
-     * {@link PerspectiveViewerProps.onPanelUpdate} to use the viewer as a
-     * controlled component.
-     *
-     * When {@link PerspectiveViewerProps.client} is a bare `Client` (which
-     * creates no panel by itself), the config must include `table` — a
-     * panel-creating `restore()` without one rejects. `Table` clients bind
-     * their own panel, so `table` may be omitted there.
+     * The viewer's panels, layout and global filters, forwarded to the
+     * element's `restoreWorkspace()` method whenever it (or
+     * {@link PerspectiveViewerProps.client}) changes. Configs are compared
+     * structurally, so passing a fresh-but-equal object literal on each render
+     * does not re-apply.
      */
-    config?: pspViewer.ViewerConfigUpdate | pspViewer.WorkspaceConfigUpdate;
+    config?: pspViewer.WorkspaceConfigUpdate;
 
     /**
      * Called with a panel's complete configuration whenever it changes (the
-     * element's `"perspective-panel-update"` Custom Event). Use this to
-     * persist the user's view or reflect it back through
-     * {@link PerspectiveViewerProps.config}.
+     * element's `"perspective-panel-update"` Custom Event).
      */
     onPanelUpdate?: (config: pspViewer.ViewerConfigUpdate) => void;
 
@@ -155,6 +121,15 @@ export interface PerspectiveViewerProps {
      * called with the same configuration.
      */
     onConfigUpdate?: (config: pspViewer.ViewerConfigUpdate) => void;
+
+    /**
+     * Called with the element after any change its `saveWorkspace()` method
+     * reflects (the element's `"perspective-workspace-update"` Custom Event).
+     * Use this to persist the user's changes.
+     */
+    onWorkspaceUpdate?: (
+        viewer: pspViewer.HTMLPerspectiveViewerElement,
+    ) => void;
 
     /**
      * Called when the user clicks a datapoint (the element's
@@ -217,13 +192,12 @@ export interface PerspectiveViewerProps {
  * A declarative React wrapper for the `<perspective-viewer>` Custom Element.
  *
  * `<PerspectiveViewer>` manages the element's imperative lifecycle: it
- * `load()`s the {@link PerspectiveViewerProps.client}, `restore()`s the
- * {@link PerspectiveViewerProps.config} whenever either changes, subscribes
- * the `on*` callback props to the element's Custom Events, and `delete()`s
- * the viewer (freeing its WebAssembly resources) on unmount. Tables and
- * clients are created outside the component and are yours to manage — a
- * `Table` passed as `client` survives unmount and can be shown again by a
- * later mount.
+ * forwards {@link PerspectiveViewerProps.client} to `load()` and
+ * {@link PerspectiveViewerProps.config} to `restoreWorkspace()` when they
+ * change, subscribes the `on*` callback props to the element's Custom Events,
+ * and `delete()`s the viewer (freeing its WebAssembly resources) on unmount.
+ * Tables and clients are created outside the component and are yours to
+ * manage.
  *
  * The component is memoized, so re-rendering a parent with unchanged props
  * does not touch the viewer.
@@ -231,25 +205,23 @@ export interface PerspectiveViewerProps {
  * @example
  * ```tsx
  * const WORKER = await perspective.worker();
- * const TABLE = WORKER.table(
- *     fetch("superstore.lz4.arrow").then((resp) => resp.arrayBuffer()),
- *     { name: "superstore" },
+ * const RESPONSE = await fetch("superstore.lz4.arrow");
+ * await WORKER.table(await RESPONSE.arrayBuffer(), { name: "superstore" });
+ *
+ * const App: React.FC = () => (
+ *     <PerspectiveViewer
+ *         client={WORKER}
+ *         config={{
+ *             panels: {
+ *                 sales: {
+ *                     table: "superstore",
+ *                     group_by: ["State"],
+ *                     plugin: "Y Bar",
+ *                 },
+ *             },
+ *         }}
+ *     />
  * );
- *
- * const App: React.FC = () => {
- *     const [config, setConfig] = React.useState<pspViewer.ViewerConfigUpdate>({
- *         group_by: ["State"],
- *         plugin: "Y Bar",
- *     });
- *
- *     return (
- *         <PerspectiveViewer
- *             client={TABLE}
- *             config={config}
- *             onPanelUpdate={setConfig}
- *         />
- *     );
- * };
  * ```
  */
 export const PerspectiveViewer: React.FC<PerspectiveViewerProps> = React.memo(

@@ -11,7 +11,7 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use futures::channel::oneshot;
@@ -56,25 +56,67 @@ impl WorkspaceHost {
     }
 }
 
-/// Re-stamp the global-filter overlay on every panel not in `fresh` and
-/// re-render those whose overlay changed.
-async fn rerender_retained_overlays(workspace: &Workspace, fresh: &[PanelId]) -> ApiResult<()> {
+/// Re-stamp the global-filter overlay on every panel not in `restored` and
+/// re-render those whose overlay changed, or if `force`, every visible one.
+async fn rerender_retained_overlays(
+    workspace: &Workspace,
+    restored: &[PanelId],
+    force: bool,
+) -> ApiResult<()> {
     let retained = workspace
         .panels()
         .into_iter()
-        .filter(|panel| !fresh.contains(&panel.id))
+        .filter(|panel| !restored.contains(&panel.id))
         .collect::<Vec<_>>();
 
-    join_all(
-        retained
-            .iter()
-            .map(|panel| broadcast_overlay(workspace, panel)),
-    )
-    .await
-    .into_iter()
-    .collect::<ApiResult<Vec<_>>>()?;
+    let renders = retained.iter().map(async |panel| {
+        let overlay = overlay_for(workspace, &panel.id);
+        let is_unchanged = *panel.session.committed_overlay() == *overlay;
+        broadcast_overlay(workspace, panel).await?;
+        if force && is_unchanged && !panel.renderer.is_plugin_hidden() {
+            panel.renderer.update().await.ignore_view_delete()?;
+        }
+
+        Ok(())
+    });
+
+    join_all(renders)
+        .await
+        .into_iter()
+        .collect::<ApiResult<Vec<_>>>()?;
 
     Ok(())
+}
+
+/// The panels which `update` updates in place, already showing the `Table` it
+/// gives them.
+fn kept_panels(workspace: &Workspace, update: &WorkspaceConfigUpdate) -> BTreeSet<PanelId> {
+    let OptionalUpdate::Update(panels) = &update.panels else {
+        return BTreeSet::default();
+    };
+
+    let is_kept = |id: &PanelId, config: &ViewerConfigInitial| {
+        let Some(panel) = workspace.panel(id) else {
+            return false;
+        };
+
+        let state = panel.session.state();
+        let bound = state.bound().map(|x| x.table.get_name());
+        let client = workspace.registered_client(config.client.as_deref(), &config.table);
+        bound.or(state.awaiting()) == Some(config.table.as_str())
+            && client.is_none_or(|x| state.client().is_some_and(|y| y.get_name() == x))
+            && state.lost().is_none()
+            && panel.renderer.failure().is_none()
+            && !workspace.is_staged(id)
+            && !redefines_table(workspace, &update.derived_tables, &config.table)
+    };
+
+    panels
+        .iter()
+        .map(|(id, config)| (PanelId::from(id.as_str()), config))
+        .filter(|(id, config)| is_kept(id, config))
+        .map(|(id, _)| id)
+        .collect()
 }
 
 /// Open the table of each panel `update` creates, except derived tables it may
@@ -82,6 +124,7 @@ async fn rerender_retained_overlays(workspace: &Workspace, fresh: &[PanelId]) ->
 async fn open_tables(
     workspace: &Workspace,
     update: &WorkspaceConfigUpdate,
+    kept: &BTreeSet<PanelId>,
 ) -> HashMap<String, OpenedTable> {
     let OptionalUpdate::Update(panels) = &update.panels else {
         return HashMap::default();
@@ -94,6 +137,10 @@ async fn open_tables(
     };
 
     let opened = panels.iter().map(async |(id, config)| {
+        if kept.contains(&PanelId::from(id.as_str())) {
+            return None;
+        }
+
         if !keeps_derived && workspace.is_derived(&config.table) {
             return None;
         }
@@ -107,9 +154,14 @@ async fn open_tables(
     join_all(opened).await.into_iter().flatten().collect()
 }
 
-/// A `restore()` of a panel which a [`WaitingRestore`] will create, and where
-/// its result goes.
-type PanelRestore = (PanelId, ViewerConfigUpdate, oneshot::Sender<ApiResult<()>>);
+/// A `restore()` of a panel which a [`WaitingRestore`] will restore, whether it
+/// forces an update, and where its result goes.
+type PanelRestore = (
+    PanelId,
+    ViewerConfigUpdate,
+    bool,
+    oneshot::Sender<ApiResult<()>>,
+);
 
 /// A `restoreWorkspace()` call which has not had its turn, until its `update`
 /// is taken.
@@ -119,6 +171,9 @@ pub struct WaitingRestore {
     /// The calls made since for the panels `update` creates, in call order.
     restores: RefCell<Vec<PanelRestore>>,
     options: (MissingTable, RestoreErrors),
+
+    /// Whether this call, or one it replaced, updates every visible panel.
+    force: bool,
 }
 
 impl WaitingRestore {
@@ -138,6 +193,7 @@ impl WaitingRestore {
         options: (MissingTable, RestoreErrors),
         panel: &str,
         update: &ViewerConfigUpdate,
+        force: bool,
     ) -> Option<LocalBoxFuture<'static, ApiResult<()>>> {
         let is_created = matches!(
             self.update.borrow().as_ref().map(|x| &x.panels),
@@ -150,7 +206,7 @@ impl WaitingRestore {
         }
 
         let (sender, result) = oneshot::channel();
-        let restore = (PanelId::from(panel), update.clone(), sender);
+        let restore = (PanelId::from(panel), update.clone(), force, sender);
         self.restores.borrow_mut().push(restore);
         let missing = format!("Panel \"{panel}\" was not created");
         Some(Box::pin(async move {
@@ -166,13 +222,16 @@ pub(crate) fn restore_workspace(
     update: WorkspaceConfigUpdate,
     missing: MissingTable,
     errors: RestoreErrors,
+    mut force: bool,
 ) -> ApiResult<impl Future<Output = ApiResult<()>> + use<>> {
     let host = host.clone();
     let mut update = update.validate().map_err(ApiError::new)?;
     if !update.panels.is_missing()
-        && let Some(earlier) = host.workspace.waiting_restore().and_then(|x| x.replace())
+        && let Some(waiting) = host.workspace.waiting_restore()
+        && let Some(earlier) = waiting.replace()
     {
         update = update.replacing(earlier);
+        force |= waiting.force;
     }
 
     let turn = host.workspace.turn(true);
@@ -180,6 +239,7 @@ pub(crate) fn restore_workspace(
         update: RefCell::new(Some(update)),
         restores: RefCell::default(),
         options: (missing, errors),
+        force,
     });
 
     host.workspace.set_waiting_restore(restore.clone());
@@ -203,10 +263,12 @@ async fn restore_workspace_step(
     };
 
     let mut restores = restore.restores.take();
-    let busy = outgoing.iter().map(|x| x.session.begin_config_run());
+    let kept = kept_panels(&host.workspace, &update);
+    let replaced = outgoing.iter().filter(|x| !kept.contains(&x.id));
+    let busy = replaced.map(|x| x.session.begin_config_run());
     let busy = (!update.panels.is_missing()).then(|| busy.collect::<Vec<_>>());
-    let tables = open_tables(&host.workspace, &update).await;
-    let (contents, eject_tasks, derived_tables) = sync_update_panels(host, update, tables)?;
+    let tables = open_tables(&host.workspace, &update, &kept).await;
+    let (contents, eject_tasks, derived_tables) = sync_update_panels(host, update, &kept, tables)?;
     drop(busy);
 
     // The outgoing panels' ejects must settle BEFORE the derived
@@ -223,11 +285,14 @@ async fn restore_workspace_step(
         apply_derived_tables(&host.workspace, derived_tables).await?;
     }
 
-    let fresh = contents
+    let restored = contents
         .iter()
         .map(|(id, ..)| id.clone())
         .collect::<Vec<_>>();
-    let results = join_all(contents.into_iter().map(|(id, session, renderer, config)| {
+
+    let is_forced = restore.force;
+    let contents = contents.into_iter();
+    let results = join_all(contents.map(|(id, session, renderer, mode, config)| {
         let presentation = host.presentation.clone();
         let workspace = host.workspace.clone();
         let notify = host
@@ -236,7 +301,7 @@ async fn restore_workspace_step(
         let later = restores.extract_if(.., |(panel, ..)| *panel == id);
         let later = later.collect::<Vec<_>>();
         async move {
-            let restore = |mode, config| {
+            let restore = |mode, config, force| {
                 restore_panel(
                     &session,
                     &renderer,
@@ -247,15 +312,17 @@ async fn restore_workspace_step(
                     errors,
                     missing,
                     None,
+                    force,
                 )
             };
 
-            let later = later.into_iter().map(async |(_, config, sender)| {
-                let _ = sender.send(restore(RestoreMode::Existing, config).await);
+            let later = later.into_iter().map(async |(_, config, force, sender)| {
+                let _ = sender.send(restore(RestoreMode::Existing, config, force).await);
             });
 
-            let created = restore(RestoreMode::Fresh, config);
-            let (result, _) = join(created, join_all(later)).await;
+            let forced = is_forced && !renderer.is_plugin_hidden();
+            let first = restore(mode, config, forced);
+            let (result, _) = join(first, join_all(later)).await;
 
             if discard_rejected(&workspace, &id, &session, &result).await? {
                 notify.emit(());
@@ -268,7 +335,7 @@ async fn restore_workspace_step(
     .await;
 
     results.into_iter().collect::<ApiResult<Vec<_>>>()?;
-    rerender_retained_overlays(&host.workspace, &fresh).await?;
+    rerender_retained_overlays(&host.workspace, &restored, restore.force).await?;
     if let Some(derived_tables) = derived_tables {
         let keep = derived_tables.keys().cloned().collect();
         prune_derived(&host.workspace, &keep).await?;

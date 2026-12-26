@@ -36,7 +36,9 @@ pub fn mount_plugin(
     slot: Option<&str>,
 ) -> ApiResult<()> {
     let html_plugin = plugin.unchecked_ref::<HtmlElement>();
-    if let Some(slot) = slot {
+    if let Some(slot) = slot
+        && html_plugin.get_attribute("slot").as_deref() != Some(slot)
+    {
         html_plugin.set_attribute("slot", slot)?;
     }
 

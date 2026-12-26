@@ -72,7 +72,28 @@ pub struct DatetimeFormat {
     pub fractional_second_digits: Option<FractionalSecondDigits>,
 }
 
+/// The `date_format` options that apply individually rather than as one group.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DateFormatModifiers {
+    /// An IANA time zone name such as `"America/New_York"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
+
+    /// Whether hours use a 12-hour clock.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hour12: Option<bool>,
+}
+
 impl DatetimeFormat {
+    /// The options that apply individually, if any is set.
+    pub fn modifiers(self) -> Option<DateFormatModifiers> {
+        (self.time_zone.is_some() || self.hour12.is_some()).then_some(DateFormatModifiers {
+            time_zone: self.time_zone,
+            hour12: self.hour12,
+        })
+    }
+
     /// The viewer's own default, below every plugin and override layer.
     pub fn base(with_time: bool) -> Self {
         Self {

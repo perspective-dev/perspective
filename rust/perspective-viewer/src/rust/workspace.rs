@@ -165,12 +165,16 @@ impl GlobalFilterSet {
         (changed, owners)
     }
 
-    /// `restoreWorkspace`: replace everything with an unattributed set.
-    fn set_restored(&mut self, filters: Vec<Filter>) -> bool {
-        self.with_change(|s| {
-            s.contributions.clear();
-            s.restored = filters;
-        })
+    /// `restoreWorkspace`: replace everything with an unattributed set, if it
+    /// differs, returning the contribution owners like [`Self::clear`].
+    fn set_restored(&mut self, filters: Vec<Filter>) -> (bool, Vec<PanelId>) {
+        if self.flatten() == filters {
+            return (false, Vec::new());
+        }
+
+        let (_, owners) = self.clear();
+        self.restored = filters;
+        (true, owners)
     }
 }
 
@@ -660,11 +664,6 @@ impl Workspace {
         hold
     }
 
-    fn held(&self) -> Option<Shared<LocalBoxFuture<'static, ()>>> {
-        let held = self.0.borrow().held.clone();
-        held.filter(|x| x.peek().is_none())
-    }
-
     /// Wait for the unfinished calls holding a turn, then hold one until the
     /// result is dropped if this call `blocks` later ones or had to wait for
     /// one.
@@ -672,6 +671,7 @@ impl Workspace {
         let effect = self.effects().guard();
         let data = &mut *self.0.borrow_mut();
         data.waiting_restore = None;
+        let held = data.held.clone();
         let last = &mut data.last_turn;
         let earlier = last.take().filter(|x| x.clone().now_or_never().is_none());
         let turn = (blocks || earlier.is_some()).then(|| {
@@ -681,12 +681,8 @@ impl Workspace {
             turn
         });
 
-        let this = self.clone();
         async move {
-            while let Some(held) = this.held() {
-                held.await;
-            }
-
+            OptionFuture::from(held).await;
             OptionFuture::from(earlier).await;
             (turn, effect)
         }
@@ -787,9 +783,10 @@ impl Workspace {
         payload
     }
 
-    /// Replace the global filter set.
-    pub fn set_global_filters(&self, filters: Vec<Filter>) {
-        self.mutate_filters(|s| (s.set_restored(filters), ()));
+    /// Replace the global filter set, returning the masters whose selections it
+    /// drops.
+    pub fn set_global_filters(&self, filters: Vec<Filter>) -> Vec<PanelId> {
+        self.mutate_filters(|s| s.set_restored(filters))
     }
 
     /// Replace master `id`'s contribution with a new selection (empty =

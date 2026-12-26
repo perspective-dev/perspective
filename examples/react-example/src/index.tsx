@@ -30,7 +30,6 @@ import { PerspectiveViewer } from "@perspective-dev/react";
 import "@perspective-dev/viewer/dist/css/themes.css";
 import "./index.css";
 
-import type * as psp from "@perspective-dev/client";
 import type * as pspViewer from "@perspective-dev/viewer";
 
 import SUPERSTORE_ARROW from "superstore-arrow/superstore.lz4.arrow";
@@ -45,28 +44,25 @@ await perspective_viewer.init({
 
 // # Data Source
 
-// Data source creates a static Web Worker instance of Perspective engine, and a
-// table creation function which both downloads data and loads it into the
-// engine.
+// Data source creates a static Web Worker instance of Perspective engine, and
+// downloads data into a table which each viewer's config refers to by name.
 
 const WORKER = await perspective.worker();
 
-async function createNewSuperstoreTable(): Promise<psp.Table> {
-    console.warn("Creating new table!");
-    const req = fetch(SUPERSTORE_ARROW);
-    const resp = await req;
-    const buffer = await resp.arrayBuffer();
-    return await WORKER.table(buffer, { name: "superstore" });
-}
+const RESPONSE = await fetch(SUPERSTORE_ARROW);
+await WORKER.table(await RESPONSE.arrayBuffer(), { name: "superstore" });
 
-const CONFIG: pspViewer.ViewerConfigUpdate = {
-    group_by: ["State"],
+const CONFIG: pspViewer.WorkspaceConfigUpdate = {
+    panels: { one: { table: "superstore" } },
 };
 
-/// A multi-panel `<perspective-viewer>` whole-element config (a
-/// `regular-layout` tree + per-panel configs) — the same `restore()` payload
-/// shape the element's `save()` returns for a multi-panel viewer.
-const WORKSPACE_CONFIG = {
+const GROUPED_CONFIG: pspViewer.WorkspaceConfigUpdate = {
+    panels: { one: { table: "superstore", group_by: ["State"] } },
+};
+
+/// A config with several panels and a `regular-layout` tree, the same format
+/// the element's `saveWorkspace()` returns.
+const WORKSPACE_CONFIG: pspViewer.WorkspaceConfigUpdate = {
     layout: {
         type: "split-layout",
         orientation: "horizontal",
@@ -85,49 +81,23 @@ const WORKSPACE_CONFIG = {
             plugin: "Y Bar",
         },
     },
-} as unknown as pspViewer.ViewerConfigUpdate;
+};
 
 // # React application
 
 // The React application itself
 
-interface ToolbarState {
-    mounted: boolean;
-    table?: Promise<psp.Table>;
-    config: pspViewer.ViewerConfigUpdate;
-}
-
 const App: React.FC = () => {
-    const [state, setState] = React.useState<ToolbarState>(() => ({
-        mounted: true,
-        table: createNewSuperstoreTable(),
-        config: { ...CONFIG },
-    }));
+    const [mounted, setMounted] = React.useState(true);
 
-    React.useEffect(() => {
-        return () => {
-            state.table?.then((table) => table?.delete({ lazy: true }));
-        };
-    }, []);
-
-    const onClickOverwrite = () => {
-        state.table?.then((table) => table?.delete({ lazy: true }));
-        const table = createNewSuperstoreTable();
-        setState({ ...state, table });
+    const onPanelUpdate = (config: pspViewer.ViewerConfigUpdate) => {
+        console.log("Panel Update Event", config);
     };
 
-    const onClickDelete = () => {
-        state.table?.then((table) => table?.delete({ lazy: true }));
-        setState({ ...state, table: undefined });
-    };
-
-    const onClickToggleMount = () =>
-        setState((old) => ({ ...old, mounted: !state.mounted }));
-
-    const onConfigUpdate = (config: pspViewer.ViewerConfigUpdate) => {
-        console.log("Config Update Event", config);
-        delete config.table;
-        setState({ ...state, config });
+    const onWorkspaceUpdate = async (
+        viewer: pspViewer.HTMLPerspectiveViewerElement,
+    ) => {
+        console.log("Workspace Update Event", await viewer.saveWorkspace());
     };
 
     const onClick = (detail: pspViewer.PerspectiveClickEventDetail) => {
@@ -141,25 +111,26 @@ const App: React.FC = () => {
     return (
         <div className="container">
             <div className="toolbar">
-                <button onClick={onClickToggleMount}>Toggle Mount</button>
-                <button onClick={onClickOverwrite}>Overwrite Superstore</button>
-                <button onClick={onClickDelete}>Delete Table</button>
+                <button onClick={() => setMounted(!mounted)}>
+                    Toggle Mount
+                </button>
             </div>
-            {state.mounted && (
+            {mounted && (
                 <>
-                    <PerspectiveViewer client={state.table} />
+                    <PerspectiveViewer client={WORKER} config={CONFIG} />
                     <PerspectiveViewer
                         className="my-perspective-viewer"
-                        client={state.table}
-                        config={state.config}
+                        client={WORKER}
+                        config={GROUPED_CONFIG}
                         onClick={onClick}
-                        onConfigUpdate={onConfigUpdate}
+                        onPanelUpdate={onPanelUpdate}
                         onSelect={onSelect}
                     />
                     <PerspectiveViewer
                         className="my-perspective-workspace"
                         client={WORKER}
                         config={WORKSPACE_CONFIG}
+                        onWorkspaceUpdate={onWorkspaceUpdate}
                     />
                 </>
             )}

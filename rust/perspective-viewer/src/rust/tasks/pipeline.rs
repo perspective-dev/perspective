@@ -57,7 +57,10 @@ pub async fn bind_snapshot(
 /// legitimate concurrent public calls).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunOrigin {
-    Public,
+    /// `force` updates the plugin even if nothing it draws has changed.
+    Public {
+        force: bool,
+    },
     Internal,
 }
 
@@ -77,11 +80,11 @@ pub async fn dispatch_bound(
         },
         BindDisposition::Unchanged(view) => match renderer.promote_first_paint(&view) {
             Some(fresh) => renderer.draw_fresh(guard, fresh).await,
-            None if plugin_state_changed || origin == RunOrigin::Public => {
+            None if plugin_state_changed || origin == (RunOrigin::Public { force: true }) => {
                 renderer.update_bound(guard, &view).await
             },
             None => {
-                tracing::debug!("Render skipped, reconciled no-op (internal)");
+                tracing::debug!("Render skipped, reconciled no-op");
                 Ok(())
             },
         },
@@ -255,7 +258,9 @@ pub(crate) async fn run_locked(
         {
             if let Some(disposal) = session.disposal() {
                 return match (disposal, spec.origin) {
-                    (Disposal::Reject, RunOrigin::Public) => Err(ApiError::new("Panel disposed")),
+                    (Disposal::Reject, RunOrigin::Public { .. }) => {
+                        Err(ApiError::new("Panel disposed"))
+                    },
                     _ => Ok(()),
                 };
             }
@@ -297,7 +302,7 @@ pub(crate) async fn run_locked(
 
             if let Some(error) = blocking {
                 return match spec.origin {
-                    RunOrigin::Public => Err(error),
+                    RunOrigin::Public { .. } => Err(error),
                     RunOrigin::Internal => Ok(()),
                 };
             }

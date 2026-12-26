@@ -87,4 +87,61 @@ test.describe("Perspective React", () => {
             3,
         );
     });
+
+    test("Changing config does not call load() again", async ({
+        page,
+        mount,
+    }) => {
+        const comp = await mount(<SingleView name="no_reload" />);
+        const count = () =>
+            page.evaluate(
+                () =>
+                    (
+                        document.querySelector("perspective-viewer") as any
+                    ).getPanelNames().length,
+            );
+
+        await expect.poll(count).toBe(1);
+        await page.evaluate(() => {
+            const viewer = document.querySelector("perspective-viewer") as any;
+            const load = viewer.load;
+            (window as any).__LOADS__ = 0;
+            viewer.load = function (...args) {
+                (window as any).__LOADS__++;
+                return load.apply(this, args);
+            };
+        });
+
+        await comp.locator("button.add-viewer").click();
+        await expect.poll(count).toBe(2);
+        expect(await page.evaluate(() => (window as any).__LOADS__)).toBe(0);
+    });
+
+    test("onWorkspaceUpdate receives an element with the user's changes", async ({
+        page,
+        mount,
+    }) => {
+        await mount(<SingleView name="saved" />);
+        await page.waitForFunction(
+            () =>
+                (
+                    document.querySelector("perspective-viewer") as any
+                )?.getPanelNames?.().length === 1,
+        );
+
+        await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer") as any;
+            await viewer.restore({ group_by: ["a"] });
+        });
+
+        await expect
+            .poll(() =>
+                page.evaluate(() => {
+                    const workspace = (window as any).__WORKSPACE__;
+                    const [panel] = Object.values(workspace?.panels ?? {});
+                    return (panel as any)?.group_by;
+                }),
+            )
+            .toEqual(["a"]);
+    });
 });

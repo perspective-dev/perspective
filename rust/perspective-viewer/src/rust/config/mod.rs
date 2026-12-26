@@ -15,10 +15,12 @@
 
 mod agent_config;
 mod agent_tools;
+mod color;
 mod column_config_schema;
 mod command_schema;
 mod datetime_column_style;
 mod export_method;
+mod js_of;
 mod number_series_style;
 mod number_string_format;
 mod options;
@@ -29,10 +31,12 @@ mod viewer_config;
 
 pub use agent_config::*;
 pub use agent_tools::*;
+pub use color::*;
 pub use column_config_schema::*;
 pub use command_schema::*;
 pub use datetime_column_style::*;
 pub use export_method::*;
+pub use js_of::*;
 pub use number_series_style::*;
 pub use number_string_format::*;
 pub use options::*;
