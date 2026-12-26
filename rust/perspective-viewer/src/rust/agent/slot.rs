@@ -24,9 +24,7 @@ use perspective_js::utils::{ApiError, ApiFuture, ApiResult};
 use wasm_bindgen::prelude::*;
 
 use super::runtime::{AgentRuntime, TurnError};
-use super::sandbox::AgentSandbox;
-use super::tools::EntitlementState;
-use crate::config::Entitlement;
+use super::tools::{EntitlementState, ToolState};
 use crate::utils::PubSub;
 
 /// One rendered transcript entry. `Tool` entries are appended live as the
@@ -66,7 +64,7 @@ pub struct AgentSlot {
     pending: Rc<RefCell<Option<PendingTail>>>,
     busy: Rc<Cell<bool>>,
     abort: Rc<RefCell<Option<AbortHandle>>>,
-    sandbox: Rc<AgentSandbox>,
+    tool_state: Rc<ToolState>,
 
     /// Fires on any observable change: configuration, transcript append,
     /// streaming delta, busy-flag flip.
@@ -90,6 +88,29 @@ impl AgentSlot {
         self.on_update.emit(());
     }
 
+    /// Load a deferred `docs` source the first time the chat panel shows it,
+    /// where a failure is left for the next prompt to report.
+    pub fn request_docs(&self) {
+        let runtime = self.runtime.borrow().clone();
+        if let Some(runtime) = runtime.filter(|x| x.request_docs()) {
+            let on_update = self.on_update.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(err) = runtime.load_docs().await {
+                    tracing::warn!("{err}");
+                }
+
+                on_update.emit(());
+            });
+        }
+    }
+
+    /// Whether the configured `docs` is a function, to be called when first
+    /// needed.
+    pub fn has_deferred_docs(&self) -> bool {
+        let runtime = self.runtime.borrow();
+        runtime.as_ref().is_some_and(|x| x.has_deferred_docs())
+    }
+
     /// Resolve the configured runtime's `docs` source (re-rendering the chat
     /// badge once it settles), failing if it fails to load.
     pub async fn load_docs(&self) -> ApiResult<()> {
@@ -103,10 +124,9 @@ impl AgentSlot {
         result
     }
 
-    /// The scripts started by `run_script`, which outlive agent
-    /// reconfiguration.
-    pub fn sandbox(&self) -> Rc<AgentSandbox> {
-        self.sandbox.clone()
+    /// What this viewer's tools share, which outlives agent reconfiguration.
+    pub fn tool_state(&self) -> Rc<ToolState> {
+        self.tool_state.clone()
     }
 
     pub fn is_configured(&self) -> bool {
@@ -140,7 +160,7 @@ impl AgentSlot {
     }
 
     /// Enable or disable a granted entitlement from the next turn on.
-    pub fn set_entitlement(&self, entitlement: Entitlement, enabled: bool) {
+    pub fn set_entitlement(&self, entitlement: &str, enabled: bool) {
         if let Some(runtime) = self.runtime.borrow().as_ref() {
             runtime.set_entitlement(entitlement, enabled);
         }
@@ -152,7 +172,7 @@ impl AgentSlot {
         self.transcript.borrow().clone()
     }
 
-    /// Append a tool-activity entry (called by the tools themselves).
+    /// Append a tool-activity entry (called by the dispatcher).
     pub fn record_tool(&self, name: &str, args: &serde_json::Value) {
         self.transcript.borrow_mut().push(ChatEntry::Tool {
             name: name.to_owned(),

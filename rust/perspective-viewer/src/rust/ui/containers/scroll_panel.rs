@@ -279,7 +279,7 @@ struct ContentWindow {
 impl ScrollPanel {
     fn calculate_window_content(&mut self, ctx: &Context<Self>) -> bool {
         let viewport = self.viewport_elem(ctx);
-        let scroll_top = viewport.scroll_top() as f64;
+        let scroll_top = viewport.scroll_top();
         let mut start_node = 0;
         let mut start_y = 0_f64;
         let mut offset = 0_f64;

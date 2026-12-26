@@ -50,8 +50,9 @@ await perspective_viewer.init({
 
 ## Usage
 
-Create a `Table` (here in a Web Worker `Client`) and pass it — or a `Promise`
-of it — to `<PerspectiveViewer>`:
+Create a `Table` in a `Client` (here a Web Worker), then pass the `Client` — or
+a `Promise` of it — to `<PerspectiveViewer>` with a `config` which names the
+`Table`:
 
 ```tsx
 import * as React from "react";
@@ -59,88 +60,89 @@ import { PerspectiveViewer } from "@perspective-dev/react";
 
 const WORKER = await perspective.worker();
 
-const TABLE = WORKER.table(
-    fetch("superstore.lz4.arrow").then((resp) => resp.arrayBuffer()),
-    { name: "superstore" },
-);
+const RESPONSE = await fetch("superstore.lz4.arrow");
+await WORKER.table(await RESPONSE.arrayBuffer(), { name: "superstore" });
 
 const App: React.FC = () => (
     <PerspectiveViewer
-        client={TABLE}
-        config={{ group_by: ["State"], plugin: "Y Bar" }}
+        client={WORKER}
+        config={{
+            panels: {
+                sales: {
+                    table: "superstore",
+                    group_by: ["State"],
+                    plugin: "Y Bar",
+                },
+            },
+        }}
     />
 );
 ```
 
 ## Props
 
-| Prop             | Type                                                          | Description                                                     |
-| :--------------- | :------------------------------------------------------------ | :-------------------------------------------------------------- |
-| `client`         | `Client \| Table \| Promise<Client> \| Promise<Table>`        | Data source. When `undefined`, the viewer `eject()`s.           |
-| `config`         | `ViewerConfigUpdate \| WorkspaceConfigUpdate`                 | Declarative viewer state, applied via `restore()`.              |
-| `onPanelUpdate`  | `(config: ViewerConfigUpdate) => void`                        | Called with a panel's config whenever it changes.               |
-| `onConfigUpdate` | `(config: ViewerConfigUpdate) => void`                        | Deprecated alias of `onPanelUpdate`.                            |
-| `onClick`        | `(detail: PerspectiveClickEventDetail) => void`               | Called when the user clicks a datapoint.                        |
-| `onSelect`       | `(detail: PerspectiveSelectEventDetail) => void`              | Called when the user selects (or deselects) a datapoint or row. |
-| `commandSchema`  | `PerspectiveCommandSchema`                                    | Declares custom commands, applied via `setCommandSchema()`.     |
-| `commandScopes`  | `CommandLocation[]`                                           | Where `commandSchema` is evaluated; `["context-menu"]` default. |
-| `onCommand`      | `(detail: PerspectiveCommandEventDetail) => void`             | Called when the user picks a custom command.                    |
+| Prop                | Type                                                          | Description                                                     |
+| :------------------ | :------------------------------------------------------------ | :-------------------------------------------------------------- |
+| `client`            | `Client \| Promise<Client>`                                   | Data source. When `undefined`, the viewer `eject()`s.           |
+| `config`            | `WorkspaceConfigUpdate`                                       | Panels and layout, applied via `restoreWorkspace()`.            |
+| `onPanelUpdate`     | `(config: ViewerConfigUpdate) => void`                        | Called with a panel's config whenever it changes.               |
+| `onConfigUpdate`    | `(config: ViewerConfigUpdate) => void`                        | Deprecated alias of `onPanelUpdate`.                            |
+| `onWorkspaceUpdate` | `(viewer: HTMLPerspectiveViewerElement) => void`              | Called after any change `saveWorkspace()` reflects.             |
+| `onClick`           | `(detail: PerspectiveClickEventDetail) => void`               | Called when the user clicks a datapoint.                        |
+| `onSelect`          | `(detail: PerspectiveSelectEventDetail) => void`              | Called when the user selects (or deselects) a datapoint or row. |
+| `commandSchema`     | `PerspectiveCommandSchema`                                    | Declares custom commands, applied via `setCommandSchema()`.     |
+| `commandScopes`     | `CommandLocation[]`                                           | Where `commandSchema` is evaluated; `["context-menu"]` default. |
+| `onCommand`         | `(detail: PerspectiveCommandEventDetail) => void`             | Called when the user picks a custom command.                    |
 
 A subset of standard HTML attributes — `className`, `id`, `style`, `hidden`,
 `slot`, `tabIndex` and `title` — is forwarded to the underlying element.
 
 ### `client`
 
-The viewer's data source, forwarded to
+The `Client` (e.g. from `perspective.worker()` or a WebSocket connection to a
+remote server) whose tables the viewer can display, forwarded to
 [`viewer.load()`](https://perspective-dev.github.io/viewer/modules/perspective-viewer.html)
-whenever it changes:
-
--   A `Table` (or `Promise<Table>`) displays that table directly.
--   A `Client` (e.g. from `perspective.worker()` or a WebSocket connection to a
-    remote server) connects the viewer to every table hosted by that client;
-    the table each panel displays is chosen by `config` or interactively by
-    the user.
--   `undefined` ejects the viewer, returning it to an unloaded state without
-    unmounting it.
-
-The component does not take ownership of the `Table` — delete it yourself
-when it is no longer needed (e.g. `table.delete({ lazy: true })`).
+whenever its identity changes. `undefined` ejects the viewer, returning it to an
+unloaded state without unmounting it.
 
 ### `config`
 
-Declarative viewer state — group-bys, splits, filters, sorts, expressions,
-plugin and plugin config — applied with `restore()` whenever it (or `client`)
-changes. A config with a `panels` property is treated as a multi-panel
-workspace layout and applied with `restoreWorkspace()` instead. Configs are
-compared structurally, so passing a fresh-but-equal object literal on each
-render does not re-apply.
+The viewer's panels, layout and global filters, forwarded to
+`viewer.restoreWorkspace()` whenever it (or `client`) changes. Each panel names
+its `table`. Configs are compared structurally, so passing a fresh-but-equal
+object literal on each render does not re-apply.
 
-Combine `config` with `onPanelUpdate` to make the viewer a controlled
-component — store the user's latest configuration in state (or persist it) and
-pass it back down:
+### `onWorkspaceUpdate`
+
+Called with the `<perspective-viewer>` element after any change
+`viewer.saveWorkspace()` reflects, such as an edit to a panel's config, or a
+panel being added, moved or removed. Use it to persist the user's changes:
 
 ```tsx
-const App: React.FC = () => {
-    const [config, setConfig] = React.useState<pspViewer.ViewerConfigUpdate>({
-        group_by: ["Category"],
-    });
+import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
 
-    return (
-        <PerspectiveViewer
-            client={TABLE}
-            config={config}
-            onPanelUpdate={setConfig}
-        />
-    );
+const saveWorkspace = async (viewer: HTMLPerspectiveViewerElement) => {
+    const config = await viewer.saveWorkspace();
+    localStorage.setItem("workspace", JSON.stringify(config));
 };
+
+const saved = localStorage.getItem("workspace");
+const CONFIG = saved ? JSON.parse(saved) : DEFAULT_CONFIG;
+
+const App: React.FC = () => (
+    <PerspectiveViewer
+        client={WORKER}
+        config={CONFIG}
+        onWorkspaceUpdate={saveWorkspace}
+    />
+);
 ```
 
 ## Lifecycle
 
 On unmount, the component calls the element's `delete()` method, freeing the
 viewer's WebAssembly resources. Tables and clients are created outside the
-component and are yours to manage; a `Table` passed as `client` survives
-unmount and can be shown again by a later mount.
+component and are yours to manage.
 
 ## See also
 

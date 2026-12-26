@@ -45,7 +45,7 @@ pub use self::config_defaults::*;
 pub use self::limits::RenderLimits;
 pub use self::plugin_config::{
     ColumnConfigMap, PluginScopedConfig, PreparedRenderer, ValidatedColumnsConfig,
-    ValidatedPluginConfig,
+    ValidatedPluginConfig, replace_bucket,
 };
 use self::plugin_store::*;
 pub use self::props::RendererProps;

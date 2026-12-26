@@ -10,12 +10,13 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use wasm_bindgen::prelude::*;
 
 use crate::components::viewer::PerspectiveViewerMsg;
 use crate::config::*;
+use crate::js::LayoutExt;
 use crate::renderer::*;
 use crate::session::{Disposal, OpenedTable, Session};
 use crate::tasks::*;
@@ -32,18 +33,28 @@ extern "C" {
 }
 
 pub type SyncUpdatePanelsResult = (
-    Vec<(PanelId, Session, Renderer, ViewerConfigUpdate)>,
+    Vec<(PanelId, Session, Renderer, RestoreMode, ViewerConfigUpdate)>,
     std::vec::Vec<perspective_js::utils::ApiFuture<()>>,
     Option<std::collections::BTreeMap<String, crate::config::DerivedTableConfig>>,
 );
 
+/// Whether the element's panels are already arranged as `layout`.
+fn is_shown(this: &WorkspaceHost, layout: &Layout) -> bool {
+    this.workspace.pending_layout().is_none()
+        && this
+            .layout_element()
+            .and_then(|x| x.save().into_serde_ext::<Layout>().ok())
+            .is_some_and(|shown| shown.is_same(layout))
+}
+
 /// Synchronously apply a `WorkspaceConfigUpdate` to the element's models
-/// field-wise, replacing the panel set only when `panels` is present, and
-/// return the fresh panels to restore, bound to their opened `tables`, plus the
-/// eject tasks.
+/// field-wise, replacing every panel not `kept` only when `panels` is present,
+/// and return the panels to restore, the fresh ones bound to their opened
+/// `tables`, plus the eject tasks.
 pub fn sync_update_panels(
     this: &WorkspaceHost,
     update: WorkspaceConfigUpdate,
+    kept: &BTreeSet<PanelId>,
     mut tables: HashMap<String, OpenedTable>,
 ) -> ApiResult<SyncUpdatePanelsResult> {
     let WorkspaceConfigUpdate {
@@ -132,12 +143,7 @@ pub fn sync_update_panels(
             // reused — panels keep their SAVED ids (`saveWorkspace` writes
             // them back; `active`/`masters` and user configs address panels
             // by these names across the round-trip).
-            if let Some(panel) = this.workspace.take_reserved() {
-                panel.renderer.retire_slot();
-                eject_tasks.push(eject_panel(panel, Disposal::Resolve));
-            }
-
-            for old in &old_ids {
+            for old in old_ids.iter().filter(|id| !kept.contains(id)) {
                 if let Some(panel) = this.workspace.remove_panel(old) {
                     panel.renderer.retire_slot();
                     eject_tasks.push(eject_panel(panel, Disposal::Resolve));
@@ -145,11 +151,28 @@ pub fn sync_update_panels(
             }
 
             for (saved_id, config) in panels {
+                let id = PanelId::from(saved_id.as_str());
+                if kept.contains(&id)
+                    && let Some(panel) = this.workspace.panel(&id)
+                {
+                    let config = config.into_replacement();
+                    id_map.insert(saved_id.clone(), saved_id);
+                    contents.push((
+                        id,
+                        panel.session,
+                        panel.renderer,
+                        RestoreMode::Replace,
+                        config,
+                    ));
+
+                    continue;
+                }
+
                 let (fresh, session, renderer, config) = create_panel_model(
                     &this.elem,
                     &this.presentation,
                     &this.workspace,
-                    Some(PanelId::from(saved_id.as_str())),
+                    Some(id),
                     config.into(),
                     None,
                     Placement::Placed,
@@ -160,7 +183,7 @@ pub fn sync_update_panels(
                 }
 
                 id_map.insert(saved_id, fresh.as_str().to_owned());
-                contents.push((fresh, session, renderer, config));
+                contents.push((fresh, session, renderer, RestoreMode::Fresh, config));
             }
         },
         None => {
@@ -181,9 +204,10 @@ pub fn sync_update_panels(
 
     // Phase 2 — stage the remapped layout tree on the Workspace
     let layout_staged = layout.is_some();
-    if let Some(layout) = layout {
-        this.workspace
-            .set_pending_layout(layout.remap(&|name| id_map.get(name).cloned()));
+    let layout = layout.map(|x| x.remap(&|name| id_map.get(name).cloned()));
+    let creates = contents.iter().any(|x| x.3 == RestoreMode::Fresh);
+    if let Some(layout) = layout.filter(|x| creates || !is_shown(this, x)) {
+        this.workspace.set_pending_layout(layout);
         if !replace {
             this.workspace.layout_staged().emit(());
         }
@@ -205,6 +229,7 @@ pub fn sync_update_panels(
     let commit_target = if replace {
         active_target
             .clone()
+            .or_else(|| this.workspace.active_id().map(|id| id.as_str().to_owned()))
             .or_else(|| contents.first().map(|(id, ..)| id.as_str().to_owned()))
     } else if layout_staged || active_target.is_some() {
         active_target
@@ -265,27 +290,27 @@ pub fn sync_update_panels(
     if let Some(masters) = masters {
         let before = this.workspace.masters();
         this.workspace.set_masters(masters);
-        if !replace {
-            let after = this.workspace.masters();
-            for id in &old_ids {
-                let is_master = after.contains(id);
-                if before.contains(id) != is_master
-                    && let Some(panel) = this.workspace.panel(id)
-                {
-                    redeliver_plugin_config(&panel.session, &panel.renderer);
-                    if !is_master {
-                        this.workspace.clear_contribution(id);
-                    }
+        let after = this.workspace.masters();
+        for id in old_ids.iter().filter(|id| !replace || kept.contains(id)) {
+            let is_master = after.contains(id);
+            if before.contains(id) != is_master
+                && let Some(panel) = this.workspace.panel(id)
+            {
+                redeliver_plugin_config(&panel.session, &panel.renderer);
+                if !is_master {
+                    this.workspace.clear_contribution(id);
                 }
             }
         }
     }
 
-    match global_filters {
-        OptionalUpdate::Missing => {},
+    let deselected = match global_filters {
+        OptionalUpdate::Missing => Vec::new(),
         OptionalUpdate::SetDefault => this.workspace.set_global_filters(Vec::new()),
         OptionalUpdate::Update(filters) => this.workspace.set_global_filters(filters),
-    }
+    };
+
+    clear_master_selections(&this.workspace, deselected);
 
     Ok((contents, eject_tasks, derived_tables))
 }

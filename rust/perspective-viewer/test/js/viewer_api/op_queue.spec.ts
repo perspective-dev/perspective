@@ -33,11 +33,13 @@ async function loadRecorderPlugin(page) {
     await page.evaluate(async (table) => {
         const g = window as any;
         g.__DRAWN__ = new Set();
+        g.__DRAWS__ = 0;
         const BasePlugin = customElements.get("perspective-viewer-plugin")!;
         class RecorderPlugin extends BasePlugin {
             get_static_config() {
                 return {
                     name: "Recorder",
+                    priority: 100,
                     select_mode: "select",
                     config_column_names: [],
                     group_rollup_modes: ["rollup", "flat", "total"],
@@ -46,6 +48,7 @@ async function loadRecorderPlugin(page) {
             }
 
             async draw() {
+                g.__DRAWS__++;
                 g.__DRAWN__.add(this.getAttribute("slot"));
             }
         }
@@ -474,6 +477,119 @@ test.describe("op queue", () => {
         });
 
         expect(result).toEqual({ drawn: ["z"], group_by: ["Region"] });
+    });
+
+    for (const [name, payloads, configs, draws] of [
+        ["a Table, then restores", ["table"], 3, 2],
+        ["a Promise<Table>, then restores", ["promise"], 3, 2],
+        ["a Promise<Client>, then restores", ["client"], 3, 1],
+        ["a Table twice", ["table", "table"], 0, 1],
+        ["a Promise<Table> twice", ["promise", "promise"], 0, 1],
+        ["a Promise<Table> twice, then restores", ["promise", "promise"], 3, 2],
+    ] as [string, string[], number, number][]) {
+        test(`unawaited calls on an empty viewer draw only their merged result: ${name}`, async ({
+            page,
+        }) => {
+            await loadRecorderPlugin(page);
+            const result = await page.evaluate(
+                async ({ payloads, configs, name }) => {
+                    const g = window as any;
+                    const table = await g.__TEST_WORKER__.open_table(name);
+                    const promise = new Promise((resolve) =>
+                        setTimeout(() => resolve(table), 50),
+                    );
+
+                    const sources = {
+                        table,
+                        promise,
+                        client: Promise.resolve(g.__TEST_WORKER__),
+                    };
+
+                    const viewer = document.createElement(
+                        "perspective-viewer",
+                    ) as any;
+                    document.body.append(viewer);
+                    g.__DRAWS__ = 0;
+                    const loads = payloads.map((x) => viewer.load(sources[x]));
+                    const updates = [
+                        payloads.includes("client") ? { table: name } : {},
+                        { group_by: ["State"] },
+                        { columns: ["Sales"] },
+                    ].slice(0, configs);
+
+                    const restores = updates.map((x) => viewer.restore(x));
+                    await Promise.all([...loads, ...restores]);
+                    await viewer.flush();
+                    const { group_by, columns } = await viewer.save();
+                    return { draws: g.__DRAWS__, group_by, columns };
+                },
+                { payloads, configs, name: TABLE },
+            );
+
+            expect(result.draws).toBe(draws);
+            expect(result.group_by).toEqual(configs ? ["State"] : []);
+            if (configs) {
+                expect(result.columns).toEqual(["Sales"]);
+            }
+        });
+    }
+
+    for (const [name, update] of [
+        ["a derived table", { table: { table: TABLE, group_by: ["State"] } }],
+        ["the settings panel", { table: TABLE, settings: true }],
+    ] as [string, object][]) {
+        test(`unawaited restores after one which creates a panel apply after it: ${name}`, async ({
+            page,
+        }) => {
+            await loadRecorderPlugin(page);
+            const result = await page.evaluate(async (update) => {
+                const g = window as any;
+                const viewer = document.createElement(
+                    "perspective-viewer",
+                ) as any;
+                document.body.append(viewer);
+                viewer.load(g.__TEST_WORKER__);
+                g.__DRAWS__ = 0;
+                const settled = await Promise.allSettled([
+                    viewer.restore(update),
+                    viewer.restore({ title: "A" }),
+                    viewer.restore({ columns: ["Sales"] }),
+                ]);
+
+                await viewer.flush();
+                const { title, columns } = await viewer.save();
+                return {
+                    statuses: settled.map((x) => x.status),
+                    draws: g.__DRAWS__,
+                    title,
+                    columns,
+                };
+            }, update);
+
+            expect(result).toEqual({
+                statuses: ["fulfilled", "fulfilled", "fulfilled"],
+                draws: 1,
+                title: "A",
+                columns: ["Sales"],
+            });
+        });
+    }
+
+    test("a load after an unawaited restoreWorkspace applies after it", async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer")! as any;
+            const table = await viewer.getTable();
+            await Promise.all([
+                viewer.restoreWorkspace({ panels: null }),
+                viewer.load(table),
+            ]);
+
+            return (await viewer.save()).table;
+        });
+
+        expect(result).toEqual(TABLE);
     });
 
     test("an invalid restore after an unawaited restoreWorkspace rejects alone", async ({

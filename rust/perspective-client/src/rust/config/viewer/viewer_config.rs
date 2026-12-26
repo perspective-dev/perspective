@@ -497,6 +497,40 @@ impl ViewerConfigInitial {
             unknown: UnknownKeys,
         }
     }
+
+    /// This config as an update which leaves an existing panel as a new one
+    /// would be, by resetting every field it omits.
+    pub fn into_replacement(self) -> ViewerConfigUpdate {
+        let view = self.view_config;
+        let view_config = ViewerViewConfigUpdate {
+            group_by: view.group_by.into(),
+            split_by: view.split_by.into(),
+            columns: view.columns.into(),
+            filter: view.filter.into(),
+            sort: view.sort.into(),
+            expressions: view.expressions.into(),
+            windows: view.windows.into(),
+            aggregates: view.aggregates.into(),
+            group_by_depth: view.group_by_depth.into(),
+            filter_op: view.filter_op.into(),
+            group_rollup_mode: view.group_rollup_mode.into(),
+            split_rollup_mode: view.split_rollup_mode.into(),
+        };
+
+        ViewerConfigUpdate {
+            version: up(self.version),
+            plugin: self.plugin.into(),
+            title: self.title.into(),
+            table: OptionalUpdate::Update(self.table.into()),
+            client: self.client,
+            theme: self.theme.into(),
+            settings: OptionalUpdate::Missing,
+            plugin_config: self.plugin_config.into(),
+            columns_config: self.columns_config.into(),
+            view_config,
+            unknown: self.unknown,
+        }
+    }
 }
 
 fn up<T: Clone>(value: Option<T>) -> OptionalUpdate<T> {

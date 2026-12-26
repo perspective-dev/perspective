@@ -309,8 +309,8 @@ pub enum Orientation {
 impl Orientation {
     fn client_offset(self, event: &PointerEvent) -> i32 {
         match self {
-            Self::Horizontal => event.client_x(),
-            Self::Vertical => event.client_y(),
+            Self::Horizontal => event.client_x() as i32,
+            Self::Vertical => event.client_y() as i32,
         }
     }
 }

@@ -21,7 +21,7 @@ const HEADER: &str =
 const JSON_VALUE: &str = "JsonValue";
 
 /// One `.d.ts` file per definition, plus `JsonValue.d.ts` when any definition
-/// accepts an arbitrary JSON value.
+/// accepts an arbitrary JSON value, and an `index.d.ts` exporting the roots.
 pub fn emit(model: &Model) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     for def in &model.defs {
@@ -38,7 +38,18 @@ pub fn emit(model: &Model) -> BTreeMap<String, String> {
         );
     }
 
+    let roots = model.roots.iter().collect::<BTreeSet<_>>();
+    files.insert("index.d.ts".to_owned(), index(&roots));
     files
+}
+
+fn index(roots: &BTreeSet<&String>) -> String {
+    let mut out = format!("{HEADER}\n");
+    for name in roots {
+        let _ = writeln!(out, "export type * from \"./{name}.d.ts\";");
+    }
+
+    out
 }
 
 fn file(def: &Def) -> String {

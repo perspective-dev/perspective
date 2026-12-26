@@ -101,7 +101,7 @@ const TEMPLATE = `<dialog class="modal">
         </label>
         <label class="field">
             <span class="field__label">
-                Load documentation bundle (312 KB)
+                Load tools and documentation (343 KB)
             </span>
             <input name="docs" type="checkbox" checked />
         </label>
@@ -206,7 +206,7 @@ export function initAgentDialog(viewer: any, trigger: HTMLElement) {
         const preset = PRESETS[provider.value];
         let bundle: unknown;
         if (docs.checked) {
-            status.textContent = "Loading documentation bundle…";
+            status.textContent = "Loading tools and documentation…";
             bundle = await (await fetch(DOCS_URL)).json();
         }
 

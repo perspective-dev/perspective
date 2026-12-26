@@ -138,6 +138,7 @@ pub(crate) async fn create_panel(
         crate::tasks::RestoreErrors::Publish,
         missing,
         None,
+        false,
     )
     .await;
 
@@ -185,7 +186,7 @@ pub(crate) enum Placement {
 
     /// Into the reservation slot ([`Workspace::reserve_panel`]) — a pending
     /// `load()`'s first panel, held out of the placed set until it is
-    /// claimed ([`place_reserved`]) or discarded.
+    /// placed ([`place_reserved`]) or discarded.
     Reserved,
 }
 
@@ -257,20 +258,12 @@ pub(crate) fn create_panel_model(
     (id, session, renderer, update)
 }
 
-/// Claim the pending `load()` reservation into the placed set
-/// ([`Workspace::claim_reserved`]), stamping the global-filter overlay and
-/// notifying the root. `has_table` is whether the claimant carried a
-/// `table`, recorded atomically with the claim — pass `true` when `load()`
-/// itself places its reservation (a `Table` payload, or error surfacing),
-/// which is not a restore claim and must never arm the epilogue's eviction.
-pub(crate) fn place_reserved(
-    workspace: &Workspace,
-    notify: &Callback<()>,
-    has_table: bool,
-) -> Option<Panel> {
-    let panel = workspace.claim_reserved(has_table)?;
-    notify.emit(());
-    Some(panel)
+/// Move the panel a `load()` reserved into the placed set, and notify the root.
+pub(crate) fn place_reserved(workspace: &Workspace, notify: &Callback<()>) {
+    if let Some(panel) = workspace.take_reserved() {
+        workspace.insert_panel(panel, PanelPhase::Placed);
+        notify.emit(());
+    }
 }
 
 /// Tear down a [`Panel`] already removed from the [`Workspace`]: dispose its

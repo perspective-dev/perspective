@@ -19,23 +19,27 @@ use std::fs;
 use std::path::Path;
 
 use perspective_client::config::*;
-use perspective_client::proto::ViewDimensionsResp as ViewDimensions;
-use perspective_client::virtual_server::Features;
+use perspective_client::proto::{ViewDimensionsResp as ViewDimensions, ViewOnUpdateResp};
+use perspective_client::virtual_server::{AggSpec, Features, WindowAggSpec};
 use perspective_client::{
     ClientInitOptions, ClientMetadata, ColumnMetadata, ColumnWindow, DeleteOptions,
     DescribeVerdict, ExprValidationResult, JoinOptions, JoinType, OnRemoveData, OnUpdateData,
-    OnUpdateMode, OnUpdateOptions, ServerInitOptions, ServerMetadata, SystemInfo, TableInitOptions,
-    TableMetadata, TypedArrayWindow, UpdateOptions, ViewWindow,
+    OnUpdateMode, OnUpdateOptions, RemoveCause, ServerInitOptions, ServerMetadata, SystemInfo,
+    TableInitOptions, TableMetadata, TypedArrayWindow, UpdateOptions, ViewWindow,
 };
 use perspective_typegen::{Bundle, Schema};
 use perspective_viewer::config::{
-    AddPanelOptions, AgentConfigFields, AgentConfigJson, AgentRequestTool, ClientOptions,
+    AddPanelOptions, AgentConfigFields, AgentConfigJson, AgentDocsEntry, AgentDocsFields,
+    AgentRequest, AgentRequestCredentials, AgentRequestMethod, AgentRequestTool, ClientOptions,
     ColumnConfigDefaultsOptions, ColumnConfigDefaultsSlot, CommandLocation, CommandSchema,
-    CommandSchemaOptions, ConfigDefaultsOptions, CustomNumberFormatConfig, DatetimeFormat,
-    DerivedTableConfig, ExportMethod, ExportOptions, GetClientOptions, GetTableOptions,
-    GetViewOptions, Notation, NumberFormatStyle, PanelOptions, PerspectiveHit, PerspectiveHitRef,
-    PluginConfigDefaultsSlot, PluginStaticConfig, RenderTimerStats, ResizeOptions, RestoreOptions,
-    RestoreWorkspaceOptions, SaveWorkspaceOptions, ViewerConfig, ViewerConfigInitial,
+    CommandSchemaOptions, CommandSpec, ConfigDefaultsOptions, CustomNumberFormatConfig,
+    DateFormatModifiers, DatetimeFormat, DerivedTableConfig, ExportMethod, ExportOptions,
+    GetClientOptions, GetTableOptions, GetViewMode, GetViewOptions, GradientStopRgb, Notation,
+    NumberFormatStyle, PanelOptions, PerspectiveCommandContext, PerspectiveCommandEventDetail,
+    PerspectiveCommands, PerspectiveHit, PerspectiveHitRef, PerspectiveHitTest,
+    PerspectiveViewFrame, PluginConfigDefaultsSlot, PluginStaticConfig, RenderTimerStats,
+    ResizeDimensions, ResizeOptions, RestoreOptions, RestoreWorkspaceOptions, Rgb,
+    SaveWorkspaceOptions, SystemRole, TableRef, ViewerConfig, ViewerConfigInitial,
     ViewerConfigUpdate, WorkspaceConfig, WorkspaceConfigUpdate,
 };
 use schemars::generate::SchemaSettings;
@@ -257,6 +261,8 @@ fn js_roots() -> Roots {
         .input::<ColumnType>()
         .output::<ColumnMetadata>()
         .output::<TableMetadata>()
+        .output::<ClientMetadata>()
+        .output::<ServerMetadata>()
         .input::<ClientInitOptions>()
         .input::<ServerInitOptions>()
         .input::<ColumnWindow>()
@@ -273,6 +279,14 @@ fn js_roots() -> Roots {
         .output::<ViewConfig>()
         .input::<ViewConfigUpdate>()
         .input::<ViewWindow>()
+        .input::<AggSpec<'static>>()
+        .input::<Filter>()
+        .input::<JoinType>()
+        .output::<RemoveCause>()
+        .input::<Scalar>()
+        .input::<SortDir>()
+        .output::<ViewOnUpdateResp>()
+        .input::<WindowAggSpec<'static>>()
 }
 
 fn viewer_roots() -> Roots {
@@ -294,7 +308,6 @@ fn viewer_roots() -> Roots {
         .input::<GetClientOptions>()
         .input::<GetViewOptions>()
         .input::<PluginStaticConfig>()
-        .output::<OnUpdateData>()
         .input::<SaveWorkspaceOptions>()
         .input::<ConfigDefaultsOptions>()
         .input::<ColumnConfigDefaultsOptions>()
@@ -313,6 +326,27 @@ fn viewer_roots() -> Roots {
         .input::<NumberFormatStyle>()
         .input::<Notation>()
         .input::<DatetimeFormat>()
+        .output::<DateFormatModifiers>()
+        .output::<Rgb>()
+        .output::<GradientStopRgb>()
+        .input::<CommandSpec>()
+        .output::<PerspectiveViewFrame>()
+        .output::<PerspectiveHitTest>()
+        .output::<PerspectiveCommandContext>()
+        .output::<PerspectiveCommands>()
+        .output::<PerspectiveCommandEventDetail>()
+        .input::<AgentRequest>()
+        .input::<AgentRequestMethod>()
+        .input::<AgentRequestCredentials>()
+        .input::<SystemRole>()
+        .output::<AgentDocsFields>()
+        .output::<AgentDocsEntry>()
+        .input::<GetViewMode>()
+        .input::<ResizeDimensions>()
+        .input::<TableRef>()
+        .input::<Filter>()
+        .input::<FilterTerm>()
+        .input::<FilterReducer>()
 }
 
 fn python_roots() -> Roots {
@@ -357,6 +391,7 @@ fn python_roots() -> Roots {
         .output::<PluginConfigDefaultsSlot>()
         .output::<ColumnConfigDefaultsSlot>()
         .input::<AgentConfigJson>()
+        .input::<AgentRequestTool>()
 }
 
 fn write_typescript(bundle: &Bundle, dir: &Path) -> Result<(), Box<dyn Error>> {

@@ -12,13 +12,12 @@
 
 //! The `agentConfig()` argument's plain data.
 
-use std::collections::{BTreeMap, HashMap};
-use std::str::FromStr;
+use std::collections::HashMap;
 
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::AgentRequestTool;
+use super::JsOf;
 
 /// The plain-data fields of the `agentConfig()` argument.
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -42,7 +41,7 @@ pub struct AgentConfigFields {
     /// The model id sent with each request.
     pub model: Option<String>,
 
-    /// Extra context appended to the agent's built-in instructions.
+    /// Extra context appended to the instructions in `docs`.
     pub system_prompt: Option<String>,
 
     /// Where the instructions are placed, `"system"` when omitted.
@@ -51,9 +50,8 @@ pub struct AgentConfigFields {
     /// The most model turns per `agentPrompt()`, 16 when omitted.
     pub max_turns: Option<usize>,
 
-    /// Access grants limiting the tools the agent is offered, all but
-    /// `execute_code` and `read_data` when omitted.
-    #[schemars(with = "Option<Vec<Entitlement>>")]
+    /// The `entitlement`s whose tools the agent is offered, all but those of
+    /// `opt_in` tools when omitted.
     pub entitlements: Option<Vec<String>>,
 }
 
@@ -74,85 +72,43 @@ pub enum SystemRole {
     User,
 }
 
-/// The `agentConfig()` argument as JSON, without the in-page `engine` and
-/// `execute` tools JavaScript alone can pass.
+/// The `agentConfig()` argument as JSON, without the in-page `engine` only
+/// JavaScript can pass.
 #[derive(schemars::JsonSchema)]
 #[schemars(rename = "AgentConfig")]
 pub struct AgentConfigJson {
     #[serde(flatten)]
     pub fields: AgentConfigFields,
 
-    /// The packaged docs asset as a string or parsed object, or a list of
-    /// `{title?, text}` entries.
+    /// The packaged docs asset as a string or parsed object, whose `tools` are
+    /// all the agent's tools, keyed by name.
     pub docs: Option<Value>,
-
-    /// Host-defined tools offered to the agent alongside its own, keyed by
-    /// name.
-    pub tools: Option<BTreeMap<String, AgentRequestTool>>,
 }
 
-/// Host-grantable access classes (`agentConfig({entitlements})`). A tool
-/// whose entitlement is withheld is neither advertised nor dispatchable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, schemars::JsonSchema)]
-#[schemars(rename = "AgentEntitlement", rename_all = "snake_case")]
-pub enum Entitlement {
-    ReadView,
-    ConfigureView,
-    ManageLayout,
-    ReadDocs,
-    ExecuteCode,
-    #[schemars(skip)]
-    HostTools,
+/// One entry of the corpus `search_docs` searches.
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct AgentDocsEntry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 
-    // TODO(texodus): unused
-    ReadData,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+
+    pub text: String,
 }
 
-impl Entitlement {
-    /// Every entitlement a host can grant by name, in canonical order.
-    pub const ALL: [Self; 6] = [
-        Self::ReadView,
-        Self::ConfigureView,
-        Self::ManageLayout,
-        Self::ReadDocs,
-        Self::ExecuteCode,
-        Self::ReadData,
-    ];
+/// The plain-data fields of the packaged docs asset.
+#[derive(Deserialize, schemars::JsonSchema)]
+pub struct AgentDocsFields {
+    /// The agent's instructions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preamble: Option<String>,
 
-    /// The default grant: everything except code execution and raw data access.
-    pub fn default_set() -> Vec<Self> {
-        vec![
-            Self::ReadView,
-            Self::ConfigureView,
-            Self::ManageLayout,
-            Self::ReadDocs,
-        ]
-    }
+    /// The message added to a turn's final model request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nudge: Option<String>,
 
-    /// The `agentConfig({entitlements})` name of this entitlement.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::ReadView => "read_view",
-            Self::ConfigureView => "configure_view",
-            Self::ManageLayout => "manage_layout",
-            Self::ReadDocs => "read_docs",
-            Self::ExecuteCode => "execute_code",
-            Self::HostTools => "host_tools",
-            Self::ReadData => "read_data",
-        }
-    }
-}
-
-impl FromStr for Entitlement {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|x| x.as_str() == value)
-            .ok_or_else(|| {
-                let valid = Self::ALL.map(|x| x.as_str()).join(", ");
-                format!("Unknown entitlement `{value}` - valid entitlements: {valid}")
-            })
-    }
+    /// The corpus `search_docs` searches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunks: Option<JsOf<Vec<AgentDocsEntry>>>,
 }

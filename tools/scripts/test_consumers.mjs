@@ -226,11 +226,9 @@ function consumer_dependencies() {
 
 function write_exported_types(app) {
     for (const [pkg, typings] of WASM_TYPINGS) {
-        const source = fs.readFileSync(
-            path.join(app, "node_modules", pkg, typings),
-            "utf8",
-        );
-
+        const file = path.join(app, "node_modules", pkg, typings);
+        const source = fs.readFileSync(file, "utf8");
+        const index = "../types/index.d.ts";
         const names = new Set(
             Array.from(
                 source.matchAll(
@@ -239,6 +237,19 @@ function write_exported_types(app) {
                 (match) => match[1],
             ),
         );
+
+        if (source.includes(`export type * from "${index}";`)) {
+            const exported = fs.readFileSync(
+                path.resolve(path.dirname(file), index),
+                "utf8",
+            );
+
+            for (const match of exported.matchAll(
+                /^export type \* from "\.\/(\w+)\.d\.ts";$/gm,
+            )) {
+                names.add(match[1]);
+            }
+        }
 
         if (names.size === 0) {
             throw new Error(`${pkg}/${typings} imports no generated types`);

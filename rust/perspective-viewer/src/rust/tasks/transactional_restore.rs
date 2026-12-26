@@ -24,7 +24,7 @@ use crate::config::{OptionalUpdate, SettingsUpdate, ViewerConfigUpdate, ViewerVi
 use crate::presentation::Presentation;
 use crate::renderer::{
     PluginRef, PreparedRenderer, Renderer, RendererState, ValidatedColumnsConfig,
-    ValidatedPluginConfig,
+    ValidatedPluginConfig, replace_bucket,
 };
 use crate::session::{
     BindPlan, BindingEffects, OverlayClause, PanelState, PreparedView, Session, ViewDefaults,
@@ -91,7 +91,8 @@ pub(crate) struct Effects {
     settings: SettingsUpdate,
 }
 
-/// Every fallible and asynchronous part of a restore of what `draft` leaves.
+/// Every fallible and asynchronous part of a restore of what `draft` leaves,
+/// which `replaces` its plugin and column settings or merges into them.
 pub(crate) async fn prepare(
     session: &Session,
     renderer: &Renderer,
@@ -99,6 +100,7 @@ pub(crate) async fn prepare(
     plan: BindPlan,
     overlay: Option<Rc<Vec<OverlayClause>>>,
     update: ViewerConfigUpdate,
+    replaces: bool,
 ) -> ApiResult<Prepared> {
     let ViewerConfigUpdate {
         plugin,
@@ -125,8 +127,15 @@ pub(crate) async fn prepare(
     let view = session
         .prepare_view(&draft.panel, plan, view_config, defaults, overlay)
         .await?;
-    let (plugin_config, columns_config) = renderer.prepare_buckets(
-        &draft.renderer,
+    let name = &target.static_config.name;
+    let merged_into = if replaces {
+        Rc::new(draft.renderer.with_bucket(name, Default::default()))
+    } else {
+        draft.renderer.clone()
+    };
+
+    let (mut plugin_config, mut columns_config) = renderer.prepare_buckets(
+        &merged_into,
         &target,
         session,
         draft.panel.bound().map(|bound| &*bound.metadata),
@@ -136,6 +145,11 @@ pub(crate) async fn prepare(
         plugin_config,
         columns_config,
     )?;
+
+    if replaces {
+        let bucket = draft.renderer.bucket(name);
+        replace_bucket(bucket, &mut plugin_config, &mut columns_config);
+    }
 
     let panel_theme = match &theme {
         OptionalUpdate::Update(theme) => Some(Some(theme.clone())),
@@ -259,7 +273,7 @@ pub(crate) async fn commit_and_render_locked(
     };
 
     run_locked(guard, session.clone(), renderer.clone(), RunSpec {
-        origin: RunOrigin::Public,
+        origin: RunOrigin::Public { force: true },
         commit: RunCommit::Deferred(commit),
         presentation: None,
     })
@@ -311,7 +325,16 @@ pub(crate) async fn restore_in_place(
     update: ViewerConfigUpdate,
 ) -> ApiResult<()> {
     let draft = Draft::new(session, renderer);
-    let prepared = prepare(session, renderer, &draft, BindPlan::Keep, None, update).await?;
+    let prepared = prepare(
+        session,
+        renderer,
+        &draft,
+        BindPlan::Keep,
+        None,
+        update,
+        false,
+    )
+    .await?;
     commit_and_render(session, renderer, presentation, origin, vec![prepared])
         .await
         .result

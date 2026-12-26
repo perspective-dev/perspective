@@ -16,16 +16,7 @@ use perspective_js::utils::*;
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
-use crate::config::{PerspectiveHit, PerspectiveHitKind, PerspectiveHitRef};
-
-/// The frame's coordinates and column identities, read once per resolution.
-#[derive(Deserialize)]
-struct FrameMeta {
-    start_row: u32,
-    start_col: u32,
-    paths: Vec<String>,
-    column_paths: Vec<Vec<Scalar>>,
-}
+use crate::config::{PerspectiveHit, PerspectiveHitKind, PerspectiveHitRef, PerspectiveViewFrame};
 
 /// A row's `__ID__` cell, which wraps a composite index's key tuple in a
 /// one-element array.
@@ -36,25 +27,18 @@ enum RowId {
     Composite((Vec<Scalar>,)),
 }
 
-/// A plugin's viewport read, the source of every hit resolved against it.
-pub struct ViewFrame {
-    meta: FrameMeta,
-    data: JsValue,
-}
-
-impl ViewFrame {
-    pub fn new(frame: &JsValue) -> ApiResult<Self> {
-        let meta: FrameMeta = frame.into_serde_ext()?;
-        let data = js_sys::Reflect::get(frame, &"data".into())?;
-        if !data.is_object() {
-            return Err(ApiError::new("`frame.data` must be an object"));
+impl PerspectiveViewFrame {
+    /// Fail unless `data` is an object to read columns from.
+    pub fn validate(self) -> ApiResult<Self> {
+        if self.data.value().is_object() {
+            Ok(self)
+        } else {
+            Err(ApiError::new("`frame.data` must be an object"))
         }
-
-        Ok(Self { meta, data })
     }
 
     fn cell(&self, key: &str, i: u32) -> ApiResult<JsValue> {
-        let column = js_sys::Reflect::get(&self.data, &key.into())?;
+        let column = js_sys::Reflect::get(self.data.value(), &key.into())?;
         if column.is_undefined() || column.is_null() {
             return Ok(JsValue::UNDEFINED);
         }
@@ -92,17 +76,17 @@ impl ViewFrame {
     }
 
     fn row_offset(&self, y: u32) -> ApiResult<u32> {
-        y.checked_sub(self.meta.start_row)
+        y.checked_sub(self.start_row)
             .ok_or_else(|| ApiError::new(format!("Row {y} is outside the frame")))
     }
 
     fn col_offset(&self, x: u32) -> ApiResult<usize> {
         let i = x
-            .checked_sub(self.meta.start_col)
+            .checked_sub(self.start_col)
             .ok_or_else(|| ApiError::new(format!("Column {x} is outside the frame")))?
             as usize;
 
-        if i >= self.meta.paths.len() {
+        if i >= self.paths.len() {
             return Err(ApiError::new(format!("Column {x} is outside the frame")));
         }
 
@@ -123,7 +107,7 @@ fn key_filter(column: &str, value: &Scalar) -> Filter {
 pub fn resolve_hit(
     config: &ViewConfig,
     index: Option<&TableIndex>,
-    frame: &ViewFrame,
+    frame: &PerspectiveViewFrame,
     hit_ref: &PerspectiveHitRef,
 ) -> ApiResult<PerspectiveHit> {
     let kind = match (hit_ref.y, hit_ref.x) {
@@ -158,7 +142,7 @@ pub fn resolve_hit(
     let mut value = None;
     if let Some(x) = hit_ref.x {
         let i = frame.col_offset(x)?;
-        let levels = &frame.meta.column_paths;
+        let levels = &frame.column_paths;
         let n_split = config.split_by.len().min(levels.len().saturating_sub(1));
         for (level, split) in levels.iter().zip(config.split_by.iter()).take(n_split) {
             match level.get(i) {
@@ -178,7 +162,7 @@ pub fn resolve_hit(
         }
 
         if let Some(y) = hit_ref.y {
-            value = frame.scalar(&frame.meta.paths[i], frame.row_offset(y)?)?;
+            value = frame.scalar(&frame.paths[i], frame.row_offset(y)?)?;
         }
     }
 

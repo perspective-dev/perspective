@@ -26,55 +26,33 @@ await perspective_viewer.init({
     viewer: fetch(CLIENT_WASM),
 });
 
-import * as psp from "@perspective-dev/client";
 import type * as pspViewer from "@perspective-dev/viewer";
 
 // @ts-ignore
 import SUPERSTORE_ARROW from "superstore-arrow/superstore.lz4.arrow?url";
 
 import * as React from "react";
-import {
-    PerspectiveViewer,
-} from "@perspective-dev/react";
+import { PerspectiveViewer } from "@perspective-dev/react";
 
 import "@perspective-dev/viewer/dist/css/themes.css";
 import "./index.css";
 
 const WORKER = await perspective.worker();
 
-async function createNewSuperstoreTable(): Promise<psp.Table> {
-    const req = fetch(SUPERSTORE_ARROW);
-    const resp = await req;
-    const buffer = await resp.arrayBuffer();
-    return await WORKER.table(buffer);
-}
+const RESPONSE = await fetch(SUPERSTORE_ARROW);
+await WORKER.table(await RESPONSE.arrayBuffer(), { name: "superstore" });
 
-const CONFIG: pspViewer.ViewerConfigUpdate = {
-    group_by: ["State"],
+const CONFIG: pspViewer.WorkspaceConfigUpdate = {
+    panels: { one: { table: "superstore" } },
 };
 
-interface ToolbarState {
-    mounted: boolean;
-    table?: Promise<psp.Table>;
-    config: pspViewer.ViewerConfigUpdate;
-}
+const GROUPED_CONFIG: pspViewer.WorkspaceConfigUpdate = {
+    panels: { one: { table: "superstore", group_by: ["State"] } },
+};
 
 export const App: React.FC = () => {
-    const [state, setState] = React.useState<ToolbarState>(() => ({
-        mounted: true,
-        table: createNewSuperstoreTable(),
-        config: { ...CONFIG },
-    }));
-
-    React.useEffect(() => {
-        return () => {
-            state.table?.then((table) => table?.delete({ lazy: true }));
-        };
-    }, []);
-
-    const onConfigUpdate = (config: pspViewer.ViewerConfigUpdate) => {
-        console.log("Config Update Event", config);
-        setState({ ...state, config });
+    const onPanelUpdate = (config: pspViewer.ViewerConfigUpdate) => {
+        console.log("Panel Update Event", config);
     };
 
     const onClick = (detail: pspViewer.PerspectiveClickEventDetail) => {
@@ -87,18 +65,14 @@ export const App: React.FC = () => {
 
     return (
         <div className="container">
-            {state.mounted && (
-                <>
-                    <PerspectiveViewer table={state.table} />
-                    <PerspectiveViewer
-                        table={state.table}
-                        config={state.config}
-                        onClick={onClick}
-                        onSelect={onSelect}
-                        onConfigUpdate={onConfigUpdate}
-                    />
-                </>
-            )}
+            <PerspectiveViewer client={WORKER} config={CONFIG} />
+            <PerspectiveViewer
+                client={WORKER}
+                config={GROUPED_CONFIG}
+                onClick={onClick}
+                onSelect={onSelect}
+                onPanelUpdate={onPanelUpdate}
+            />
         </div>
     );
 };

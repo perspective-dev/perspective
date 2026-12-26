@@ -179,10 +179,7 @@ async fn stream_sse(response: &web_sys::Response, on_delta: OnDelta<'_>) -> ApiR
                 break 'read;
             }
 
-            let chunk: ChatChunk = serde_json::from_str(&payload)
-                .map_err(|x| ApiError::from(format!("Malformed completion chunk: {x}")))?;
-
-            acc.push(chunk);
+            acc.push(ChatChunk::parse(&payload)?);
             let (content, reasoning) = acc.progress();
             on_delta(content, reasoning);
         }
@@ -275,10 +272,7 @@ async fn engine_completion(
             .as_string()
             .ok_or_else(|| ApiError::from("Engine returned an unserializable chunk"))?;
 
-        let chunk: ChatChunk = serde_json::from_str(&text)
-            .map_err(|x| ApiError::from(format!("Malformed completion chunk: {x}")))?;
-
-        acc.push(chunk);
+        acc.push(ChatChunk::parse(&text)?);
         let (content, reasoning) = acc.progress();
         on_delta(content, reasoning);
     }

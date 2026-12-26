@@ -81,6 +81,7 @@ test.beforeEach(async ({ page }) => {
         window["__CALLS__"] = [];
         window["__TOOLS__"] = {
             lookup: {
+                entitlement: "app",
                 description: "Look up a customer by id. Returns name and tier.",
                 parameters: {
                     type: "object",
@@ -105,6 +106,7 @@ test.beforeEach(async ({ page }) => {
                 },
             },
             flaky: {
+                entitlement: "app",
                 description: "Fails on its first call.",
                 execute: (args) => {
                     window["__CALLS__"].push({ args });
@@ -139,19 +141,49 @@ test.beforeEach(async ({ page }) => {
 
 async function configure(page, script, tools) {
     await page.evaluate(
-        ({ script, tools }) => {
-            document.querySelector("perspective-viewer").agentConfig({
+        async ({ script, tools }) => {
+            await document.querySelector("perspective-viewer").agentConfig({
                 name: "webllm",
                 model: "fake-model",
                 engine: window["__MAKE_ENGINE__"](script),
-                tools: Object.fromEntries(
-                    tools.map((x) => [x, window["__TOOLS__"][x]]),
-                ),
+                docs: {
+                    tools: Object.fromEntries(
+                        tools.map((x) => [x, window["__TOOLS__"][x]]),
+                    ),
+                },
             });
         },
         { script, tools },
     );
 }
+
+async function configureTools(page, script, tools, extra = {}) {
+    await page.evaluate(
+        async ({ script, tools, extra }) => {
+            await document.querySelector("perspective-viewer").agentConfig({
+                name: "webllm",
+                model: "fake-model",
+                engine: window["__MAKE_ENGINE__"](script),
+                docs: { tools },
+                ...extra,
+            });
+        },
+        { script, tools, extra },
+    );
+}
+
+function collectWarnings(page) {
+    const warnings = [];
+    page.on("console", (msg) => {
+        if (msg.type() === "warning" && msg.text().includes("`docs`")) {
+            warnings.push(msg.text());
+        }
+    });
+
+    return warnings;
+}
+
+const SKIPPED = "Skipped an agent tool in `docs`: ";
 
 async function prompt(page, text) {
     return await page.evaluate(async (text) => {
@@ -257,54 +289,180 @@ test.describe("llm-agent host tools", () => {
         await expect(chips.nth(1)).not.toHaveClass(/chat-tool-chip-error/);
     });
 
-    test("agentConfig() rejects invalid tools", async ({ page }) => {
-        const errors = await page.evaluate(() => {
+    test("agentConfig() skips invalid tools with a warning", async ({
+        page,
+    }) => {
+        const warnings = collectWarnings(page);
+        const names = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer");
             const execute = () => null;
-            const cases = [
-                {
-                    tools: { set_view_config: { description: "x", execute } },
-                    entitlements: ["read_view"],
-                },
-                { tools: { "has space": { description: "x", execute } } },
-                { tools: { lookup: { description: "x" } } },
-                { tools: { lookup: { execute } } },
-                {
+            await viewer.agentConfig({
+                name: "webllm",
+                engine: window["__MAKE_ENGINE__"]([{ text: "ok" }]),
+                docs: {
                     tools: {
-                        lookup: {
+                        "has space": { description: "x", execute },
+                        no_kind: { description: "x" },
+                        no_description: { execute },
+                        bad_parameters: {
                             description: "x",
                             execute,
                             parameters: { type: "string" },
                         },
+                        bad_entitlement: {
+                            description: "x",
+                            execute,
+                            entitlement: 4,
+                        },
+                        bad_execute: { description: "x", execute: 4 },
+                        valid: { description: "x", execute },
                     },
                 },
-                { tools: [] },
-                { entitlements: ["host_tools"] },
-            ];
+            });
 
-            return cases.map((x) => {
+            await viewer.agentPrompt("hello");
+            return window["__REQUESTS__"][0].tools.map((x) => x.function.name);
+        });
+
+        expect(names).toEqual(["valid"]);
+        expect(warnings).toEqual(
+            [
+                "Invalid tool name `has space` - names are 1-64 letters, digits, `_` or `-`",
+                "Tool `no_kind` must have exactly one of `execute` or `request`",
+                "Tool `no_description`: `description` must be a string",
+                'Tool `bad_parameters`: `parameters` must be a JSON Schema object with `"type": "object"`',
+                "Tool `bad_entitlement`: `entitlement` must be a string",
+                "Tool `bad_execute`: `execute` must be a function or the source of a module that exports one",
+            ].map((x) => `${SKIPPED}${x}`),
+        );
+    });
+
+    test("agentConfig() rejects docs which are not a bundle", async ({
+        page,
+    }) => {
+        const errors = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer");
+            const errors = [];
+            for (const docs of [[{ text: "x" }], { tools: [] }]) {
                 try {
-                    viewer.agentConfig({
+                    await viewer.agentConfig({
                         name: "webllm",
                         engine: window["__MAKE_ENGINE__"]([]),
-                        ...x,
+                        docs,
                     });
 
-                    return null;
+                    errors.push(null);
                 } catch (e) {
-                    return e.message ?? `${e}`;
+                    errors.push(e.message ?? `${e}`);
                 }
-            });
+            }
+
+            return errors;
         });
 
         expect(errors).toEqual([
-            "Tool name `set_view_config` is reserved by a built-in agent tool",
-            "Invalid tool name `has space` - names are 1-64 letters, digits, `_` or `-`",
-            "Tool `lookup` must have exactly one of `execute` or `request`",
-            "Tool `lookup`: `description` must be a string",
-            'Tool `lookup`: `parameters` must be a JSON Schema object with `"type": "object"`',
-            "`tools` must be an object keyed by tool name",
-            "Unknown entitlement `host_tools` - valid entitlements: read_view, configure_view, manage_layout, read_docs, execute_code, read_data",
+            "Failed to load `docs`: `docs` must be an object, not an array - pass entries as its `chunks`, beside the `tools` of the packaged bundle",
+            "Failed to load `docs`: `tools` must be an object keyed by tool name",
+        ]);
+    });
+
+    test("arguments are checked against `parameters`", async ({ page }) => {
+        await configure(
+            page,
+            [
+                { tool: "lookup", args: {} },
+                { tool: "lookup", args: { id: 7 } },
+                { text: "Done." },
+            ],
+            ["lookup"],
+        );
+
+        await prompt(page, "Who is customer 7?");
+        expect(await toolResults(page)).toEqual([
+            { error: "Missing argument `id`" },
+            { error: "Argument `id` must be of type string, not `7`" },
+        ]);
+
+        expect(await page.evaluate(() => window["__CALLS__"])).toEqual([]);
+    });
+
+    test("a string `execute` is imported as a module and shares `state`", async ({
+        page,
+    }) => {
+        const tools = {
+            count: {
+                description: "Counts its calls.",
+                execute: `const next = (state) => (state.count = (state.count ?? 0) + 1);
+export default async ({ by }, { state, docs, closed }) => ({
+    by,
+    count: next(state),
+    docs: Object.keys(docs),
+    closed: closed.aborted,
+});`,
+            },
+            broken: {
+                description: "Exports nothing.",
+                execute: "const x = 1;",
+            },
+        };
+
+        const call = { tool: "count", args: { by: 1 } };
+        await configureTools(
+            page,
+            [call, call, { tool: "broken" }, { text: "Done." }],
+            tools,
+        );
+
+        await prompt(page, "Count");
+        const result = { by: 1, docs: ["tools"], closed: false };
+        expect(await toolResults(page)).toEqual([
+            { ...result, count: 1 },
+            { ...result, count: 2 },
+            { error: "The tool's code does not export a function" },
+        ]);
+
+        await page.evaluate(() => {
+            window["__REQUESTS__"] = [];
+        });
+
+        await configureTools(page, [call, { text: "Done." }], tools);
+        await prompt(page, "Count again");
+        expect(await toolResults(page)).toEqual([{ ...result, count: 3 }]);
+    });
+
+    test("an opt-in tool's entitlement is granted only by name", async ({
+        page,
+    }) => {
+        const warnings = collectWarnings(page);
+        const tool = { description: "x", execute: "export default () => 1;" };
+        const tools = {
+            open: { ...tool, entitlement: "safe" },
+            risky: { ...tool, entitlement: "danger", opt_in: true },
+            always: tool,
+        };
+
+        const offered = async (extra) => {
+            await configureTools(page, [{ text: "ok" }], tools, extra);
+            await prompt(page, "hello");
+            return await page.evaluate(() =>
+                window["__REQUESTS__"].at(-1).tools.map((x) => x.function.name),
+            );
+        };
+
+        expect(await offered({})).toEqual(["open", "always"]);
+        expect(await offered({ entitlements: ["danger"] })).toEqual([
+            "risky",
+            "always",
+        ]);
+
+        expect(warnings).toEqual([]);
+        expect(await offered({ entitlements: ["safe", "typo"] })).toEqual([
+            "open",
+            "always",
+        ]);
+
+        expect(warnings).toEqual([
+            "`agentConfig()` was given entitlements which no tool in `docs` names: typo - available entitlements: safe, danger",
         ]);
     });
 
@@ -322,17 +480,14 @@ test.describe("llm-agent host tools", () => {
         expect(await page.evaluate(() => window["__ABORTED__"])).toBe(true);
     });
 
-    test("the App chip lists the host tools and withholds them", async ({
+    test("a tool's `entitlement` adds a chip which withholds it", async ({
         page,
     }) => {
-        await configure(page, [], []);
+        await configure(page, [], ["stuck"]);
         await openWorkspaceTab(page, "chat");
-        const chip = page.locator(
-            'perspective-viewer .chat-entitlement[data-entitlement="host_tools"]',
-        );
-
+        const chip = page.locator("perspective-viewer .chat-entitlement");
         await expect(
-            page.locator("perspective-viewer .chat-entitlement").first(),
+            page.locator("perspective-viewer #chat_input"),
         ).toBeVisible();
 
         await expect(chip).toHaveCount(0);
@@ -342,8 +497,11 @@ test.describe("llm-agent host tools", () => {
                 { tool: "lookup", args: { id: "7" } },
                 { text: "Could not look it up." },
             ],
-            ["lookup", "flaky"],
+            ["lookup", "flaky", "stuck"],
         );
+
+        await expect(chip).toHaveCount(1);
+        await expect(chip).toHaveAttribute("data-entitlement", "app");
 
         await expect(chip).toHaveAttribute("aria-pressed", "true");
         await expect(chip).toHaveAttribute("title", "lookup, flaky");
@@ -359,9 +517,7 @@ test.describe("llm-agent host tools", () => {
         }));
 
         const names = requests[0].tools.map((x) => x.function.name);
-        expect(names).toContain("get_schema");
-        expect(names).not.toContain("lookup");
-        expect(names).not.toContain("flaky");
+        expect(names).toEqual(["stuck"]);
         expect(JSON.parse(requests[1].messages.at(-1).content)).toEqual({
             error: "Unknown tool `lookup`",
         });
@@ -388,26 +544,9 @@ test.describe("llm-agent host tools", () => {
 
         const requests = await page.evaluate(() => window["__REQUESTS__"]);
         expect(requests.length).toEqual(2);
-        expect(requests[1].messages.map((x) => x.role)).toEqual([
-            "system",
-            "user",
-        ]);
+        expect(requests[1].messages.map((x) => x.role)).toEqual(["user"]);
     });
 });
-
-async function configureTools(page, script, tools) {
-    await page.evaluate(
-        ({ script, tools }) => {
-            document.querySelector("perspective-viewer").agentConfig({
-                name: "webllm",
-                model: "fake-model",
-                engine: window["__MAKE_ENGINE__"](script),
-                tools,
-            });
-        },
-        { script, tools },
-    );
-}
 
 async function toolResults(page) {
     const requests = await page.evaluate(() => window["__REQUESTS__"]);
@@ -639,8 +778,11 @@ test.describe("llm-agent request tools", () => {
         ]);
     });
 
-    test("agentConfig() rejects invalid request tools", async ({ page }) => {
-        const errors = await page.evaluate(() => {
+    test("agentConfig() skips invalid request tools with a warning", async ({
+        page,
+    }) => {
+        const warnings = collectWarnings(page);
+        await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer");
             const parameters = (...names) => ({
                 type: "object",
@@ -681,19 +823,13 @@ test.describe("llm-agent request tools", () => {
                 { request: { url: "/__agent__/x", methd: "POST" } },
             ];
 
-            return cases.map((x) => {
-                try {
-                    viewer.agentConfig({
-                        name: "webllm",
-                        engine: window["__MAKE_ENGINE__"]([]),
-                        tools: { logs: { description: "x", ...x } },
-                    });
-
-                    return null;
-                } catch (e) {
-                    return e.message ?? `${e}`;
-                }
-            });
+            for (const x of cases) {
+                await viewer.agentConfig({
+                    name: "webllm",
+                    engine: window["__MAKE_ENGINE__"]([]),
+                    docs: { tools: { logs: { description: "x", ...x } } },
+                });
+            }
         });
 
         const expressions =
@@ -703,7 +839,11 @@ test.describe("llm-agent request tools", () => {
         const maxLength =
             "expected `maxLength` to be a nonzero integer, negative for unlimited";
 
-        expect(errors).toEqual([
+        expect(
+            warnings
+                .filter((x) => x.startsWith(SKIPPED))
+                .map((x) => x.slice(SKIPPED.length)),
+        ).toEqual([
             "Tool `logs` must have exactly one of `execute` or `request`",
             "Tool `logs` must have exactly one of `execute` or `request`",
             `Tool \`logs\`: unsupported \`url\` expression \`{+a}\` - ${expressions}`,

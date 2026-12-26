@@ -29,10 +29,14 @@ use crate::tasks::*;
 use crate::workspace::{PanelId, Workspace};
 use crate::*;
 
-/// How a [`restore_panel`] call reached the pipeline — the only two genuine
-/// forks between updating a live panel and materializing a freshly-created one.
-pub(crate) enum RestoreMode {
+/// How a [`restore_panel`] call reached the pipeline — the only genuine forks
+/// between updating a live panel and materializing a freshly-created one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RestoreMode {
     Existing,
+
+    /// A live panel, whose plugin and column settings are replaced.
+    Replace,
     Fresh,
 }
 
@@ -142,7 +146,7 @@ pub(crate) type SettingsToggle =
 
 /// Apply a [`ViewerConfigUpdate`] to a single panel and re-draw — the one
 /// pipeline shared by `restorePanel` (an existing panel), `restoreWorkspace`,
-/// and `addPanel` (both fresh panels).
+/// and `addPanel` — updating the plugin when nothing changed only if `force`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn restore_panel(
     session: &Session,
@@ -154,8 +158,12 @@ pub(crate) async fn restore_panel(
     errors: RestoreErrors,
     missing: MissingTable,
     toggle: Option<SettingsToggle>,
+    force: bool,
 ) -> ApiResult<()> {
-    let call = Rc::new(RestoreCall::from(update));
+    let mut call = RestoreCall::from(update);
+    call.force = force;
+    call.replaces = mode == RestoreMode::Replace;
+    let call = Rc::new(call);
     let intent = Rc::new(RestoreIntent {
         calls: RefCell::new(vec![call.clone()]),
         options: (missing, errors, toggle.is_some()),
@@ -181,6 +189,7 @@ pub(crate) async fn restore_panel(
                     }
                 }
 
+                let force = renderer.failure().is_some() || calls.iter().any(|x| x.force);
                 restore_panel_step(
                     &ctx,
                     &session,
@@ -189,7 +198,7 @@ pub(crate) async fn restore_panel(
                     &workspace,
                     mode,
                     Rebind::Replace,
-                    RunOrigin::Public,
+                    RunOrigin::Public { force },
                     &calls,
                     errors,
                     missing,
@@ -217,9 +226,10 @@ async fn prepare_call(
     draft: &mut Draft,
     fresh: bool,
     rebind: Rebind,
-    mut update: ViewerConfigUpdate,
+    call: &RestoreCall,
     missing: MissingTable,
 ) -> ApiResult<bool> {
+    let mut update = call.update.take();
     crate::tasks::resolve_table_ref(workspace, &mut update, missing).await?;
 
     // A derived definition parked in the pending registry is a known-future
@@ -261,7 +271,18 @@ async fn prepare_call(
         .slot_name()
         .map(|id| overlay_for(workspace, &PanelId::from(id)));
 
-    draft.push(prepare(session, renderer, draft, plan, overlay, update).await?);
+    draft.push(
+        prepare(
+            session,
+            renderer,
+            draft,
+            plan,
+            overlay,
+            update,
+            call.replaces,
+        )
+        .await?,
+    );
     Ok(true)
 }
 
@@ -285,9 +306,9 @@ pub(crate) async fn restore_panel_step(
     let fresh = matches!(mode, RestoreMode::Fresh);
     let mut draft = Draft::new(session, renderer);
     for (idx, call) in calls.iter().enumerate() {
-        let (creates, update) = (fresh && idx == 0, call.update.take());
+        let creates = fresh && idx == 0;
         let prepared = prepare_call(
-            ctx, session, renderer, workspace, &mut draft, creates, rebind, update, missing,
+            ctx, session, renderer, workspace, &mut draft, creates, rebind, call, missing,
         );
 
         match prepared.await {

@@ -165,12 +165,16 @@ impl GlobalFilterSet {
         (changed, owners)
     }
 
-    /// `restoreWorkspace`: replace everything with an unattributed set.
-    fn set_restored(&mut self, filters: Vec<Filter>) -> bool {
-        self.with_change(|s| {
-            s.contributions.clear();
-            s.restored = filters;
-        })
+    /// `restoreWorkspace`: replace everything with an unattributed set, if it
+    /// differs, returning the contribution owners like [`Self::clear`].
+    fn set_restored(&mut self, filters: Vec<Filter>) -> (bool, Vec<PanelId>) {
+        if self.flatten() == filters {
+            return (false, Vec::new());
+        }
+
+        let (_, owners) = self.clear();
+        self.restored = filters;
+        (true, owners)
     }
 }
 
@@ -206,16 +210,6 @@ struct PanelEntry {
     panel: Panel,
     phase: PanelPhase,
     master: bool,
-}
-
-#[derive(Default)]
-enum Reservation {
-    #[default]
-    Idle,
-    Pending(Panel),
-    Claimed {
-        has_table: bool,
-    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -417,8 +411,8 @@ struct WorkspaceData {
     /// The session-only join `Table`s this workspace created, by name.
     joins: BTreeMap<String, JoinTable>,
 
-    /// The `load()` reservation slot (see [`Reservation`]).
-    reservation: Reservation,
+    /// The first panel of a `load()` whose payload is not yet known.
+    reservation: Option<Panel>,
 
     /// A layout tree staged by `restoreWorkspace`.
     pending_layout: Option<crate::js::Layout>,
@@ -429,6 +423,9 @@ struct WorkspaceData {
 
     /// Resolves when the last call to take a [`Workspace::turn`] has finished.
     last_turn: Option<Shared<LocalBoxFuture<'static, ()>>>,
+
+    /// Resolves when the last [`Workspace::hold_calls`] has been released.
+    held: Option<Shared<LocalBoxFuture<'static, ()>>>,
 
     /// The `restoreWorkspace()` which took the last [`Workspace::turn`], if
     /// any.
@@ -482,10 +479,11 @@ impl Workspace {
             clients: ClientRegistry::default(),
             derived: DerivedRegistry::default(),
             joins: BTreeMap::new(),
-            reservation: Reservation::Idle,
+            reservation: None,
             pending_layout: None,
             effects: EffectLedger::default(),
             last_turn: None,
+            held: None,
             waiting_restore: None,
             staged_changed: Rc::new(PubSub::default()),
             layout_staged: Rc::new(PubSub::default()),
@@ -501,7 +499,7 @@ impl Workspace {
     /// `load()` is in flight, which is a loading state, not an empty one.
     pub fn is_empty_stage(&self) -> bool {
         let data = self.0.borrow();
-        data.panels.is_empty() && !matches!(data.reservation, Reservation::Pending(_))
+        data.panels.is_empty() && data.reservation.is_none()
     }
 
     /// The element-level stage error, if any (see
@@ -657,12 +655,23 @@ impl Workspace {
         self.0.borrow_mut().waiting_restore = Some(restore);
     }
 
+    /// Make every later [`Self::turn`] wait until the result is dropped, when
+    /// they resume together in call order.
+    pub fn hold_calls(&self) -> oneshot::Sender<()> {
+        let (hold, released) = oneshot::channel();
+        let released = released.map(|_| ()).boxed_local().shared();
+        self.0.borrow_mut().held = Some(released);
+        hold
+    }
+
     /// Wait for the unfinished calls holding a turn, then hold one until the
-    /// result is dropped if this call `blocks` later ones or had to wait.
+    /// result is dropped if this call `blocks` later ones or had to wait for
+    /// one.
     pub fn turn(&self, blocks: bool) -> impl Future<Output = impl Sized + use<>> + use<> {
         let effect = self.effects().guard();
         let data = &mut *self.0.borrow_mut();
         data.waiting_restore = None;
+        let held = data.held.clone();
         let last = &mut data.last_turn;
         let earlier = last.take().filter(|x| x.clone().now_or_never().is_none());
         let turn = (blocks || earlier.is_some()).then(|| {
@@ -673,6 +682,7 @@ impl Workspace {
         });
 
         async move {
+            OptionFuture::from(held).await;
             OptionFuture::from(earlier).await;
             (turn, effect)
         }
@@ -773,9 +783,10 @@ impl Workspace {
         payload
     }
 
-    /// Replace the global filter set.
-    pub fn set_global_filters(&self, filters: Vec<Filter>) {
-        self.mutate_filters(|s| (s.set_restored(filters), ()));
+    /// Replace the global filter set, returning the masters whose selections it
+    /// drops.
+    pub fn set_global_filters(&self, filters: Vec<Filter>) -> Vec<PanelId> {
+        self.mutate_filters(|s| s.set_restored(filters))
     }
 
     /// Replace master `id`'s contribution with a new selection (empty =
@@ -876,7 +887,7 @@ impl Workspace {
         let taken = |id: &str| {
             data.panels.iter().any(|p| p.panel.id.as_str() == id)
                 || data.closing.iter().any(|p| p.id.as_str() == id)
-                || matches!(&data.reservation, Reservation::Pending(p) if p.id.as_str() == id)
+                || data.reservation.iter().any(|p| p.id.as_str() == id)
         };
 
         let mut candidates: Box<dyn Iterator<Item = String>> = match table
@@ -1020,86 +1031,20 @@ impl Workspace {
         self.bindings_changed().emit(());
     }
 
-    /// Hold `panel` in the reservation slot ([`Reservation::Pending`]):
-    /// NOT placed, invisible to every placed-panel consumer, awaiting a
-    /// pending `load()`'s payload classification or an interim claimant.
-    /// Resets any prior claim record — the slot serves one `load()` cycle at
-    /// a time.
+    /// Hold `panel`, the first of a `load()` which has the current
+    /// [`Self::turn`], out of the placed set until its payload is known.
     pub fn reserve_panel(&self, panel: Panel) {
-        let mut data = self.0.borrow_mut();
-        debug_assert!(
-            !matches!(data.reservation, Reservation::Pending(_)),
-            "reservation overwritten while pending — adopt via `reserved_panel` first"
-        );
-
-        data.reservation = Reservation::Pending(panel);
+        self.0.borrow_mut().reservation = Some(panel);
     }
 
-    /// The reservation slot's current occupant (shared handles), without a
-    /// transfer — a second `load()` on a still-empty element adopts the same
-    /// reservation rather than creating a competing one.
+    /// The reserved panel, if any.
     pub fn reserved_panel(&self) -> Option<Panel> {
-        match &self.0.borrow().reservation {
-            Reservation::Pending(panel) => Some(panel.clone()),
-            _ => None,
-        }
+        self.0.borrow().reservation.clone()
     }
 
-    /// CLAIM the reserved panel: transfer it out of the reservation slot into
-    /// the placed set ([`Self::insert_panel`] — auto-activating on an empty
-    /// element), recording `has_table` — whether the claimant carried a
-    /// `table` — atomically with the transfer ([`Reservation::Claimed`]).
-    /// `None` when nothing is pending (no reservation, or the other actor
-    /// transferred first).
-    pub fn claim_reserved(&self, has_table: bool) -> Option<Panel> {
-        let panel = {
-            let mut data = self.0.borrow_mut();
-            match std::mem::take(&mut data.reservation) {
-                Reservation::Pending(panel) => {
-                    data.reservation = Reservation::Claimed { has_table };
-                    Some(panel)
-                },
-                other => {
-                    data.reservation = other;
-                    None
-                },
-            }
-        }?;
-
-        self.insert_panel(panel.clone(), PanelPhase::Placed);
-        Some(panel)
-    }
-
-    /// DISCARD the reserved panel: transfer it out of the reservation slot
-    /// WITHOUT placing it, for disposal (an inert `Client` payload with no
-    /// claimant, or teardown draining). `None` when nothing is pending; a
-    /// claim record is left intact for [`Self::resolve_claim`].
+    /// Take the reserved panel WITHOUT placing it.
     pub fn take_reserved(&self) -> Option<Panel> {
-        let mut data = self.0.borrow_mut();
-        match std::mem::take(&mut data.reservation) {
-            Reservation::Pending(panel) => Some(panel),
-            other => {
-                data.reservation = other;
-                None
-            },
-        }
-    }
-
-    /// ONE-SHOT read of the claim record: `Some(has_table)` if the
-    /// reservation was claimed ([`Reservation::Claimed`]) — resetting the
-    /// slot to [`Reservation::Idle`] — or `None` if no claim happened.
-    /// Consuming closes the stale-flag window the former boolean had —
-    /// `load()`'s inert-`Client` epilogue is the only reader, and reads it
-    /// exactly once (eviction arms on `Some(false)`).
-    pub fn resolve_claim(&self) -> Option<bool> {
-        let mut data = self.0.borrow_mut();
-        match data.reservation {
-            Reservation::Claimed { has_table } => {
-                data.reservation = Reservation::Idle;
-                Some(has_table)
-            },
-            _ => None,
-        }
+        self.0.borrow_mut().reservation.take()
     }
 
     /// Sync every panel renderer's solo (lone-panel) flag with the current

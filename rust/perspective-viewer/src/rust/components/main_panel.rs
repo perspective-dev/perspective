@@ -442,12 +442,7 @@ impl Component for MainPanel {
             event.prevent_default();
             let mouse = event.unchecked_ref::<web_sys::MouseEvent>();
 
-            contextmenu_cb.emit((
-                panel_id,
-                mouse.client_x() as f64,
-                mouse.client_y() as f64,
-                origin,
-            ));
+            contextmenu_cb.emit((panel_id, mouse.client_x(), mouse.client_y(), origin));
         }) as Box<dyn FnMut(web_sys::Event)>);
 
         let pointerdown_cb = ctx.link().callback(MainPanelMsg::PanelPointerDown);

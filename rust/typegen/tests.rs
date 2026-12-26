@@ -72,8 +72,11 @@ fn typescript_reachable_files_only() {
     assert_eq!(files.keys().collect::<Vec<_>>(), [
         "Filter.d.ts",
         "JsonValue.d.ts",
-        "Panel.d.ts"
+        "Panel.d.ts",
+        "index.d.ts"
     ]);
+
+    assert!(files["index.d.ts"].ends_with("\n\nexport type * from \"./Panel.d.ts\";\n"));
 
     assert!(
         files["Filter.d.ts"].contains("export type Filter = [string, \"==\" | \"!=\", JsonValue];")

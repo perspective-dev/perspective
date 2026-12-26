@@ -12,11 +12,12 @@
 
 #![allow(non_snake_case)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use futures::channel::oneshot::channel;
-use futures::future::Either;
+use futures::FutureExt;
+use futures::channel::oneshot::{self, channel};
+use futures::future::{Either, Shared};
 use js_sys::{Array, JsString};
 use perspective_client::config::ViewConfigUpdate;
 use perspective_js::utils::{global, try_from_js_option};
@@ -486,45 +487,73 @@ impl PerspectiveViewerElement {
     /// await viewer.load(table);
     /// ```
     pub fn load(&self, client: JsClientLoad) -> ApiResult<ApiFuture<()>> {
-        let effect = self.workspace.effects().guard();
         let table: JsValue = client.into();
         let promise = table
             .clone()
             .dyn_into::<js_sys::Promise>()
             .unwrap_or_else(|_| js_sys::Promise::resolve(&table));
 
+        let payload = JsFuture::from(promise).shared();
+        if self.workspace.active_panel().is_none()
+            && let Ok(Some(client)) = try_from_js_option::<perspective_js::Client>(table.clone())
+        {
+            let registered = self
+                .workspace
+                .set_default_client(client.get_client().clone());
+
+            return Ok(ApiFuture::new(async { registered }));
+        }
+
+        let mut turn = Box::pin(self.workspace.turn(false));
+        let hold = self.workspace.hold_calls();
+        if let Some(turn) = (&mut turn).now_or_never() {
+            return Ok(self.load_in_turn(table, payload, turn, hold));
+        }
+
+        let this = self.clone();
+        Ok(ApiFuture::new_throttled(async move {
+            let turn = turn.await;
+            let resolved = payload.clone().now_or_never().and_then(Result::ok);
+            this.load_in_turn(resolved.unwrap_or(table), payload, turn, hold)
+                .await
+        }))
+    }
+
+    /// The body of [`Self::load`], holding `turn` until it has finished, and
+    /// `hold` until `payload` is known if there are no panels.
+    fn load_in_turn(
+        &self,
+        table: JsValue,
+        payload: Shared<JsFuture>,
+        turn: impl Sized + 'static,
+        hold: oneshot::Sender<()>,
+    ) -> ApiFuture<()> {
+        let hold = Rc::new(Cell::new(Some(hold)));
         let (panel, notify) = match self.workspace.active_panel() {
-            Some(panel) => (panel, None),
+            Some(panel) => {
+                drop(hold.take());
+                (panel, None)
+            },
             None => {
-                if let Ok(Some(client)) =
-                    try_from_js_option::<perspective_js::Client>(table.clone())
-                {
-                    let registered = self
-                        .workspace
-                        .set_default_client(client.get_client().clone());
+                let id = try_from_js_option::<perspective_js::Table>(table.clone())
+                    .ok()
+                    .flatten()
+                    .map(|x| self.workspace.generate_id(Some(x.get_table().get_name())));
 
-                    return Ok(ApiFuture::new(async { registered }));
-                }
+                create_panel_model(
+                    &self.elem,
+                    &self.presentation,
+                    &self.workspace,
+                    id,
+                    ViewerConfigUpdate::default(),
+                    None,
+                    Placement::Reserved,
+                );
 
-                let panel = self.workspace.reserved_panel().unwrap_or_else(|| {
-                    let id = try_from_js_option::<perspective_js::Table>(table.clone())
-                        .ok()
-                        .flatten()
-                        .map(|x| self.workspace.generate_id(Some(x.get_table().get_name())));
-
-                    create_panel_model(
-                        &self.elem,
-                        &self.presentation,
-                        &self.workspace,
-                        id,
-                        ViewerConfigUpdate::default(),
-                        None,
-                        Placement::Reserved,
-                    );
-                    self.workspace
-                        .reserved_panel()
-                        .expect("just-reserved panel is present")
-                });
+                let panel = self
+                    .workspace
+                    .reserved_panel()
+                    .expect("just-reserved panel is present");
 
                 (panel, Some(self.layout_changed_notify()))
             },
@@ -533,12 +562,6 @@ impl PerspectiveViewerElement {
         let session = panel.session;
         let renderer = panel.renderer;
         clone!(self.workspace);
-        enum Discard {
-            Unclaimed(Panel),
-            Evicted(Panel),
-            Rejected(ApiError, Option<Box<Discard>>),
-        }
-
         let table_known = matches!(
             try_from_js_option::<perspective_js::Table>(table.clone()),
             Ok(Some(_))
@@ -548,17 +571,16 @@ impl PerspectiveViewerElement {
             clone!(session, renderer);
             move |load| {
                 Box::pin(async move {
-                    let _effect = effect;
+                    let _turn = turn;
                     renderer.set_throttle(None);
                     let result = {
-                        clone!(session, renderer, workspace, notify, load);
+                        clone!(session, renderer, workspace, notify, load, hold);
                         renderer
                             .clone()
                             .render_task(|guard| async move {
                                 renderer.stamp_theme(None);
-                                let jstable = JsFuture::from(promise)
-                                    .await
-                                    .map_err(|x| apierror!(TableError(x)))?;
+                                let jstable =
+                                    payload.await.map_err(|x| apierror!(TableError(x)))?;
 
                                 if let Ok(Some(table)) =
                                     try_from_js_option::<perspective_js::Table>(jstable.clone())
@@ -569,12 +591,13 @@ impl PerspectiveViewerElement {
                                     }
 
                                     if let Some(notify) = &notify {
-                                        place_reserved(&workspace, notify, true);
+                                        place_reserved(&workspace, notify);
                                     }
 
                                     let client = table.get_client().await;
                                     let inner_client = client.get_client().clone();
                                     workspace.set_default_client(inner_client.clone())?;
+                                    drop(hold.take());
                                     let name = table.get_name().await;
                                     tracing::debug!(
                                         "Loading {:.0} rows from `Table` {}",
@@ -600,6 +623,10 @@ impl PerspectiveViewerElement {
                                         },
                                     };
 
+                                    if load.is_replaced() {
+                                        return Ok(None);
+                                    }
+
                                     let prepared = crate::tasks::prepare(
                                         &session,
                                         &renderer,
@@ -609,6 +636,7 @@ impl PerspectiveViewerElement {
                                             .slot_name()
                                             .map(|id| overlay_for(&workspace, &PanelId::from(id))),
                                         ViewerConfigUpdate::default(),
+                                        false,
                                     )
                                     .await?;
 
@@ -626,50 +654,13 @@ impl PerspectiveViewerElement {
                                     // table is preserved). Panels bind their
                                     // client lazily at table-resolution
                                     // time (`Workspace::resolve_client_for_table`).
-                                    let owned_window = !load.is_superseded();
-                                    let discard = if owned_window && notify.is_some() {
-                                        match workspace.take_reserved() {
-                                            Some(panel) => Some(Discard::Unclaimed(panel)),
-                                            // The one-shot claim read: a
-                                            // table-less `restore` claimed the
-                                            // reservation, and no
-                                            // table has bound nor is pending —
-                                            // evict the
-                                            // panel `CREATE_REQUIRES_TABLE`
-                                            // forbids.
-                                            None if workspace
-                                                .resolve_claim()
-                                                .is_some_and(|has_table| !has_table)
-                                                && session.get_table().is_none()
-                                                && session.pending_table().is_none() =>
-                                            {
-                                                let evicted = renderer
-                                                    .slot_name()
-                                                    .map(PanelId::from)
-                                                    .and_then(|id| workspace.remove_panel(&id));
+                                    let unused =
+                                        notify.is_some().then(|| workspace.take_reserved());
 
-                                                if evicted.is_some()
-                                                    && let Some(notify) = &notify
-                                                {
-                                                    notify.emit(());
-                                                }
+                                    let registered =
+                                        workspace.set_default_client(client.get_client().clone());
 
-                                                evicted.map(Discard::Evicted)
-                                            },
-                                            None => None,
-                                        }
-                                    } else {
-                                        None
-                                    };
-
-                                    match workspace.set_default_client(client.get_client().clone())
-                                    {
-                                        Ok(()) => Ok(discard),
-                                        Err(error) => Ok(Some(Discard::Rejected(
-                                            error,
-                                            discard.map(Box::new),
-                                        ))),
-                                    }
+                                    Ok(Some((unused.flatten(), registered)))
                                 } else {
                                     Err(ApiError::new("Invalid argument"))
                                 }
@@ -680,28 +671,18 @@ impl PerspectiveViewerElement {
                     match result {
                         Err(e) => {
                             if let Some(notify) = &notify {
-                                place_reserved(&workspace, notify, true);
+                                place_reserved(&workspace, notify);
                             }
 
                             session.set_error(false, e.clone()).await?;
                             Err(e)
                         },
-                        Ok(Some(Discard::Unclaimed(panel))) => {
-                            eject_panel(panel, Disposal::Reject).await?;
-                            Ok(None)
-                        },
-                        Ok(Some(Discard::Evicted(panel))) => {
-                            eject_panel(panel, Disposal::Resolve).await?;
-                            Err(ApiError::new(CREATE_REQUIRES_TABLE))
-                        },
-                        Ok(Some(Discard::Rejected(error, discard))) => {
-                            if let Some(Discard::Unclaimed(panel) | Discard::Evicted(panel)) =
-                                discard.map(|x| *x)
-                            {
+                        Ok(Some((unused, registered))) => {
+                            if let Some(panel) = unused {
                                 eject_panel(panel, Disposal::Reject).await?;
                             }
 
-                            Err(error)
+                            registered.map(|()| None)
                         },
                         Ok(None) => Ok(None),
                     }
@@ -709,13 +690,9 @@ impl PerspectiveViewerElement {
             }
         });
 
-        // The table-less eviction above leaves the element empty; surface its
-        // rejection on the empty-state status indicator.
         let stage = self.workspace.clone();
         let settle = ticket.settle();
-        Ok(ApiFuture::new_throttled(async move {
-            stage.surface_stage_error(settle.await)
-        }))
+        ApiFuture::new_throttled(async move { stage.surface_stage_error(settle.await) })
     }
 
     /// Delete all internal [`View`]s and all associated state, rendering this
@@ -742,7 +719,7 @@ impl PerspectiveViewerElement {
     pub fn delete(self) -> ApiFuture<()> {
         self.presentation.set_command_schema(None, vec![]);
         #[cfg(feature = "llm-agent")]
-        self.presentation.agent.sandbox().stop_all();
+        self.presentation.agent.tool_state().close();
         let subs = self.workspace.take_table_subs();
         let teardown = delete_all(&self.workspace, &self.root);
         ApiFuture::new(async move {
@@ -892,8 +869,8 @@ impl PerspectiveViewerElement {
         })
     }
 
-    /// Get the underlying [`Table`] for this viewer (as passed to
-    /// [`PerspectiveViewerElement::load`] or as the `table` field to
+    /// Get the underlying [`Table`] for the active or specified panel (as
+    /// passed to [`PerspectiveViewerElement::load`] or as the `table` field to
     /// [`PerspectiveViewerElement::restore`]).
     ///
     /// # Arguments
@@ -936,7 +913,9 @@ impl PerspectiveViewerElement {
 
     /// Get the underlying [`Client`] for this viewer (as passed to, or
     /// associated with the [`Table`] passed to,
-    /// [`PerspectiveViewerElement::load`]).
+    /// [`PerspectiveViewerElement::load`]). Without `options.panel`, this is
+    /// the active panel's [`Client`], or the first one loaded when there are no
+    /// panels.
     ///
     /// # Arguments
     ///
@@ -960,6 +939,13 @@ impl PerspectiveViewerElement {
                 wait: wait_for_client,
                 panel: name,
             } = parse_options(options)?;
+            if name.is_none()
+                && this.workspace.active_panel().is_none()
+                && let Some(client) = this.workspace.default_client()
+            {
+                return Ok(client.into());
+            }
+
             let panel = this.resolve_panel(name)?;
             if !wait_for_client.unwrap_or_default()
                 && let Some(ctx) = panel.renderer.render_context()
@@ -1070,9 +1056,8 @@ impl PerspectiveViewerElement {
     /// `table`, the patch has no data arrival path. In particular, on an
     /// element with zero panels every `restore` must carry a `table`.
     ///
-    /// On an empty element with a pending [`Self::load`] whose payload is not
-    /// yet classified, the active-target form (no `panel`) instead claims and
-    /// restores into that load's reserved first panel — see [`Self::load`].
+    /// On an empty element with a pending [`Self::load`], this applies once
+    /// that load has finished.
     ///
     /// This restores a SINGLE panel; a workspace config (with a `panels`
     /// map) must be applied via [`Self::restoreWorkspace`] — its `panels` /
@@ -1096,6 +1081,8 @@ impl PerspectiveViewerElement {
     /// - `options.wait_for_table` - when `true`, a `table` no loaded client
     ///   hosts yet leaves the panel empty and pending until the table is
     ///   created, instead of the default error.
+    /// - `options.force` - when `true`, the panel's plugin is updated even if
+    ///   the config changes nothing, instead of the default no-op.
     ///
     /// # JavaScript Examples
     ///
@@ -1137,21 +1124,31 @@ impl PerspectiveViewerElement {
 
         let request = options.and_then(|options| {
             let missing = MissingTable::from_wait(options.wait_for_table);
-            Ok((options.panel, missing, ViewerConfigUpdate::decode(&update)?))
+            let force = options.force.unwrap_or_default();
+            let update = ViewerConfigUpdate::decode(&update)?;
+            Ok((options.panel, missing, force, update))
         });
 
-        let joined = request.as_ref().ok().and_then(|(name, missing, update)| {
-            let waiting = workspace.waiting_restore()?;
-            waiting.join((*missing, errors), name.as_deref()?, update)
-        });
+        let joined = request
+            .as_ref()
+            .ok()
+            .and_then(|(name, missing, force, update)| {
+                let waiting = workspace.waiting_restore()?;
+                waiting.join((*missing, errors), name.as_deref()?, update, *force)
+            });
 
         let turn = match joined {
             Some(result) => Either::Left(result),
             None => Either::Right(workspace.turn(false)),
         };
 
+        let hold = request
+            .as_ref()
+            .is_ok_and(|(.., update)| !update.table.is_missing())
+            .then(|| workspace.hold_calls());
+
         let restore = async move {
-            let (name, missing, mut update) = request?;
+            let (name, missing, force, mut update) = request?;
             let _turn = match turn {
                 Either::Left(result) => return result.await,
                 Either::Right(turn) => turn.await,
@@ -1168,7 +1165,6 @@ impl PerspectiveViewerElement {
             let settings = update.settings.clone();
             enum Target {
                 Existing(Panel),
-                Claimed(Panel),
                 Create(Box<ViewerConfigInitial>),
             }
 
@@ -1177,20 +1173,10 @@ impl PerspectiveViewerElement {
             let target = match this.workspace.panel_or_active(id.as_ref()) {
                 // An existing (or the active) panel — update it in place.
                 Some(panel) => Target::Existing(panel),
-                None => {
-                    let has_table = matches!(&update.table, OptionalUpdate::Update(_));
-                    match id
-                        .is_none()
-                        .then(|| place_reserved(&this.workspace, &notify, has_table))
-                        .flatten()
-                    {
-                        Some(panel) => Target::Claimed(panel),
-                        None => Target::Create(Box::new(
-                            ViewerConfigInitial::try_from(std::mem::take(&mut update))
-                                .map_err(ApiError::new)?,
-                        )),
-                    }
-                },
+                None => Target::Create(Box::new(
+                    ViewerConfigInitial::try_from(std::mem::take(&mut update))
+                        .map_err(ApiError::new)?,
+                )),
             };
 
             let settings_toggle: SettingsToggle = {
@@ -1213,7 +1199,8 @@ impl PerspectiveViewerElement {
             };
 
             match target {
-                Target::Existing(panel) | Target::Claimed(panel) => {
+                Target::Existing(panel) => {
+                    drop(hold);
                     restore_panel(
                         &panel.session,
                         &panel.renderer,
@@ -1224,6 +1211,7 @@ impl PerspectiveViewerElement {
                         errors,
                         missing,
                         Some(settings_toggle),
+                        force,
                     )
                     .await
                 },
@@ -1232,6 +1220,7 @@ impl PerspectiveViewerElement {
                         settings_toggle(settings).await?;
                     }
 
+                    drop(hold);
                     create_panel(
                         &this.elem,
                         &this.presentation,
@@ -1265,13 +1254,16 @@ impl PerspectiveViewerElement {
     ///
     /// # Arguments
     ///
-    /// - `update` - The workspace config update: a [`Self::saveWorkspace`]
-    ///   token replaces every panel (`panels` is the whole set), while a token
-    ///   without `panels` keeps them and `layout`, `active` and `masters` name
-    ///   them by their existing ids.
+    /// - `update` - The workspace config update. `panels` is the whole set of
+    ///   panels: one whose id and `table` match an existing panel updates it in
+    ///   place, resetting the fields it omits, and any other is created or
+    ///   removed. Without `panels` every panel is kept, and `layout`, `active`
+    ///   and `masters` name them by their existing ids.
     /// - `options.wait_for_table` - when `true`, a panel whose `table` no
     ///   loaded client hosts yet is created empty and pending until the table
     ///   is created, instead of the default error.
+    /// - `options.force` - when `true`, every visible panel's plugin is updated
+    ///   even if the config changes nothing, instead of the default no-op.
     ///
     /// # JavaScript Examples
     ///
@@ -1294,7 +1286,8 @@ impl PerspectiveViewerElement {
         let restore = parse_options(options).and_then(|options: RestoreWorkspaceOptions| {
             let missing = MissingTable::from_wait(options.wait_for_table);
             let update = WorkspaceConfigUpdate::decode(&update)?;
-            restore_workspace(&self.host(), update, missing, RestoreErrors::Publish)
+            let force = options.force.unwrap_or_default();
+            restore_workspace(&self.host(), update, missing, RestoreErrors::Publish, force)
         });
 
         ApiFuture::new(noting_saved_version(saved, async move {
@@ -2382,7 +2375,7 @@ impl PerspectiveViewerElement {
     ///
     /// Throws on an invalid `config`. Otherwise the agent is configured
     /// immediately, and the returned `Promise` resolves once `config.docs`
-    /// (if any) has loaded, rejecting if it fails to.
+    /// (if any, and not a function) has loaded, rejecting if it fails to.
     ///
     /// The agent core is provider-agnostic: one OpenAI-chat-completions
     /// protocol over primitive connection fields. Exactly one of
@@ -2402,34 +2395,32 @@ impl PerspectiveViewerElement {
     ///   engines generally answer with whatever model is loaded.
     /// - `config.name` - cosmetic label for the chat badge (presets set this).
     /// - `config.systemPrompt` - extra system-prompt context appended to the
-    ///   agent's built-in instructions.
+    ///   instructions in `config.docs`.
     /// - `config.maxTurns` - max model turns (tool-call rounds + the final
     ///   answer) per `prompt()` call. Defaults to 16.
-    /// - `config.docs` - the agent metadata bundle, which supplies the
-    ///   `search_docs` corpus and the rich tool parameter schemas: the packaged
-    ///   `dist/docs/perspective-docs.json` asset as a parsed object (`import
-    ///   docs from "…json" with { type: "json" }`), a `fetch()` `Response`, an
-    ///   `ArrayBuffer`, a JSON string, or a `Promise` of any of those — and/or
-    ///   an inline array of `{title?, text}` entries for host data definitions.
-    ///   Omitted, `search_docs` searches an empty corpus and the parameter
-    ///   schemas degrade to permissive objects.
+    /// - `config.docs` - the agent's instructions, all of its tools and the
+    ///   corpus they search: the packaged `dist/docs/perspective-docs.json` in
+    ///   any fetchable form (string, `ArrayBuffer`, `Response`, parsed object,
+    ///   or a `Promise` of any of these), or a function returning one, which is
+    ///   called when the chat panel first opens or a prompt is first sent. Edit
+    ///   the parsed object's `tools` to add, replace or remove tools, each an
+    ///   `AgentTool` keyed by name. Its `execute` functions are code this page
+    ///   runs, so load it only from a source you would load a script from.
+    ///   Omitted, `agentConfig()` logs a warning and the agent runs without
+    ///   instructions or tools.
     /// - `config.systemRole` - where the preamble (plus `systemPrompt`) is
     ///   placed: `"system"` (default) or `"user"`. Some engines refuse a system
     ///   message alongside `tools` because they substitute their own — WebLLM's
     ///   Hermes function calling throws `CustomSystemPromptError` on ANY system
     ///   message — and those need `"user"`, which folds the same text into the
     ///   opening user turn.
-    /// - `config.entitlements` - access grants limiting which tools the agent
-    ///   is offered (and may call): any of `"read_view"`, `"configure_view"`,
-    ///   `"manage_layout"`, `"read_docs"`, `"execute_code"`, `"read_data"`.
-    ///   Omitted, all but `"execute_code"` and `"read_data"` are granted;
-    ///   `["read_view", "read_docs"]` yields a read-only agent. Users may
-    ///   switch granted entitlements off from the chat panel, never on. Host
-    ///   tools are granted by registering them in `config.tools`.
-    /// - `config.tools` - host-defined tools offered to the agent alongside its
-    ///   own, an `AgentTools` object keyed by tool name, each calling an
-    ///   `execute` function or fetching a `request` URL template filled with
-    ///   the model's arguments.
+    /// - `config.entitlements` - the `entitlement`s, as named by the tools in
+    ///   `config.docs`, whose tools the agent is offered (and may call). A tool
+    ///   without an `entitlement` is always offered. Omitted, all are granted
+    ///   except those of `opt_in` tools, which in the packaged bundle is
+    ///   `"execute_code"`; `["read_view", "read_docs"]` yields a read-only
+    ///   agent. Users may switch granted entitlements off from the chat panel,
+    ///   never on.
     ///
     /// # JavaScript Examples
     ///
@@ -2449,6 +2440,10 @@ impl PerspectiveViewerElement {
         let runtime = AgentRuntime::new(&config, self.clone())?;
         let agent = self.presentation.agent.clone();
         agent.configure(runtime);
+        if agent.has_deferred_docs() {
+            return Ok(ApiFuture::new(async { Ok(()) }));
+        }
+
         Ok(ApiFuture::new(async move { agent.load_docs().await }))
     }
 

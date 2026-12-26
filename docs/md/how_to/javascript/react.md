@@ -10,30 +10,55 @@ Before trying this example, please take a look at
 
 A simple example using the `PerspectiveViewer` component:
 
-```typescript
-import React, { useCallback, useEffect, useRef } from "react";
-import {
-    PerspectiveViewer,
-} from "@perspective-dev/react";
+```tsx
+import * as React from "react";
+import { PerspectiveViewer } from "@perspective-dev/react";
 import perspective from "@perspective-dev/client";
 
-function App() {
-    const worker = useRef(null);
+const worker = await perspective.worker();
+const response = await fetch("data.arrow");
+await worker.table(await response.arrayBuffer(), { name: "my_table" });
 
-    useEffect(() => {
-        (async () => {
-            worker.current = await perspective.worker();
-            const resp = await fetch("data.arrow");
-            const arrow = await resp.arrayBuffer();
-            await worker.current.table(arrow, { name: "my_table" });
-        })();
-    }, []);
+const App: React.FC = () => (
+    <PerspectiveViewer
+        client={worker}
+        config={{
+            panels: {
+                sales: {
+                    table: "my_table",
+                    group_by: ["State"],
+                    columns: ["Sales"],
+                },
+            },
+        }}
+    />
+);
+```
 
-    return (
-            <PerspectiveViewer
-                client={worker.current}
-                config={{group_by: ["State"], columns: ["Sales"]}}
-            />
-    );
-}
+`client` is forwarded to the element's `load()` method and `config` to
+`restoreWorkspace()`, each when it changes.
+
+## Saving the user's changes
+
+`onWorkspaceUpdate` is called with the element after any change its
+`saveWorkspace()` method reflects:
+
+```tsx
+import type { HTMLPerspectiveViewerElement } from "@perspective-dev/viewer";
+
+const saveWorkspace = async (viewer: HTMLPerspectiveViewerElement) => {
+    const config = await viewer.saveWorkspace();
+    localStorage.setItem("workspace", JSON.stringify(config));
+};
+
+const saved = localStorage.getItem("workspace");
+const CONFIG = saved ? JSON.parse(saved) : DEFAULT_CONFIG;
+
+const App: React.FC = () => (
+    <PerspectiveViewer
+        client={worker}
+        config={CONFIG}
+        onWorkspaceUpdate={saveWorkspace}
+    />
+);
 ```

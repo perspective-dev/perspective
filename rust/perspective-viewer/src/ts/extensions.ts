@@ -26,24 +26,15 @@ import type { PluginUtils } from "./plugin_utils/index.ts";
 export { PerspectiveSelectDetail } from "./select-detail.ts";
 export type {
     AgentConfig,
-    AgentDocsEntry,
+    AgentDocs,
     AgentDocsSource,
     AgentFunctionTool,
     AgentTool,
     AgentToolContext,
     AgentTools,
-    PerspectiveCommandContext,
-    PerspectiveCommandEventDetail,
     PerspectiveCommandLocation,
     PerspectiveCommandSchema,
-    PerspectiveCommands,
-    PerspectiveHitTest,
-    PerspectiveViewFrame,
 } from "../../dist/wasm/perspective-viewer.js";
-export type { CommandLocation } from "../../dist/types/CommandLocation.d.ts";
-export type { CommandSchemaOptions } from "../../dist/types/CommandSchemaOptions.d.ts";
-export type { PerspectiveHit } from "../../dist/types/PerspectiveHit.d.ts";
-export type { PerspectiveHitRef } from "../../dist/types/PerspectiveHitRef.d.ts";
 
 // DOM extensions
 

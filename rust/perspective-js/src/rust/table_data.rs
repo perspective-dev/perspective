@@ -27,7 +27,7 @@ trait VecStringColumnTypeExt {
 
 impl VecStringColumnTypeExt for Vec<(String, ColumnType)> {
     fn from_js_value(value: &JsValue) -> ApiResult<Vec<(String, ColumnType)>> {
-        Ok(Object::keys(value.unchecked_ref())
+        Ok(Object::keys(value.unchecked_ref::<Object>())
             .iter()
             .map(|x| -> Result<_, JsValue> {
                 let key = x.as_string().expect("Not string??");
@@ -61,14 +61,14 @@ impl TableDataExt for TableData {
             Ok(TableData::View(view.0))
         } else if value.is_instance_of::<Object>() {
             let all_strings = || {
-                Object::values(value.unchecked_ref())
+                Object::values(value.unchecked_ref::<Object>())
                     .to_vec()
                     .iter()
                     .all(|x| x.is_string())
             };
 
             let all_arrays = || {
-                Object::values(value.unchecked_ref())
+                Object::values(value.unchecked_ref::<Object>())
                     .to_vec()
                     .iter()
                     .all(|x| x.is_instance_of::<Array>())

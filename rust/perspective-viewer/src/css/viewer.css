@@ -923,46 +923,8 @@
         border-style: solid;
     }
 
-    .chat-entitlement[data-entitlement="read_view"]:before {
-        content: var(
-            --psp-label--chat-entitlement--read-view--content,
-            var(--psp-missing)
-        );
-    }
-
-    .chat-entitlement[data-entitlement="configure_view"]:before {
-        content: var(
-            --psp-label--chat-entitlement--configure-view--content,
-            var(--psp-missing)
-        );
-    }
-
-    .chat-entitlement[data-entitlement="manage_layout"]:before {
-        content: var(
-            --psp-label--chat-entitlement--manage-layout--content,
-            var(--psp-missing)
-        );
-    }
-
-    .chat-entitlement[data-entitlement="read_docs"]:before {
-        content: var(
-            --psp-label--chat-entitlement--read-docs--content,
-            var(--psp-missing)
-        );
-    }
-
-    .chat-entitlement[data-entitlement="execute_code"]:before {
-        content: var(
-            --psp-label--chat-entitlement--execute-code--content,
-            var(--psp-missing)
-        );
-    }
-
-    .chat-entitlement[data-entitlement="host_tools"]:before {
-        content: var(
-            --psp-label--chat-entitlement--host-tools--content,
-            var(--psp-missing)
-        );
+    .chat-entitlement:before {
+        content: var(--chat-entitlement--content);
     }
 
     #chat_header {
