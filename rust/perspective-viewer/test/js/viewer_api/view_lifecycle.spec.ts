@@ -74,10 +74,10 @@ test.describe("View Lifecycle", () => {
             await viewer.restore({ table: "A", plugin: "pause-plugin" });
             is_paused = true;
 
-            // Change in 4.1.0 - empty restore now does not render
-            const restore_task = viewer.restore({
-                plugin: "pause-plugin",
-            });
+            const restore_task = viewer.restore(
+                { plugin: "pause-plugin" },
+                { force: true },
+            );
 
             while (!resolve) {
                 await new Promise((x) => setTimeout(x, 0));

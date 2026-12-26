@@ -23,6 +23,7 @@ use perspective_js::utils::{ApiResult, JsValueSerdeExt};
 use wasm_bindgen::prelude::*;
 use web_sys::*;
 
+use crate::config::PerspectiveCommandEventDetail;
 use crate::js::JsPerspectiveViewerPlugin;
 use crate::presentation::Presentation;
 use crate::queries::get_viewer_config;
@@ -96,9 +97,11 @@ fn annotate_panel(detail: &JsValue, renderer: &Renderer) {
 /// Dispatch `perspective-command` on `elem` for the app command `key` picked
 /// against `context`.
 fn dispatch_command(elem: &HtmlElement, key: &str, context: &JsValue) -> ApiResult<()> {
-    let detail = js_sys::Object::new();
-    js_sys::Reflect::set(&detail, &"key".into(), &key.into())?;
-    js_sys::Reflect::set(&detail, &"context".into(), context)?;
+    let detail = JsValue::from_serde_ext(&PerspectiveCommandEventDetail {
+        key: key.to_owned(),
+        context: context.clone().into(),
+    })?;
+
     let event_init = web_sys::CustomEventInit::new();
     event_init.set_detail(&detail);
     event_init.set_bubbles(true);

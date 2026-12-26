@@ -211,7 +211,8 @@ pub fn multi_stop_gradient_selector(props: &MultiStopGradientProps) -> Html {
                 return;
             };
 
-            let Some(offset) = offset_from_pointer(&bar_ref.cast::<Element>(), event.client_x())
+            let Some(offset) =
+                offset_from_pointer(&bar_ref.cast::<Element>(), event.client_x() as i32)
             else {
                 return;
             };
@@ -230,8 +231,8 @@ pub fn multi_stop_gradient_selector(props: &MultiStopGradientProps) -> Html {
                 return;
             };
 
-            let offset =
-                offset_from_pointer(&bar_ref.cast::<Element>(), event.client_x()).unwrap_or(offset);
+            let offset = offset_from_pointer(&bar_ref.cast::<Element>(), event.client_x() as i32)
+                .unwrap_or(offset);
 
             drag.set(None);
 
@@ -313,7 +314,7 @@ pub fn multi_stop_gradient_selector(props: &MultiStopGradientProps) -> Html {
                 return;
             }
 
-            let Some(offset) = offset_from_pointer(&Some(bar), event.client_x()) else {
+            let Some(offset) = offset_from_pointer(&Some(bar), event.client_x() as i32) else {
                 return;
             };
 

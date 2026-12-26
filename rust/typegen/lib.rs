@@ -61,8 +61,8 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// One `.d.ts` file per definition reachable from the roots, keyed by file
-/// name.
+/// One `.d.ts` file per definition reachable from the roots and an `index.d.ts`
+/// exporting the roots, keyed by file name.
 pub fn typescript(bundle: &Bundle) -> Result<BTreeMap<String, String>, Error> {
     Ok(ts::emit(&ir::Model::parse(bundle)?))
 }

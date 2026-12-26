@@ -46,6 +46,11 @@ pub fn ChatPanel(props: &ChatPanelProps) -> Html {
         });
     }
 
+    {
+        let agent = props.agent.clone();
+        use_effect(move || agent.request_docs());
+    }
+
     // Autoscroll only while the user is pinned at the bottom — reading
     // scrolled-back transcript must survive incoming streaming deltas.
     // `onscroll` fires for programmatic scrolls too, so scrolling to the
@@ -57,8 +62,9 @@ pub fn ChatPanel(props: &ChatPanelProps) -> Html {
         let scroll_pinned = scroll_pinned.clone();
         Callback::from(move |_: Event| {
             if let Some(elem) = log_ref.cast::<web_sys::Element>() {
-                let gap = elem.scroll_height() - elem.scroll_top() - elem.client_height();
-                *scroll_pinned.borrow_mut() = gap < 30;
+                let gap =
+                    elem.scroll_height() as f64 - elem.scroll_top() - elem.client_height() as f64;
+                *scroll_pinned.borrow_mut() = gap < 30.;
             }
         })
     };
@@ -70,7 +76,7 @@ pub fn ChatPanel(props: &ChatPanelProps) -> Html {
             if let Some(elem) = log_ref.cast::<web_sys::Element>()
                 && *scroll_pinned.borrow()
             {
-                elem.set_scroll_top(elem.scroll_height());
+                elem.set_scroll_top(elem.scroll_height() as f64);
             }
         });
     }

@@ -36,8 +36,9 @@ pub fn ChatReasoning(props: &ChatReasoningProps) -> Html {
         let scroll_pinned = scroll_pinned.clone();
         Callback::from(move |_: Event| {
             if let Some(elem) = body_ref.cast::<web_sys::Element>() {
-                let gap = elem.scroll_height() - elem.scroll_top() - elem.client_height();
-                *scroll_pinned.borrow_mut() = gap < 24;
+                let gap =
+                    elem.scroll_height() as f64 - elem.scroll_top() - elem.client_height() as f64;
+                *scroll_pinned.borrow_mut() = gap < 24.;
             }
         })
     };
@@ -53,7 +54,7 @@ pub fn ChatReasoning(props: &ChatReasoningProps) -> Html {
                 && *scroll_pinned.borrow()
                 && let Some(elem) = body_ref.cast::<web_sys::Element>()
             {
-                elem.set_scroll_top(elem.scroll_height());
+                elem.set_scroll_top(elem.scroll_height() as f64);
             }
         });
     }

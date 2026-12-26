@@ -138,6 +138,7 @@ pub(crate) async fn create_panel(
         crate::tasks::RestoreErrors::Publish,
         missing,
         None,
+        false,
     )
     .await;
 

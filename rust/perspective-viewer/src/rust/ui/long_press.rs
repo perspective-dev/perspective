@@ -54,8 +54,8 @@ struct Press {
 
 impl Press {
     fn is_moved_by(&self, event: &PointerEvent) -> bool {
-        (event.client_x() - self.x).abs() > MOVE_TOLERANCE_PX
-            || (event.client_y() - self.y).abs() > MOVE_TOLERANCE_PX
+        (event.client_x() as i32 - self.x).abs() > MOVE_TOLERANCE_PX
+            || (event.client_y() as i32 - self.y).abs() > MOVE_TOLERANCE_PX
     }
 
     fn dispatch_context_menu(&self) -> Result<bool, JsValue> {
@@ -115,8 +115,8 @@ fn on_event(state: &RefCell<PressState>, timeout: &js_sys::Function, event: &Eve
             {
                 *state = PressState::Pending(Press {
                     pointer_id: pointer.pointer_id(),
-                    x: pointer.client_x(),
-                    y: pointer.client_y(),
+                    x: pointer.client_x() as i32,
+                    y: pointer.client_y() as i32,
                     target,
                     _timer: Timer(handle),
                 });

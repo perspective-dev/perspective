@@ -1046,7 +1046,7 @@ function cemKnownTypes() {
         fs.existsSync(dir)
             ? fs
                   .readdirSync(dir)
-                  .filter((x) => x.endsWith(".d.ts"))
+                  .filter((x) => x.endsWith(".d.ts") && x !== "index.d.ts")
                   .map((x) => x.slice(0, -".d.ts".length))
             : [];
 

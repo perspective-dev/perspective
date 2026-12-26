@@ -48,6 +48,13 @@ pub enum EditDelta {
 #[derive(Default)]
 pub struct RestoreCall {
     pub update: RefCell<ViewerConfigUpdate>,
+
+    /// Whether to update the plugin even if the config changes nothing.
+    pub force: bool,
+
+    /// Whether the config replaces the plugin and column settings rather than
+    /// merging into them.
+    pub replaces: bool,
     rejected: RefCell<Option<ApiError>>,
 }
 

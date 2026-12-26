@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 use perspective_js::utils::*;
 use wasm_bindgen::prelude::*;
 
-use crate::config::{CustomNumberFormatConfig, DatetimeFormat};
+use crate::config::{CustomNumberFormatConfig, DatetimeFormat, GradientStopRgb, Rgb};
 use crate::format;
 use crate::format::spec::{FormatSpec, UnitDisplay};
 use crate::format::{CurrencySymbol, LocaleData, NameKind, OffsetSpan};
@@ -535,10 +535,12 @@ impl Formatter {
 /// const formatter = viewer.plugin_utils.formatter("float", { style: "percent" });
 /// console.log(formatter.format(0.25));
 /// ```
-#[wasm_bindgen(skip_typescript)]
+#[wasm_bindgen(unchecked_return_type = "Formatter | undefined")]
 pub fn formatter(
-    column_type: String,
+    #[wasm_bindgen(unchecked_param_type = "ColumnType")] column_type: String,
+    #[wasm_bindgen(unchecked_optional_param_type = "NumberFormatConfig | DateFormatConfig")]
     format: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "NumberFormatConfig | DateFormatConfig")]
     defaults: Option<JsValue>,
 ) -> ApiResult<JsValue> {
     let format = format.unwrap_or(JsValue::UNDEFINED);
@@ -575,8 +577,10 @@ pub fn source_column(path: String) -> String {
 /// viewer.plugin_utils.has_date_format_shape({ dateStyle: "short" }); // true
 /// viewer.plugin_utils.has_date_format_shape({ timeZone: "UTC" }); // false
 /// ```
-#[wasm_bindgen(skip_typescript)]
-pub fn has_date_format_shape(format: Option<JsValue>) -> ApiResult<bool> {
+#[wasm_bindgen]
+pub fn has_date_format_shape(
+    #[wasm_bindgen(unchecked_optional_param_type = "DateFormatConfig")] format: Option<JsValue>,
+) -> ApiResult<bool> {
     let format = optional::<DatetimeFormat>(format.unwrap_or(JsValue::UNDEFINED))?;
     Ok(format.is_some_and(|x| x.has_shape()))
 }
@@ -592,29 +596,18 @@ pub fn has_date_format_shape(format: Option<JsValue>) -> ApiResult<bool> {
 ///     timeZone: "UTC",
 /// });
 /// ```
-#[wasm_bindgen(skip_typescript)]
-pub fn date_format_modifiers(format: Option<JsValue>) -> ApiResult<JsValue> {
-    let modifiers = optional::<DatetimeFormat>(format.unwrap_or(JsValue::UNDEFINED))?
-        .map(|x| DatetimeFormat {
-            time_zone: x.time_zone,
-            hour12: x.hour12,
-            ..DatetimeFormat::default()
-        })
-        .filter(|x| x.time_zone.is_some() || x.hour12.is_some());
-
-    Ok(to_js(&modifiers))
+#[wasm_bindgen(unchecked_return_type = "DateFormatModifiers | undefined")]
+pub fn date_format_modifiers(
+    #[wasm_bindgen(unchecked_optional_param_type = "DateFormatConfig")] format: Option<JsValue>,
+) -> ApiResult<JsValue> {
+    let format = optional::<DatetimeFormat>(format.unwrap_or(JsValue::UNDEFINED))?;
+    Ok(to_js(&format.and_then(DatetimeFormat::modifiers)))
 }
 
 /// The channels of a `#rrggbb` color.
-fn hex_rgb(hex: &str) -> Option<[u8; 3]> {
+fn hex_rgb(hex: &str) -> Option<Rgb> {
     let channel = |at: usize| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok();
-    Some([channel(1)?, channel(3)?, channel(5)?])
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-struct GradientStopRgb {
-    rgb: [u8; 3],
-    offset: f64,
+    Some(Rgb(channel(1)?, channel(3)?, channel(5)?))
 }
 
 fn to_js<T: serde::Serialize>(value: &Option<T>) -> JsValue {

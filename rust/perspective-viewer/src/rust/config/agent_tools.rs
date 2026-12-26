@@ -27,6 +27,7 @@ pub struct AgentRequestTool {
     /// A JSON Schema with `"type": "object"` for the arguments, sent to the
     /// provider verbatim.
     #[serde(default)]
+    #[schemars(extend("x-ts-type" = "Record<string, unknown> | null"))]
     pub parameters: Option<Map<String, Value>>,
 
     /// The entitlement that grants this tool, which is always offered without

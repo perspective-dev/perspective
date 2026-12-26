@@ -244,6 +244,82 @@ test.describe("llm-agent search_docs", () => {
         expect("tools" in request).toBe(false);
     });
 
+    test("a docs function is called once, by the first prompt", async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer");
+            let calls = 0;
+            await viewer.agentConfig({
+                name: "webllm",
+                docs: async () => {
+                    calls++;
+                    return { preamble: "Lazy instructions" };
+                },
+                engine: window["__MAKE_ENGINE__"]([
+                    { text: "one" },
+                    { text: "two" },
+                ]),
+            });
+
+            const before = calls;
+            await viewer.agentPrompt("hello");
+            await viewer.agentPrompt("again");
+            const [request] = window["__AGENT_CALLS__"];
+            return { before, after: calls, system: request.messages[0] };
+        });
+
+        expect(result.before).toBe(0);
+        expect(result.after).toBe(1);
+        expect(JSON.stringify(result.system)).toContain("Lazy instructions");
+    });
+
+    for (const systemRole of ["system", "user"]) {
+        test(`a failed docs function fails the prompt, and retry() calls it again: ${systemRole}`, async ({
+            page,
+        }) => {
+            const result = await page.evaluate(async (systemRole) => {
+                const viewer = document.querySelector("perspective-viewer");
+                let calls = 0;
+                await viewer.agentConfig({
+                    name: "webllm",
+                    systemRole,
+                    docs: () => {
+                        if (calls++ === 0) {
+                            throw new Error("offline");
+                        }
+
+                        return { preamble: "Lazy instructions" };
+                    },
+                    engine: window["__MAKE_ENGINE__"]([{ text: "ok" }]),
+                });
+
+                const error = await viewer.agentPrompt("hello").then(
+                    () => null,
+                    (e) => e,
+                );
+
+                const requests = window["__AGENT_CALLS__"].length;
+                const answer = await error.retry();
+                return {
+                    message: error.message,
+                    requests,
+                    answer,
+                    calls,
+                    messages: window["__AGENT_CALLS__"][0].messages,
+                };
+            }, systemRole);
+
+            expect(result.message).toContain("Failed to load `docs`: offline");
+            expect(result.requests).toBe(0);
+            expect(result.answer).toEqual("ok");
+            expect(result.calls).toBe(2);
+            const text = JSON.stringify(result.messages);
+            expect(text.split("Lazy instructions").length).toBe(2);
+            expect(text).toContain("hello");
+        });
+    }
+
     test("the packaged bundle upgrades set_view_config's advertised schema", async ({
         page,
     }) => {
