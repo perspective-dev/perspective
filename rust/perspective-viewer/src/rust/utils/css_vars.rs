@@ -93,10 +93,10 @@ pub fn read_intl_string(elem: &Element, slug: &str) -> Option<String> {
 /// Whether the scheme a theme resolves against changed.
 pub fn stamp_page_color_scheme(host: &HtmlElement) -> bool {
     let style = host.style();
-    let before = style
+    let raw = style
         .get_property_value(PAGE_SCHEME_VAR)
         .unwrap_or_default();
-    let before = match before.trim() {
+    let before = match raw.trim() {
         "" => DEFAULT_PAGE_SCHEME,
         scheme => scheme,
     };
@@ -116,6 +116,9 @@ pub fn stamp_page_color_scheme(host: &HtmlElement) -> bool {
         scheme => scheme,
     };
 
-    let _ = style.set_property(PAGE_SCHEME_VAR, scheme);
+    if raw.trim() != scheme {
+        let _ = style.set_property(PAGE_SCHEME_VAR, scheme);
+    }
+
     before != scheme
 }

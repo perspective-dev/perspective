@@ -48,7 +48,7 @@ test.describe("derived_tables graph build", () => {
         const before = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer")!;
             // @ts-ignore
-            const view = await viewer.getView();
+            const view = await viewer.getView({ mode: "clone" });
             const rows = await view.num_rows();
             view.delete();
             return rows;
@@ -58,7 +58,7 @@ test.describe("derived_tables graph build", () => {
         const after = await page.evaluate(async () => {
             const viewer = document.querySelector("perspective-viewer")!;
             // @ts-ignore
-            const view = await viewer.getView();
+            const view = await viewer.getView({ mode: "clone" });
             const rows = await view.num_rows();
             view.delete();
             return rows;

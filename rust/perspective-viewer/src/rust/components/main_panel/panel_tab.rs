@@ -263,7 +263,10 @@ impl PanelTab {
         }
 
         class.push(if single { "single" } else { "multi" });
-        let _ = self.host.set_attribute("class", &class.join(" "));
+        let class = class.join(" ");
+        if self.host.get_attribute("class").as_ref() != Some(&class) {
+            let _ = self.host.set_attribute("class", &class);
+        }
     }
 }
 
@@ -310,10 +313,7 @@ impl Component for PanelTab {
 
             event.prevent_default();
             event.stop_propagation();
-            link.send_message(PanelTabMsg::ContextMenu(
-                event.client_x() as f64,
-                event.client_y() as f64,
-            ));
+            link.send_message(PanelTabMsg::ContextMenu(event.client_x(), event.client_y()));
         }) as Box<dyn FnMut(MouseEvent)>);
         let _ = host
             .add_event_listener_with_callback("contextmenu", contextmenu.as_ref().unchecked_ref());

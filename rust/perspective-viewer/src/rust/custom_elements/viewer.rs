@@ -16,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use futures::FutureExt;
-use futures::channel::oneshot::channel;
+use futures::channel::oneshot::{self, channel};
 use futures::future::{Either, Shared};
 use js_sys::{Array, JsString};
 use perspective_client::config::ViewConfigUpdate;
@@ -494,12 +494,9 @@ impl PerspectiveViewerElement {
             .unwrap_or_else(|_| js_sys::Promise::resolve(&table));
 
         let payload = JsFuture::from(promise).shared();
-        if self.workspace.active_panel().is_some() {
-            let effect = self.workspace.effects().guard();
-            return Ok(self.load_in_turn(table, payload, effect));
-        }
-
-        if let Ok(Some(client)) = try_from_js_option::<perspective_js::Client>(table.clone()) {
+        if self.workspace.active_panel().is_none()
+            && let Ok(Some(client)) = try_from_js_option::<perspective_js::Client>(table.clone())
+        {
             let registered = self
                 .workspace
                 .set_default_client(client.get_client().clone());
@@ -508,32 +505,36 @@ impl PerspectiveViewerElement {
         }
 
         let mut turn = Box::pin(self.workspace.turn(false));
+        let hold = self.workspace.hold_calls();
         if let Some(turn) = (&mut turn).now_or_never() {
-            return Ok(self.load_in_turn(table, payload, turn));
+            return Ok(self.load_in_turn(table, payload, turn, hold));
         }
 
         let this = self.clone();
         Ok(ApiFuture::new_throttled(async move {
             let turn = turn.await;
             let resolved = payload.clone().now_or_never().and_then(Result::ok);
-            this.load_in_turn(resolved.unwrap_or(table), payload, turn)
+            this.load_in_turn(resolved.unwrap_or(table), payload, turn, hold)
                 .await
         }))
     }
 
     /// The body of [`Self::load`], holding `turn` until it has finished, and
-    /// every later call until `payload` is known if there are no panels.
+    /// `hold` until `payload` is known if there are no panels.
     fn load_in_turn(
         &self,
         table: JsValue,
         payload: Shared<JsFuture>,
         turn: impl Sized + 'static,
+        hold: oneshot::Sender<()>,
     ) -> ApiFuture<()> {
-        let hold = Rc::new(Cell::new(None));
+        let hold = Rc::new(Cell::new(Some(hold)));
         let (panel, notify) = match self.workspace.active_panel() {
-            Some(panel) => (panel, None),
+            Some(panel) => {
+                drop(hold.take());
+                (panel, None)
+            },
             None => {
-                hold.set(Some(self.workspace.hold_calls()));
                 let id = try_from_js_option::<perspective_js::Table>(table.clone())
                     .ok()
                     .flatten()
@@ -635,6 +636,7 @@ impl PerspectiveViewerElement {
                                             .slot_name()
                                             .map(|id| overlay_for(&workspace, &PanelId::from(id))),
                                         ViewerConfigUpdate::default(),
+                                        false,
                                     )
                                     .await?;
 
@@ -1079,6 +1081,8 @@ impl PerspectiveViewerElement {
     /// - `options.wait_for_table` - when `true`, a `table` no loaded client
     ///   hosts yet leaves the panel empty and pending until the table is
     ///   created, instead of the default error.
+    /// - `options.force` - when `true`, the panel's plugin is updated even if
+    ///   the config changes nothing, instead of the default no-op.
     ///
     /// # JavaScript Examples
     ///
@@ -1120,21 +1124,31 @@ impl PerspectiveViewerElement {
 
         let request = options.and_then(|options| {
             let missing = MissingTable::from_wait(options.wait_for_table);
-            Ok((options.panel, missing, ViewerConfigUpdate::decode(&update)?))
+            let force = options.force.unwrap_or_default();
+            let update = ViewerConfigUpdate::decode(&update)?;
+            Ok((options.panel, missing, force, update))
         });
 
-        let joined = request.as_ref().ok().and_then(|(name, missing, update)| {
-            let waiting = workspace.waiting_restore()?;
-            waiting.join((*missing, errors), name.as_deref()?, update)
-        });
+        let joined = request
+            .as_ref()
+            .ok()
+            .and_then(|(name, missing, force, update)| {
+                let waiting = workspace.waiting_restore()?;
+                waiting.join((*missing, errors), name.as_deref()?, update, *force)
+            });
 
         let turn = match joined {
             Some(result) => Either::Left(result),
             None => Either::Right(workspace.turn(false)),
         };
 
+        let hold = request
+            .as_ref()
+            .is_ok_and(|(.., update)| !update.table.is_missing())
+            .then(|| workspace.hold_calls());
+
         let restore = async move {
-            let (name, missing, mut update) = request?;
+            let (name, missing, force, mut update) = request?;
             let _turn = match turn {
                 Either::Left(result) => return result.await,
                 Either::Right(turn) => turn.await,
@@ -1186,6 +1200,7 @@ impl PerspectiveViewerElement {
 
             match target {
                 Target::Existing(panel) => {
+                    drop(hold);
                     restore_panel(
                         &panel.session,
                         &panel.renderer,
@@ -1196,6 +1211,7 @@ impl PerspectiveViewerElement {
                         errors,
                         missing,
                         Some(settings_toggle),
+                        force,
                     )
                     .await
                 },
@@ -1204,6 +1220,7 @@ impl PerspectiveViewerElement {
                         settings_toggle(settings).await?;
                     }
 
+                    drop(hold);
                     create_panel(
                         &this.elem,
                         &this.presentation,
@@ -1237,13 +1254,16 @@ impl PerspectiveViewerElement {
     ///
     /// # Arguments
     ///
-    /// - `update` - The workspace config update: a [`Self::saveWorkspace`]
-    ///   token replaces every panel (`panels` is the whole set), while a token
-    ///   without `panels` keeps them and `layout`, `active` and `masters` name
-    ///   them by their existing ids.
+    /// - `update` - The workspace config update. `panels` is the whole set of
+    ///   panels: one whose id and `table` match an existing panel updates it in
+    ///   place, resetting the fields it omits, and any other is created or
+    ///   removed. Without `panels` every panel is kept, and `layout`, `active`
+    ///   and `masters` name them by their existing ids.
     /// - `options.wait_for_table` - when `true`, a panel whose `table` no
     ///   loaded client hosts yet is created empty and pending until the table
     ///   is created, instead of the default error.
+    /// - `options.force` - when `true`, every visible panel's plugin is updated
+    ///   even if the config changes nothing, instead of the default no-op.
     ///
     /// # JavaScript Examples
     ///
@@ -1266,7 +1286,8 @@ impl PerspectiveViewerElement {
         let restore = parse_options(options).and_then(|options: RestoreWorkspaceOptions| {
             let missing = MissingTable::from_wait(options.wait_for_table);
             let update = WorkspaceConfigUpdate::decode(&update)?;
-            restore_workspace(&self.host(), update, missing, RestoreErrors::Publish)
+            let force = options.force.unwrap_or_default();
+            restore_workspace(&self.host(), update, missing, RestoreErrors::Publish, force)
         });
 
         ApiFuture::new(noting_saved_version(saved, async move {
@@ -2354,7 +2375,7 @@ impl PerspectiveViewerElement {
     ///
     /// Throws on an invalid `config`. Otherwise the agent is configured
     /// immediately, and the returned `Promise` resolves once `config.docs`
-    /// (if any) has loaded, rejecting if it fails to.
+    /// (if any, and not a function) has loaded, rejecting if it fails to.
     ///
     /// The agent core is provider-agnostic: one OpenAI-chat-completions
     /// protocol over primitive connection fields. Exactly one of
@@ -2380,11 +2401,13 @@ impl PerspectiveViewerElement {
     /// - `config.docs` - the agent's instructions, all of its tools and the
     ///   corpus they search: the packaged `dist/docs/perspective-docs.json` in
     ///   any fetchable form (string, `ArrayBuffer`, `Response`, parsed object,
-    ///   or a `Promise` of any of these). Edit the parsed object's `tools` to
-    ///   add, replace or remove tools, each an `AgentTool` keyed by name. Its
-    ///   `execute` functions are code this page runs, so load it only from a
-    ///   source you would load a script from. Omitted, `agentConfig()` logs a
-    ///   warning and the agent runs without instructions or tools.
+    ///   or a `Promise` of any of these), or a function returning one, which is
+    ///   called when the chat panel first opens or a prompt is first sent. Edit
+    ///   the parsed object's `tools` to add, replace or remove tools, each an
+    ///   `AgentTool` keyed by name. Its `execute` functions are code this page
+    ///   runs, so load it only from a source you would load a script from.
+    ///   Omitted, `agentConfig()` logs a warning and the agent runs without
+    ///   instructions or tools.
     /// - `config.systemRole` - where the preamble (plus `systemPrompt`) is
     ///   placed: `"system"` (default) or `"user"`. Some engines refuse a system
     ///   message alongside `tools` because they substitute their own — WebLLM's
@@ -2417,6 +2440,10 @@ impl PerspectiveViewerElement {
         let runtime = AgentRuntime::new(&config, self.clone())?;
         let agent = self.presentation.agent.clone();
         agent.configure(runtime);
+        if agent.has_deferred_docs() {
+            return Ok(ApiFuture::new(async { Ok(()) }));
+        }
+
         Ok(ApiFuture::new(async move { agent.load_docs().await }))
     }
 

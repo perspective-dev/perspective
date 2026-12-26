@@ -110,7 +110,14 @@ async fn reset_all_step(
 
         // `reset()` is a public element API — `Public` keeps its repaint
         // affordance even on an already-default config.
-        restore_in_place(session, renderer, presentation, RunOrigin::Public, update).await?;
+        restore_in_place(
+            session,
+            renderer,
+            presentation,
+            RunOrigin::Public { force: true },
+            update,
+        )
+        .await?;
         renderer.reset_changed.emit(());
         Ok(())
     }

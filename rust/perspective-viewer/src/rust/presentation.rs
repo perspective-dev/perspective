@@ -377,6 +377,10 @@ impl Presentation {
     /// Replace the host palette: every previously-applied `--psp-user--*`
     /// inline property is removed, then `palette` is applied.
     pub fn set_palette(&self, palette: BTreeMap<String, String>) -> ApiResult<()> {
+        if *self.0.palette.borrow() == palette {
+            return Ok(());
+        }
+
         let style = self.0.viewer_elem.style();
         for name in self.0.palette.borrow().keys() {
             style.remove_property(name)?;
@@ -386,12 +390,8 @@ impl Presentation {
             style.set_property(name, value)?;
         }
 
-        let changed = *self.0.palette.borrow() != palette;
         *self.0.palette.borrow_mut() = palette;
-        if changed {
-            self.palette_changed.emit(());
-        }
-
+        self.palette_changed.emit(());
         Ok(())
     }
 
@@ -788,8 +788,8 @@ impl Presentation {
         original.append_child(&elem)?;
         event.data_transfer().into_apierror()?.set_drag_image(
             &elem,
-            event.offset_x(),
-            event.offset_y(),
+            event.offset_x() as i32,
+            event.offset_y() as i32,
         );
 
         *self.drag_target.borrow_mut() = Some(DragTargetState::new(

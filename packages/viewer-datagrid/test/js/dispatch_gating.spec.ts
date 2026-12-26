@@ -116,21 +116,25 @@ test.describe("Plugin dispatch gating (PLUGIN_DRAW_INVARIANT amendment)", () => 
         expect(config.plugin_config.edit_mode).toEqual("EDIT");
     });
 
-    test("B2: public no-op restore({}) still repaints via update", async ({
-        page,
-    }) => {
-        await goto_ready(page);
-        await hook_dispatch_counters(page);
-        await page.evaluate(async () => {
-            const viewer = document.querySelector("perspective-viewer") as any;
-            await viewer.restore({});
-        });
+    for (const force of [false, true]) {
+        test(`B2: a no-op restore({}) ${force ? "with" : "without"} force ${force ? "updates once" : "does not repaint"}`, async ({
+            page,
+        }) => {
+            await goto_ready(page);
+            await hook_dispatch_counters(page);
+            await page.evaluate(async (force) => {
+                const viewer = document.querySelector(
+                    "perspective-viewer",
+                ) as any;
+                await viewer.restore({}, { force });
+            }, force);
 
-        await settle(page);
-        const counts = await read_counts(page, "perspective-viewer");
-        expect(counts.update).toEqual(1);
-        expect(counts.draw).toEqual(0);
-    });
+            await settle(page);
+            const counts = await read_counts(page, "perspective-viewer");
+            expect(counts.update).toEqual(force ? 1 : 0);
+            expect(counts.draw).toEqual(0);
+        });
+    }
 
     test("B3: a genuinely changed plugin_config restore delivers exactly one update", async ({
         page,

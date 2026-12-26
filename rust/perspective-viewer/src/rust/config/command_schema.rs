@@ -10,8 +10,12 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use perspective_client::config::{Scalar, ViewConfigUpdate};
+use std::collections::HashMap;
+
+use perspective_client::config::{Scalar, ViewConfig, ViewConfigUpdate};
 use serde::{Deserialize, Serialize};
+
+use super::JsOf;
 
 /// The commands a command schema offers for one context.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
@@ -117,4 +121,86 @@ pub struct PerspectiveHit {
 
     /// A `restore()` patch whose filters select the target.
     pub config: ViewConfigUpdate,
+}
+
+/// A window of a plugin's viewport, in the shape of the parsed
+/// `to_columns_string({ id: true })` result and the `column_paths()` area.
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+pub struct PerspectiveViewFrame {
+    /// The view row index of `data`'s first entry.
+    pub start_row: u32,
+
+    /// The view column index of `paths[0]`.
+    pub start_col: u32,
+
+    /// The `data` key of each column from `start_col`.
+    pub paths: Vec<String>,
+
+    /// One level per `split_by` plus the column name, each over `paths`.
+    pub column_paths: Vec<Vec<Scalar>>,
+
+    /// Columns keyed by path, with `__ROW_PATH__` and `__ID__` when present.
+    #[schemars(extend("x-ts-type" = "Record<string, unknown[]>"))]
+    pub data: JsOf<HashMap<String, Vec<Scalar>>>,
+}
+
+/// What a plugin rendered at a viewport point, before the viewer resolves it.
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+pub struct PerspectiveHitTest {
+    pub frame: PerspectiveViewFrame,
+    pub r#ref: PerspectiveHitRef,
+}
+
+/// Viewport coordinates.
+#[derive(Clone, Copy, Debug, Serialize, schemars::JsonSchema)]
+#[schemars(inline)]
+pub struct ViewportPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// What a command schema is evaluated against.
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+pub struct PerspectiveCommandContext {
+    pub location: CommandLocation,
+
+    /// The targeted panel, absent only at zero panels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+
+    /// The name of the panel's `Table`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+
+    /// The name of the panel's plugin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+
+    /// The panel's view config, as `getViewConfig()` reports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view_config: Option<JsOf<ViewConfig>>,
+
+    /// Viewport coordinates of the pointer that initiated the command, for the
+    /// context menu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub point: Option<ViewportPoint>,
+
+    /// What the plugin rendered at the location, absent over tabs and chrome.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hit: Option<PerspectiveHit>,
+}
+
+/// One `queryCommands()` result: the context the schema saw and what it
+/// returned.
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+pub struct PerspectiveCommands {
+    pub context: JsOf<PerspectiveCommandContext>,
+    pub commands: JsOf<Vec<CommandSpec>>,
+}
+
+/// The `detail` of a `perspective-command` event.
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+pub struct PerspectiveCommandEventDetail {
+    pub key: String,
+    pub context: JsOf<PerspectiveCommandContext>,
 }

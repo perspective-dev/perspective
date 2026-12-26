@@ -10,6 +10,7 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use perspective_js::utils::{ApiError, ApiResult};
@@ -38,6 +39,12 @@ pub struct AgentRuntime {
     history: async_lock::Mutex<Vec<ChatMessage>>,
     elem: PerspectiveViewerElement,
     docs: Option<Rc<DocsCell>>,
+
+    /// Whether the chat panel has requested a deferred `docs`.
+    docs_requested: Cell<bool>,
+
+    /// Whether `docs` has loaded and been checked for what is missing.
+    docs_checked: Cell<bool>,
 }
 
 /// How a turn ended without an answer.
@@ -62,6 +69,8 @@ impl AgentRuntime {
             history: async_lock::Mutex::new(vec![]),
             elem,
             docs,
+            docs_requested: Cell::default(),
+            docs_checked: Cell::default(),
         })
     }
 
@@ -82,10 +91,18 @@ impl AgentRuntime {
             return Err(TurnError::Settled);
         }
 
+        if self.has_deferred_docs()
+            && let Err(err) = self.load_docs().await
+        {
+            history.extend(prompt.map(|content| ChatMessage::User { content }));
+            return Err(TurnError::Failed(err));
+        }
+
         // Resolve the docs metadata bundle BEFORE the first request so the
         // turn's preamble and tool definitions are the bundle's
-        // deterministically. A failed load does not abort the turn, which
-        // runs without instructions or tools.
+        // deterministically. A failed load which already rejected
+        // `agentConfig()` does not abort the turn, which runs without
+        // instructions or tools.
         let bundle = match &self.docs {
             Some(docs) => Some(docs.bundle().await),
             None => None,
@@ -121,17 +138,15 @@ impl AgentRuntime {
 
         messages.extend(history.iter().cloned());
         if let Some(prompt) = prompt {
-            let folded = self.config.system_role == SystemRole::User
-                && history.is_empty()
-                && !preamble.is_empty();
+            messages.push(ChatMessage::User { content: prompt });
+        }
 
-            let content = if folded {
-                format!("{preamble}\n\n{prompt}")
-            } else {
-                prompt
-            };
-
-            messages.push(ChatMessage::User { content });
+        if self.config.system_role == SystemRole::User
+            && !preamble.is_empty()
+            && let Some(ChatMessage::User { content }) = messages.first_mut()
+            && !content.starts_with(&preamble)
+        {
+            *content = format!("{preamble}\n\n{content}");
         }
 
         let result = run_turn(
@@ -150,9 +165,18 @@ impl AgentRuntime {
         result.map_err(TurnError::Failed)
     }
 
-    /// Resolve the `docs` source now rather than on the first turn, so a
-    /// failure can reject `agentConfig()`, and warn about what is missing from
-    /// it.
+    /// Whether `docs` is a function, to be called when first needed.
+    pub fn has_deferred_docs(&self) -> bool {
+        self.docs.as_ref().is_some_and(|x| x.is_deferred())
+    }
+
+    /// Whether the chat panel should load a deferred `docs`, which is `true`
+    /// once.
+    pub fn request_docs(&self) -> bool {
+        self.has_deferred_docs() && !self.docs_requested.replace(true)
+    }
+
+    /// Resolve the `docs` source, and warn about what is missing from it.
     pub async fn load_docs(&self) -> ApiResult<()> {
         const USE_BUNDLE: &str = "Pass the `dist/docs/perspective-docs.json` bundle from this \
                                   version of `@perspective-dev/viewer` as `docs`.";
@@ -171,6 +195,10 @@ impl AgentRuntime {
             .as_ref()
             .as_ref()
             .map_err(|err| ApiError::from(format!("Failed to load `docs`: {err}")))?;
+
+        if self.docs_checked.replace(true) {
+            return Ok(());
+        }
 
         for err in &bundle.skipped {
             warn(&format!("Skipped an agent tool in `docs`: {err}"));

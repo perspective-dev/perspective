@@ -323,6 +323,22 @@ Without it `agentConfig` logs a warning and the agent can only chat: it has no
 tools, and no instructions beyond your `systemPrompt`. If `docs` fails to load,
 the promise `agentConfig` returns rejects.
 
+The bundle downloads as soon as you create the `fetch()` or `import()`. To wait
+until the agent is needed, pass a function instead, which is called when the
+chat panel first opens or a prompt is first sent:
+
+```javascript
+viewer.agentConfig({
+    ...providers.anthropic,
+    apiKey: "sk-ant-...",
+    docs: () => fetch("/perspective-docs.json"),
+});
+```
+
+`agentConfig` then resolves without waiting for the bundle. If the function
+fails, the prompt that needed it fails with the reason, and retrying that prompt
+or sending another calls the function again.
+
 Use the bundle from the same version as the viewer, since its tools call the
 viewer's API.
 

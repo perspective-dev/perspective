@@ -212,7 +212,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for WasmLogger {
                     .unwrap_or_default(),
             );
 
-            perf.measure_with_start_mark(&msg, &mark).unwrap();
+            perf.measure_with_str(&msg, &mark).unwrap();
         }
     }
 }

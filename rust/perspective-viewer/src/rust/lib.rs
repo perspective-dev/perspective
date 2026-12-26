@@ -86,51 +86,49 @@ import type {
     ViewConfigUpdate,
     ViewWindow,
 } from "@perspective-dev/client";
-import type { AgentConfigFields } from "../types/AgentConfigFields.d.ts";
+import type {
+    AddPanelOptions,
+    AgentConfigFields,
+    AgentDocsFields,
+    AgentRequestTool,
+    ClientOptions,
+    ColumnConfigDefaultsOptions,
+    ColumnConfigDefaultsSlot,
+    CommandLocation,
+    CommandSchema,
+    CommandSchemaOptions,
+    CommandSpec,
+    ConfigDefaultsOptions,
+    CustomNumberFormatConfig,
+    DateFormatModifiers,
+    DatetimeFormat,
+    ExportOptions,
+    GetClientOptions,
+    GetTableOptions,
+    GetViewOptions,
+    GradientStopRgb,
+    Notation,
+    NumberFormatStyle,
+    PanelOptions,
+    PerspectiveCommandContext,
+    PerspectiveCommands,
+    PerspectiveHitRef,
+    PerspectiveViewFrame,
+    PluginConfigDefaultsSlot,
+    RenderTimerStats,
+    ResizeOptions,
+    RestoreOptions,
+    RestoreWorkspaceOptions,
+    RGB,
+    SaveWorkspaceOptions,
+    ViewerConfig,
+    ViewerConfigInitial,
+    ViewerConfigUpdate,
+    WorkspaceConfig,
+    WorkspaceConfigUpdate,
+} from "../types/index.d.ts";
 
-export type * from "../types/ViewerConfig.d.ts";
-export type * from "../types/ViewerConfigUpdate.d.ts";
-export type * from "../types/ViewerConfigInitial.d.ts";
-export type * from "../types/PluginStaticConfig.d.ts";
-export type * from "../types/WorkspaceConfig.d.ts";
-export type * from "../types/TableRef.d.ts";
-export type * from "../types/DerivedTableConfig.d.ts";
-export type * from "../types/WorkspaceConfigUpdate.d.ts";
-export type * from "../types/ExportMethod.d.ts";
-export type * from "../types/PanelOptions.d.ts";
-export type * from "../types/RestoreOptions.d.ts";
-export type * from "../types/RestoreWorkspaceOptions.d.ts";
-export type * from "../types/AddPanelOptions.d.ts";
-export type * from "../types/SaveWorkspaceOptions.d.ts";
-export type * from "../types/ClientOptions.d.ts";
-export type * from "../types/ExportOptions.d.ts";
-export type * from "../types/GetTableOptions.d.ts";
-export type * from "../types/GetClientOptions.d.ts";
-export type * from "../types/GetViewOptions.d.ts";
-export type * from "../types/GetViewMode.d.ts";
-export type * from "../types/CustomNumberFormatConfig.d.ts";
-export type * from "../types/NumberFormatStyle.d.ts";
-export type * from "../types/Notation.d.ts";
-export type * from "../types/DatetimeFormat.d.ts";
-export type * from "../types/ConfigDefaultsOptions.d.ts";
-export type * from "../types/ColumnConfigDefaultsOptions.d.ts";
-export type * from "../types/CommandSchema.d.ts";
-export type * from "../types/CommandSpec.d.ts";
-export type * from "../types/CommandLocation.d.ts";
-export type * from "../types/CommandSchemaOptions.d.ts";
-export type * from "../types/PerspectiveHit.d.ts";
-export type * from "../types/PerspectiveHitRef.d.ts";
-export type * from "../types/AgentRequestTool.d.ts";
-export type * from "../types/AgentRequest.d.ts";
-export type * from "../types/AgentRequestMethod.d.ts";
-export type * from "../types/AgentRequestCredentials.d.ts";
-export type * from "../types/ResizeOptions.d.ts";
-export type * from "../types/ResizeDimensions.d.ts";
-export type * from "../types/RenderTimerStats.d.ts";
-export type * from "../types/PluginConfigDefaultsSlot.d.ts";
-export type * from "../types/ColumnConfigDefaultsSlot.d.ts";
-export type * from "../types/AgentConfigFields.d.ts";
-export type * from "../types/AgentSystemRole.d.ts";
+export type * from "../types/index.d.ts";
 
 export type ExportData =
     | string
@@ -138,39 +136,6 @@ export type ExportData =
     | Blob
     | Record<string, unknown[]>
     | ViewerConfig;
-
-import type {CustomNumberFormatConfig} from "../types/CustomNumberFormatConfig.d.ts";
-import type {NumberFormatStyle} from "../types/NumberFormatStyle.d.ts";
-import type {Notation} from "../types/Notation.d.ts";
-import type {DatetimeFormat} from "../types/DatetimeFormat.d.ts";
-import type {GetTableOptions} from "../types/GetTableOptions.d.ts";
-import type {PanelOptions} from "../types/PanelOptions.d.ts";
-import type {RestoreOptions} from "../types/RestoreOptions.d.ts";
-import type {RestoreWorkspaceOptions} from "../types/RestoreWorkspaceOptions.d.ts";
-import type {AddPanelOptions} from "../types/AddPanelOptions.d.ts";
-import type {SaveWorkspaceOptions} from "../types/SaveWorkspaceOptions.d.ts";
-import type {ConfigDefaultsOptions} from "../types/ConfigDefaultsOptions.d.ts";
-import type {ColumnConfigDefaultsOptions} from "../types/ColumnConfigDefaultsOptions.d.ts";
-import type {ExportOptions} from "../types/ExportOptions.d.ts";
-import type {GetClientOptions} from "../types/GetClientOptions.d.ts";
-import type {GetViewOptions} from "../types/GetViewOptions.d.ts";
-import type {ClientOptions} from "../types/ClientOptions.d.ts";
-import type {AgentRequestTool} from "../types/AgentRequestTool.d.ts";
-import type {ViewerConfig} from "../types/ViewerConfig.d.ts";
-import type {ViewerConfigUpdate} from "../types/ViewerConfigUpdate.d.ts";
-import type {ViewerConfigInitial} from "../types/ViewerConfigInitial.d.ts";
-import type {WorkspaceConfig} from "../types/WorkspaceConfig.d.ts";
-import type {WorkspaceConfigUpdate} from "../types/WorkspaceConfigUpdate.d.ts";
-import type {CommandSchema} from "../types/CommandSchema.d.ts";
-import type {CommandSpec} from "../types/CommandSpec.d.ts";
-import type {CommandLocation} from "../types/CommandLocation.d.ts";
-import type {CommandSchemaOptions} from "../types/CommandSchemaOptions.d.ts";
-import type {PerspectiveHit} from "../types/PerspectiveHit.d.ts";
-import type {PerspectiveHitRef} from "../types/PerspectiveHitRef.d.ts";
-import type {ResizeOptions} from "../types/ResizeOptions.d.ts";
-import type {RenderTimerStats} from "../types/RenderTimerStats.d.ts";
-import type {PluginConfigDefaultsSlot} from "../types/PluginConfigDefaultsSlot.d.ts";
-import type {ColumnConfigDefaultsSlot} from "../types/ColumnConfigDefaultsSlot.d.ts";
 
 /** A column of formatted values: one string and the UTF-16 end offset of each value in it. */
 export interface FormattedColumn {
@@ -190,134 +155,16 @@ export type NumberFormatConfig = CustomNumberFormatConfig &
 /** A datetime column's `date_format`, a subset of `Intl.DateTimeFormatOptions`. */
 export type DateFormatConfig = DatetimeFormat;
 
-/** The `date_format` options that apply individually rather than as one group. */
-export type DateFormatModifiers = Pick<DateFormatConfig, "timeZone" | "hour12">;
-
-/**
- * A formatter for the values of a column of `column_type`, or `undefined` for
- * a type whose values are not formatted, given the column's `number_format`
- * or `date_format` and the calling plugin's default for the same key.
- *
- * @example
- * ```javascript
- * const formatter = viewer.plugin_utils.formatter("float", { style: "percent" });
- * console.log(formatter.format(0.25));
- * ```
- */
-export function formatter(
-    column_type: ColumnType,
-    format?: NumberFormatConfig | DateFormatConfig,
-    defaults?: NumberFormatConfig | DateFormatConfig,
-): Formatter | undefined;
-
-/**
- * Whether the `date_format` `format` sets any of the keys that apply as one
- * group (a preset or any date or time part), rather than only `timeZone` or
- * `hour12`.
- */
-export function has_date_format_shape(format?: DateFormatConfig): boolean;
-
-/**
- * The keys of the `date_format` `format` that apply individually, `timeZone`
- * and `hour12`, or `undefined` when it sets neither.
- */
-export function date_format_modifiers(
-    format?: DateFormatConfig,
-): DateFormatModifiers | undefined;
-
-/** A color's red, green and blue channels, each in `[0, 255]`. */
-export type RGB = [number, number, number];
-
-/** One stop of a color scale: a color at `offset` in `[0, 1]`. */
-export interface GradientStopRgb {
-    rgb: RGB;
-    offset: number;
-}
-
 /** A surface a command schema is evaluated for. */
 export type PerspectiveCommandLocation = CommandLocation;
-
-/**
- * A window of a plugin's viewport, in the shape of the parsed
- * `to_columns_string({ id: true })` result and the `column_paths()` area.
- */
-export interface PerspectiveViewFrame {
-    /** The view row index of `data`'s first entry. */
-    start_row: number;
-
-    /** The view column index of `paths[0]`. */
-    start_col: number;
-
-    /** The `data` key of each column from `start_col`. */
-    paths: string[];
-
-    /** One level per `split_by` plus the column name, each over `paths`. */
-    column_paths: Scalar[][];
-
-    /** Columns keyed by path, with `__ROW_PATH__` and `__ID__` when present. */
-    data: Record<string, unknown[]>;
-}
-
-/** What a plugin rendered at a viewport point, before the viewer resolves it. */
-export interface PerspectiveHitTest {
-    frame: PerspectiveViewFrame;
-    ref: PerspectiveHitRef;
-}
-
-/** One `queryCommands()` result: the context the schema saw and what it returned. */
-export interface PerspectiveCommands {
-    context: PerspectiveCommandContext;
-    commands: CommandSpec[];
-}
-
-/** What a command schema is evaluated against. */
-export interface PerspectiveCommandContext {
-    location: PerspectiveCommandLocation;
-
-    /** The targeted panel, absent only at zero panels. */
-    panel?: string;
-
-    /** The name of the panel's `Table`. */
-    table?: string;
-
-    /** The name of the panel's plugin. */
-    plugin?: string;
-
-    /** The panel's view config, as `getViewConfig()` reports it. */
-    view_config?: ViewConfig;
-
-    /** Viewport coordinates of the pointer that initiated the command, for the context menu. */
-    point?: { x: number; y: number };
-
-    /** What the plugin rendered at the location, absent over tabs and chrome. */
-    hit?: PerspectiveHit;
-}
 
 /** A synchronous, effect-free function declaring the commands for a context. */
 export type PerspectiveCommandSchema = (
     context: PerspectiveCommandContext,
 ) => CommandSchema;
 
-/** The `detail` of a `perspective-command` event. */
-export interface PerspectiveCommandEventDetail {
-    key: string;
-    context: PerspectiveCommandContext;
-}
-
 /** A tool the viewer's LLM agent runs by calling `execute`. */
-export interface AgentFunctionTool {
-    /** What the tool does and returns, the only thing the model knows about it. */
-    description: string;
-
-    /** A JSON Schema with `"type": "object"` for the arguments, sent to the provider verbatim. */
-    parameters?: Record<string, unknown>;
-
-    /** The entitlement that grants this tool, which is always offered without one. */
-    entitlement?: string;
-
-    /** Whether `entitlement` is only granted when `agentConfig()` names it. */
-    opt_in?: boolean;
-
+export interface AgentFunctionTool extends Omit<AgentRequestTool, "request"> {
     /**
      * Runs the tool, returning or resolving a JSON-serializable result; a throw is reported to the model.
      * A string is the source of an ES module whose default export is this function.
@@ -325,8 +172,10 @@ export interface AgentFunctionTool {
     execute: string | ((args: any, context: AgentToolContext) => unknown);
 }
 
-/** A tool offered to the viewer's LLM agent, an entry of `AgentDocs.tools`. */
-export type AgentTool = AgentFunctionTool | AgentRequestTool;
+/** A tool offered to the viewer's LLM agent, with exactly one of `execute` or `request`. */
+export type AgentTool =
+    | (AgentFunctionTool & { request?: null })
+    | (AgentRequestTool & { execute?: null });
 
 /** What `AgentFunctionTool.execute` receives besides its arguments. */
 export interface AgentToolContext {
@@ -349,39 +198,34 @@ export interface AgentToolContext {
 /** The agent's tools, keyed by tool name. */
 export type AgentTools = Record<string, AgentTool>;
 
-/** One entry of the corpus `search_docs` searches. */
-export interface AgentDocsEntry {
-    title?: string;
-    path?: string;
-    text: string;
-}
-
 /** The contents of the packaged docs asset. */
-export interface AgentDocs {
-    /** The agent's instructions. */
-    preamble?: string;
-
-    /** The message added to a turn's final model request. */
-    nudge?: string;
-
+export interface AgentDocs extends AgentDocsFields {
     /** Every tool the agent has. */
     tools?: AgentTools;
-
-    /** The corpus `search_docs` searches. */
-    chunks?: AgentDocsEntry[];
 }
 
 /** An `agentConfig({docs})` source: the packaged docs asset in any fetchable form. */
 export type AgentDocsSource = string | ArrayBuffer | Response | AgentDocs;
 
 /** The `agentConfig()` argument, requiring exactly one of `url` or `engine`. */
-export interface AgentConfig extends AgentConfigFields {
-    /** An in-page engine with an OpenAI-compatible `chat.completions.create(request)` method. */
-    engine?: object;
+export type AgentConfig = AgentConfigFields & {
+    /**
+     * The agent's instructions, tools and corpus; `agentConfig()` warns without them.
+     * A function is called when the chat panel first opens or a prompt is first sent.
+     */
+    docs?:
+        | AgentDocsSource
+        | Promise<AgentDocsSource>
+        | (() => AgentDocsSource | Promise<AgentDocsSource>);
+} & (
+        | { url: string; engine?: null }
+        | {
+              url?: null;
 
-    /** The agent's instructions, tools and corpus; `agentConfig()` warns without them. */
-    docs?: AgentDocsSource | Promise<AgentDocsSource>;
-}
+              /** An in-page engine with an OpenAI-compatible `chat.completions.create(request)` method. */
+              engine: { chat: { completions: { create(request: any): unknown } } };
+          }
+    );
 "#;
 
 /// Register a plugin globally, skipping a tag name which is already

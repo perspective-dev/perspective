@@ -88,6 +88,29 @@ impl AgentSlot {
         self.on_update.emit(());
     }
 
+    /// Load a deferred `docs` source the first time the chat panel shows it,
+    /// where a failure is left for the next prompt to report.
+    pub fn request_docs(&self) {
+        let runtime = self.runtime.borrow().clone();
+        if let Some(runtime) = runtime.filter(|x| x.request_docs()) {
+            let on_update = self.on_update.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(err) = runtime.load_docs().await {
+                    tracing::warn!("{err}");
+                }
+
+                on_update.emit(());
+            });
+        }
+    }
+
+    /// Whether the configured `docs` is a function, to be called when first
+    /// needed.
+    pub fn has_deferred_docs(&self) -> bool {
+        let runtime = self.runtime.borrow();
+        runtime.as_ref().is_some_and(|x| x.has_deferred_docs())
+    }
+
     /// Resolve the configured runtime's `docs` source (re-rendering the chat
     /// badge once it settles), failing if it fails to load.
     pub async fn load_docs(&self) -> ApiResult<()> {

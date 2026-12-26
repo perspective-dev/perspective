@@ -10,26 +10,18 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use js_sys::{Array, Object, Reflect};
+use js_sys::{Array, Reflect};
 use perspective_client::config::ViewConfig;
 use perspective_js::utils::*;
 use wasm_bindgen::prelude::*;
 
-use super::resolve_hit::{ViewFrame, resolve_hit};
-use crate::config::{CommandLocation, CommandSchema, CommandSpec, PerspectiveHitRef};
+use super::resolve_hit::resolve_hit;
+use crate::config::{
+    CommandLocation, CommandSchema, CommandSpec, PerspectiveCommandContext, PerspectiveCommands,
+    PerspectiveHit, PerspectiveHitRef, PerspectiveHitTest, PerspectiveViewFrame, ViewportPoint,
+};
 use crate::presentation::Presentation;
 use crate::workspace::{Panel, Workspace};
-
-impl CommandLocation {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ContextMenu => "context-menu",
-            Self::DatagridRow => "datagrid-row",
-            Self::DatagridCell => "datagrid-cell",
-            Self::ChartTooltip => "chart-tooltip",
-        }
-    }
-}
 
 /// The app's commands resolved for one gesture, with the context the schema
 /// was evaluated against.
@@ -78,7 +70,10 @@ pub async fn resolve_commands(
     };
 
     let column = hit.as_ref().and_then(hit_column);
-    let context = match command_context(panel, location, Some(point), hit) {
+    let context = command_context(panel, location, Some(point), hit)
+        .and_then(|x| Ok(JsValue::from_serde_ext(&x)?));
+
+    let context = match context {
         Ok(context) => context,
         Err(err) => {
             tracing::error!("Failed to build command context: {err}");
@@ -110,15 +105,10 @@ pub async fn resolve_commands(
 }
 
 /// The one column a resolved `hit` targets, if it targets exactly one.
-fn hit_column(hit: &JsValue) -> Option<String> {
-    let names: Array = Reflect::get(hit, &"column_names".into())
-        .ok()?
-        .dyn_into()
-        .ok()?;
-    if names.length() == 1 {
-        names.get(0).as_string()
-    } else {
-        None
+fn hit_column(hit: &PerspectiveHit) -> Option<String> {
+    match hit.column_names.as_slice() {
+        [name] => Some(name.clone()),
+        _ => None,
     }
 }
 
@@ -135,7 +125,7 @@ pub fn query_commands(
         return Ok(None);
     };
 
-    let frame = ViewFrame::new(frame)?;
+    let frame = frame.into_serde_ext::<PerspectiveViewFrame>()?.validate()?;
     let refs: Vec<PerspectiveHitRef> = refs.into_serde_ext()?;
     let config = panel_view_config(panel);
     let index = panel
@@ -146,10 +136,12 @@ pub fn query_commands(
     let results = Array::new();
     let mut failed = false;
     for hit_ref in refs {
-        let hit =
-            JsValue::from_serde_ext(&resolve_hit(&config, index.as_ref(), &frame, &hit_ref)?)?;
-        let context = Object::assign(&Object::new(), base.unchecked_ref::<Object>());
-        Reflect::set(&context, &"hit".into(), &hit)?;
+        let hit = resolve_hit(&config, index.as_ref(), &frame, &hit_ref)?;
+        let context = JsValue::from_serde_ext(&PerspectiveCommandContext {
+            hit: Some(hit),
+            ..base.clone()
+        })?;
+
         let commands = if failed {
             Array::new().into()
         } else {
@@ -163,10 +155,10 @@ pub fn query_commands(
             }
         };
 
-        let entry = Object::new();
-        Reflect::set(&entry, &"context".into(), &context)?;
-        Reflect::set(&entry, &"commands".into(), &commands)?;
-        results.push(&entry);
+        results.push(&JsValue::from_serde_ext(&PerspectiveCommands {
+            context: context.into(),
+            commands: commands.into(),
+        })?);
     }
 
     Ok(Some(results))
@@ -186,7 +178,7 @@ fn validate_schema(value: JsValue) -> ApiResult<JsValue> {
     Ok(Reflect::get(&value, &"commands".into())?)
 }
 
-async fn plugin_hit(panel: &Panel, (x, y): (f64, f64)) -> Option<JsValue> {
+async fn plugin_hit(panel: &Panel, (x, y): (f64, f64)) -> Option<PerspectiveHit> {
     let plugin = panel.renderer.active_plugin()?;
     let result = panel
         .renderer
@@ -219,54 +211,45 @@ async fn plugin_hit(panel: &Panel, (x, y): (f64, f64)) -> Option<JsValue> {
     }
 }
 
-/// Resolve a plugin's `{ frame, ref }` hit test against `panel`'s config.
-fn resolve_hit_test(panel: &Panel, hit_test: &JsValue) -> ApiResult<JsValue> {
-    let frame = ViewFrame::new(&Reflect::get(hit_test, &"frame".into())?)?;
-    let hit_ref: PerspectiveHitRef = Reflect::get(hit_test, &"ref".into())?.into_serde_ext()?;
+/// Resolve a plugin's hit test against `panel`'s config.
+fn resolve_hit_test(panel: &Panel, hit_test: &JsValue) -> ApiResult<PerspectiveHit> {
+    let hit_test: PerspectiveHitTest = hit_test.into_serde_ext()?;
+    let frame = hit_test.frame.validate()?;
     let index = panel
         .session
         .get_table()
         .and_then(|table| table.get_index());
-    let hit = resolve_hit(&panel_view_config(panel), index.as_ref(), &frame, &hit_ref)?;
-    Ok(JsValue::from_serde_ext(&hit)?)
+
+    resolve_hit(
+        &panel_view_config(panel),
+        index.as_ref(),
+        &frame,
+        &hit_test.r#ref,
+    )
 }
 
-/// The context a command schema is evaluated against, without a `hit`.
-pub fn command_context(
+/// The context a command schema is evaluated against.
+fn command_context(
     panel: Option<&Panel>,
     location: CommandLocation,
     point: Option<(f64, f64)>,
-    hit: Option<JsValue>,
-) -> ApiResult<JsValue> {
-    let context = Object::new();
-    let set = |key: &str, value: &JsValue| Reflect::set(&context, &key.into(), value);
-    set("location", &location.as_str().into())?;
-    if let Some(panel) = panel {
-        set("panel", &panel.id.as_str().into())?;
-        if let Some(table) = panel.session.get_table() {
-            set("table", &table.get_name().into())?;
-        }
+    hit: Option<PerspectiveHit>,
+) -> ApiResult<PerspectiveCommandContext> {
+    let view_config = panel
+        .map(|x| JsValue::from_serde_ext(&panel_view_config(x)))
+        .transpose()?;
 
-        if panel.renderer.active_plugin().is_some() {
-            set("plugin", &panel.renderer.metadata().name.as_str().into())?;
-        }
-
-        set(
-            "view_config",
-            &JsValue::from_serde_ext(&panel_view_config(panel))?,
-        )?;
-    }
-
-    if let Some((x, y)) = point {
-        let point = Object::new();
-        Reflect::set(&point, &"x".into(), &x.into())?;
-        Reflect::set(&point, &"y".into(), &y.into())?;
-        set("point", &point)?;
-    }
-
-    if let Some(hit) = hit {
-        set("hit", &hit)?;
-    }
-
-    Ok(context.into())
+    Ok(PerspectiveCommandContext {
+        location,
+        panel: panel.map(|x| x.id.as_str().to_owned()),
+        table: panel
+            .and_then(|x| x.session.get_table())
+            .map(|x| x.get_name().to_owned()),
+        plugin: panel
+            .filter(|x| x.renderer.active_plugin().is_some())
+            .map(|x| x.renderer.metadata().name.clone()),
+        view_config: view_config.map(Into::into),
+        point: point.map(|(x, y)| ViewportPoint { x, y }),
+        hit,
+    })
 }

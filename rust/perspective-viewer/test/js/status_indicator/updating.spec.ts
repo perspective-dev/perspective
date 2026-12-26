@@ -236,7 +236,11 @@ test.describe("StatusIndicator while the status bar is hidden", () => {
                 await viewer.restoreWorkspace(
                     {
                         panels: {
-                            [next]: { ...config.panels[id], table },
+                            [next]: {
+                                ...config.panels[id],
+                                table,
+                                group_by: ["State"],
+                            },
                         },
                         layout: { type: "tab-layout", tabs: [next] },
                     },

@@ -123,15 +123,24 @@ rearranging, resizing and stacking existing panels.
 
 Like `restore()`, `restoreWorkspace()` applies an _update_: a field that is
 absent or `undefined` leaves that part of the element unchanged, `null` resets
-it to its default, and a value replaces it. `panels` is the whole panel set —
-when present every existing panel is replaced (`{}` or `null` empties the
-element); when absent the panels are kept, and `layout`, `active` and `masters`
-name them by their existing ids. So a cross-filter can be applied to the current
-panels without re-creating them:
+it to its default, and a value replaces it. `panels` is the whole panel set — an
+entry whose id and `table` match an existing panel updates that panel in place,
+resetting any field it omits, and every other panel is created or removed (`{}`
+or `null` empties the element). When `panels` is absent the panels are kept, and
+`layout`, `active` and `masters` name them by their existing ids. So a
+cross-filter can be applied to the current panels without re-creating them:
 
 ```javascript
 await elem.restoreWorkspace({ global_filters: [["Region", "==", "West"]] });
 await elem.restoreWorkspace({ global_filters: null }); // clear
+```
+
+Neither method renders or queries anything for a config which changes nothing.
+Pass `{ force: true }` to update the plugin anyway: `restore()` updates the
+panel it targets, and `restoreWorkspace()` every visible one:
+
+```javascript
+await elem.restoreWorkspace(workspace_token, { force: true });
 ```
 
 The top-level `theme` is the workspace theme: the theme of the element's own

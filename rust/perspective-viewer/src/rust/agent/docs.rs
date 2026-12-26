@@ -15,10 +15,12 @@
 
 use std::rc::Rc;
 
+use perspective_js::utils::JsValueSerdeExt;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 use super::tool::Tool;
+use crate::config::AgentDocsFields;
 
 /// One resolved `docs` source, whose text is empty where the source has none.
 pub struct DocsBundle {
@@ -35,16 +37,11 @@ pub struct DocsBundle {
 
 impl DocsBundle {
     fn from_js(source: JsValue) -> Result<Self, String> {
-        let get = |key: &str| js_sys::Reflect::get(&source, &JsValue::from_str(key));
-        let text = |key: &str| {
-            get(key)
-                .map(|x| x.as_string().unwrap_or_default())
-                .map_err(js_error)
-        };
+        let fields: AgentDocsFields = (&source)
+            .into_serde_ext()
+            .map_err(|err| js_error(err.into()))?;
 
-        let preamble = text("preamble")?;
-        let nudge = text("nudge")?;
-        let entries = get("tools").map_err(js_error)?;
+        let entries = js_sys::Reflect::get(&source, &"tools".into()).map_err(js_error)?;
         let mut tools = vec![];
         let mut skipped = vec![];
         if js_sys::Array::is_array(&entries) {
@@ -64,8 +61,8 @@ impl DocsBundle {
 
         Ok(Self {
             source,
-            preamble,
-            nudge,
+            preamble: fields.preamble.unwrap_or_default(),
+            nudge: fields.nudge.unwrap_or_default(),
             tools,
             skipped,
         })
@@ -88,6 +85,11 @@ impl DocsCell {
         }
     }
 
+    /// Whether the source is a function, to be called when first needed.
+    pub fn is_deferred(&self) -> bool {
+        self.source.is_function()
+    }
+
     /// The bundle, if it has already loaded, without waiting: [`Self::bundle`]
     /// holds the cache lock for the whole resolve.
     pub fn loaded(&self) -> Option<Rc<Result<DocsBundle, String>>> {
@@ -95,6 +97,7 @@ impl DocsCell {
         cache.clone().filter(|x| x.is_ok())
     }
 
+    /// The bundle, which a function source is called for again if it failed.
     pub async fn bundle(&self) -> Rc<Result<DocsBundle, String>> {
         let mut cache = self.cache.lock().await;
         if let Some(cached) = &*cache {
@@ -102,7 +105,10 @@ impl DocsCell {
         }
 
         let result = Rc::new(resolve(&self.source).await.and_then(DocsBundle::from_js));
-        *cache = Some(result.clone());
+        if result.is_ok() || !self.is_deferred() {
+            *cache = Some(result.clone());
+        }
+
         result
     }
 }
@@ -119,7 +125,12 @@ fn js_error(err: JsValue) -> String {
 
 /// Resolve the `docs` source union to its object.
 async fn resolve(source: &JsValue) -> Result<JsValue, String> {
-    let value = JsFuture::from(js_sys::Promise::resolve(source))
+    let source = match source.dyn_ref::<js_sys::Function>() {
+        Some(source) => source.call0(&JsValue::UNDEFINED).map_err(js_error)?,
+        None => source.clone(),
+    };
+
+    let value = JsFuture::from(js_sys::Promise::resolve(&source))
         .await
         .map_err(js_error)?;
 

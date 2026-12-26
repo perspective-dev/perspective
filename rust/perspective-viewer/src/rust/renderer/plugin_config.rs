@@ -264,6 +264,26 @@ fn declares(target: &PluginTarget, name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Extend validated updates to remove everything in `bucket` they do not set.
+pub fn replace_bucket(
+    bucket: PluginScopedConfig,
+    plugin: &mut ValidatedPluginConfig,
+    columns: &mut ValidatedColumnsConfig,
+) {
+    if let ValidatedPluginConfig::Set { map, remove, .. } = plugin {
+        remove.extend(bucket.plugin.into_iter().map(|(k, _)| k));
+        remove.retain(|k| !map.contains_key(k));
+    }
+
+    if let ValidatedColumnsConfig::Set(entries) = columns {
+        for (col, _) in bucket.columns {
+            if !entries.iter().any(|(name, _)| *name == col) {
+                entries.push((col, ConfigMap::default()));
+            }
+        }
+    }
+}
+
 /// Write a validated plugin-level update into `bucket`.
 pub fn apply_plugin_config_to(
     bucket: &mut PluginScopedConfig,

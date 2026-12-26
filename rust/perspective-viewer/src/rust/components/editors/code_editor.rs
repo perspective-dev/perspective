@@ -63,7 +63,7 @@ pub struct CodeEditorProps {
 pub fn code_editor(props: &CodeEditorProps) -> Html {
     let select_all = use_state_eq(|| false);
     let caret_position = use_state_eq(|| 0_u32);
-    let scroll_offset = use_state_eq(|| (0, 0));
+    let scroll_offset = use_state_eq(|| (0., 0.));
     let textarea_ref = use_node_ref();
     let content_ref = use_node_ref();
     let lineno_ref = use_node_ref();
@@ -120,8 +120,8 @@ pub fn code_editor(props: &CodeEditorProps) -> Html {
 
             if **expr != elem.value() {
                 elem.set_value(&format!("{expr}"));
-                elem.set_scroll_top(0);
-                elem.set_scroll_left(0);
+                elem.set_scroll_top(0.);
+                elem.set_scroll_left(0.);
                 let _ = elem.set_caret_position(0);
             }
         }
@@ -349,14 +349,14 @@ fn on_keydown(event: KeyboardEvent, deps: &KeyDownDeps) {
 }
 
 /// Scrolling callback
-fn on_scroll(scroll: &UseStateSetter<(i32, i32)>, editable: &NodeRef) {
+fn on_scroll(scroll: &UseStateSetter<(f64, f64)>, editable: &NodeRef) {
     if let Some(div) = editable.cast::<HtmlElement>() {
         scroll.set((div.scroll_top(), div.scroll_left()));
     }
 }
 
 /// Scrolling sync
-fn scroll_sync(scroll: &UseStateHandle<(i32, i32)>, div: &NodeRef, lineno: &NodeRef) {
+fn scroll_sync(scroll: &UseStateHandle<(f64, f64)>, div: &NodeRef, lineno: &NodeRef) {
     if let Some(div) = div.cast::<HtmlElement>() {
         div.set_scroll_top(scroll.0);
         div.set_scroll_left(scroll.1);

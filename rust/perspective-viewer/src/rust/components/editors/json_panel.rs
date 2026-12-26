@@ -162,6 +162,7 @@ impl JsonSource {
                     crate::tasks::RestoreErrors::Suppress,
                     MissingTable::Error,
                     None,
+                    false,
                 )
                 .await
             },
@@ -172,6 +173,7 @@ impl JsonSource {
                     config,
                     MissingTable::Error,
                     crate::tasks::RestoreErrors::Suppress,
+                    false,
                 );
 
                 async { restore?.await }.await

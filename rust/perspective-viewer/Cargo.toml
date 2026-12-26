@@ -100,7 +100,7 @@ strum = { version = "0.26.1", features = ["derive"] }
 tracing = { version = ">=0.1.36" }
 
 # Browser API bindings
-wasm-bindgen = { version = "=0.2.108", features = ["enable-interning"] }
+wasm-bindgen = { version = "=0.2.114", features = ["enable-interning"] }
 
 # Browser `Promise` bindings
 wasm-bindgen-futures = "0.4.41"

@@ -98,6 +98,22 @@ pub async fn apply_derived_tables(
     Ok(())
 }
 
+/// Whether [`apply_derived_tables`] would delete the `Table` named `name`.
+pub fn redefines_table(
+    workspace: &Workspace,
+    update: &OptionalUpdate<BTreeMap<String, DerivedTableConfig>>,
+    name: &str,
+) -> bool {
+    let OptionalUpdate::Update(configs) = update else {
+        return false;
+    };
+
+    configs.contains_key(name)
+        && workspace.is_derived(name)
+        && !topo_order(configs)
+            .is_ok_and(|order| workspace.derived_reusable(&order, configs).contains(name))
+}
+
 /// Delete every registered derivation absent from `keep`, children first.
 pub async fn prune_derived(workspace: &Workspace, keep: &BTreeSet<String>) -> ApiResult<()> {
     let mut doomed = workspace
@@ -199,6 +215,7 @@ pub async fn purge_derived(workspace: &Workspace, presentation: &Presentation) -
                 RestoreErrors::Publish,
                 MissingTable::Pend,
                 None,
+                false,
             )
             .await
         });
