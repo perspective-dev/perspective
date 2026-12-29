@@ -10,115 +10,103 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use yew::prelude::*;
+use perspective_ui::{Dyn, View, component, html};
 
 use crate::session::ViewStats;
 use crate::utils::u32Ext;
 
-/// Pure value props: no `Session` handle, no PubSub subscriptions. The parent
-/// (`PanelTab`) passes its panel's `stats` snapshot, refreshed by the root on
-/// that panel's `Session::stats_changed`.
-#[derive(PartialEq, Properties)]
-pub struct RowsCounterProps {
-    pub stats: Option<ViewStats>,
-}
-
-/// Shows a panel's `Table`/`View` dimensions in its `PanelTab` header.
-#[function_component]
-pub fn RowsCounter(props: &RowsCounterProps) -> Html {
-    match props.stats {
-        Some(
-            ViewStats {
-                num_table_cells: Some((tr, tc)),
-                num_view_cells: Some((vr, vc)),
-                is_group_by: true,
-                ..
-            }
-            | ViewStats {
-                num_table_cells: Some((tr, tc)),
-                num_view_cells: Some((vr, vc)),
-                is_filtered: true,
-                ..
-            },
-        ) if vc != tc => {
-            let vrows = vr.to_formatted_string();
-            let nrows = tr.to_formatted_string();
-            let vcols = vc.to_formatted_string();
-            let ncols = tc.to_formatted_string();
-            html! {
-                <span id="rows">
-                    <span>{ vrows }</span>
-                    <span class="total">{ format!(" ({})", nrows) }</span>
-                    <span class="x">{ " / " }</span>
-                    <span>{ vcols }</span>
-                    <span class="total">{ format!(" ({})", ncols) }</span>
-                </span>
-            }
-        },
-
-        Some(
-            ViewStats {
-                num_table_cells: Some((tr, _)),
-                num_view_cells: Some((vr, vc)),
-                is_group_by: true,
-                ..
-            }
-            | ViewStats {
-                num_table_cells: Some((tr, _)),
-                num_view_cells: Some((vr, vc)),
-                is_filtered: true,
-                ..
-            },
-        ) => {
-            let vrows = vr.to_formatted_string();
-            let nrows = tr.to_formatted_string();
-            let vcols = vc.to_formatted_string();
-            html! {
-                <span id="rows">
-                    <span>{ vrows }</span>
-                    <span class="total">{ format!(" ({})", nrows) }</span>
-                    <span class="x">{ " / " }</span>
-                    <span>{ vcols }</span>
-                </span>
-            }
-        },
-
-        Some(ViewStats {
+/// The spans of a counter: each one's class and text.
+fn parts(stats: &Option<ViewStats>) -> Option<Vec<(Option<&'static str>, String)>> {
+    let total = |x: String| (Some("total"), format!(" ({x})"));
+    let by = || (Some("x"), " / ".to_owned());
+    let plain = |x: String| (None, x);
+    match *stats.as_ref()? {
+        ViewStats {
+            num_table_cells: Some((tr, tc)),
+            num_view_cells: Some((vr, vc)),
+            is_group_by: true,
+            ..
+        }
+        | ViewStats {
+            num_table_cells: Some((tr, tc)),
+            num_view_cells: Some((vr, vc)),
+            is_filtered: true,
+            ..
+        } if vc != tc => Some(vec![
+            plain(vr.to_formatted_string()),
+            total(tr.to_formatted_string()),
+            by(),
+            plain(vc.to_formatted_string()),
+            total(tc.to_formatted_string()),
+        ]),
+        ViewStats {
+            num_table_cells: Some((tr, _)),
+            num_view_cells: Some((vr, vc)),
+            is_group_by: true,
+            ..
+        }
+        | ViewStats {
+            num_table_cells: Some((tr, _)),
+            num_view_cells: Some((vr, vc)),
+            is_filtered: true,
+            ..
+        } => Some(vec![
+            plain(vr.to_formatted_string()),
+            total(tr.to_formatted_string()),
+            by(),
+            plain(vc.to_formatted_string()),
+        ]),
+        ViewStats {
             num_table_cells: Some((_, tc)),
             num_view_cells: Some((vr, vc)),
             ..
-        }) if vc != tc => {
-            let vrows = vr.to_formatted_string();
-            let vcols = vc.to_formatted_string();
-            let ncols = tc.to_formatted_string();
-            html! {
-                <span id="rows">
-                    <span>{ vrows }</span>
-                    <span class="x">{ " / " }</span>
-                    <span>{ vcols }</span>
-                    <span class="total">{ format!(" ({})", ncols) }</span>
-                </span>
-            }
-        },
-
-        Some(ViewStats {
+        } if vc != tc => Some(vec![
+            plain(vr.to_formatted_string()),
+            by(),
+            plain(vc.to_formatted_string()),
+            total(tc.to_formatted_string()),
+        ]),
+        ViewStats {
             num_table_cells: Some((tr, tc)),
             ..
-        }) => {
-            let nrows = tr.to_formatted_string();
-            let ncols = tc.to_formatted_string();
-            html! {
-                <span id="rows">
-                    <span>{ nrows }</span>
-                    <span class="x">{ " / " }</span>
-                    <span>{ ncols }</span>
-                </span>
-            }
-        },
-        Some(ViewStats {
+        } => Some(vec![
+            plain(tr.to_formatted_string()),
+            by(),
+            plain(tc.to_formatted_string()),
+        ]),
+        ViewStats {
             num_table_cells: None,
             ..
-        }) => html! { <span /> },
-        None => html! { <span /> },
+        } => None,
+    }
+}
+
+/// Shows a panel's `Table`/`View` dimensions in its `PanelTab` header.
+#[component]
+pub fn RowsCounter(stats: Dyn<Option<ViewStats>>) -> View {
+    let has_rows = {
+        let stats = stats.clone();
+        move || parts(&stats.get()).is_some()
+    };
+
+    let spans = move || {
+        parts(&stats.get())
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(index, (class, text))| (index, class, text))
+            .collect::<Vec<_>>()
+    };
+
+    html! {
+        if has_rows() {
+            <span id="rows">
+                for (_, class, text) in spans() {
+                    <span class={class}>{ text }</span>
+                }
+            </span>
+        } else {
+            <span />
+        }
     }
 }

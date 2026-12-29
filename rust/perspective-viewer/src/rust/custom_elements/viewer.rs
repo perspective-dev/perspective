@@ -26,12 +26,11 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::HtmlElement;
-use yew::Callback;
 
 #[cfg(feature = "llm-agent")]
 use crate::agent::AgentRuntime;
 use crate::components::command_menu::show_command_menu;
-use crate::components::viewer::{PerspectiveViewerMsg, PerspectiveViewerProps};
+use crate::components::viewer::PerspectiveViewerProps;
 use crate::config::*;
 use crate::custom_events::*;
 use crate::js::*;
@@ -225,7 +224,8 @@ pub struct PerspectiveViewerElement {
     pub(crate) presentation: Presentation,
     pub(crate) workspace: Workspace,
     pub(crate) elem: HtmlElement,
-    pub(crate) root: Root<components::viewer::PerspectiveViewer>,
+    layout: HtmlElement,
+    pub(crate) root: Root,
     resize_handle: Rc<RefCell<Option<ResizeObserverHandle>>>,
     intersection_handle: Rc<RefCell<Option<AutoPauseHandle>>>,
     _subscriptions: Rc<[Subscription; 2]>,
@@ -252,7 +252,7 @@ impl PerspectiveViewerElement {
         let root = self.root.clone();
         Callback::from(move |_: ()| {
             if let Some(app) = root.borrow().as_ref() {
-                app.send_message(PerspectiveViewerMsg::LayoutChanged);
+                app.link().layout_changed();
             }
         })
     }
@@ -288,23 +288,20 @@ impl PerspectiveViewerElement {
 
     /// The capabilities workspace save and restore run against.
     pub(crate) fn host(&self) -> WorkspaceHost {
-        let root = self.root.clone();
+        let link = self.root.borrow().as_ref().map(|app| app.link().clone());
         WorkspaceHost {
             elem: self.elem.clone(),
             presentation: self.presentation.clone(),
             workspace: self.workspace.clone(),
-            dispatch: Callback::from(move |msg| {
-                if let Some(app) = root.borrow().as_ref() {
-                    app.send_message(msg);
-                }
-            }),
+            layout: self.layout.clone(),
+            link: link.unwrap_or_default(),
         }
     }
 }
 
 fn eject_client_panels(
     workspace: &Workspace,
-    root: &Root<crate::components::viewer::PerspectiveViewer>,
+    root: &Root,
     target: String,
     ids: Vec<PanelId>,
 ) -> ApiFuture<()> {
@@ -317,10 +314,8 @@ fn eject_client_panels(
             root.borrow()
                 .as_ref()
                 .into_apierror()?
-                .send_message(PerspectiveViewerMsg::ClosePanel(
-                    id.to_string(),
-                    Some(completion),
-                ));
+                .link()
+                .close_panel(id.to_string(), Some(completion));
 
             receiver.await.map_err(|_| ApiError::new("Cancelled"))??;
         }
@@ -348,20 +343,19 @@ impl PerspectiveViewerElement {
     fn new_from_shadow(elem: web_sys::HtmlElement, shadow_root: web_sys::Element) -> Self {
         // Application State.
         let presentation = Presentation::new(&elem);
-
-        // Boot with ZERO panels — an unconfigured element is a blank stage. The
-        // first `load`/`restore`/`addPanel` creates the first panel, which
-        // adopts the element's `theme` attribute when set (see
-        // `create_panel_model`'s authored-theme boot).
         let workspace = Workspace::new();
         let custom_event_subs = wire_element_events(&elem, &presentation, &workspace);
 
-        // Create Yew App
-        let props = yew::props!(PerspectiveViewerProps {
+        // Create App
+        let layout: HtmlElement =
+            create_scoped_element(RegularLayout::TAG_NAME, &internal_registry()).unchecked_into();
+
+        let props = PerspectiveViewerProps {
             elem: elem.clone(),
             presentation: presentation.clone(),
             workspace: workspace.clone(),
-        });
+            layout: layout.clone(),
+        };
 
         let state = props.clone();
         let root = Root::new(shadow_root, props);
@@ -391,6 +385,7 @@ impl PerspectiveViewerElement {
 
         Self {
             elem,
+            layout,
             root,
             presentation,
             workspace,
@@ -563,7 +558,7 @@ impl PerspectiveViewerElement {
         let renderer = panel.renderer;
         clone!(self.workspace);
         let table_known = matches!(
-            try_from_js_option::<perspective_js::Table>(table.clone()),
+            try_from_js_option::<perspective_js::Table>(table),
             Ok(Some(_))
         );
 
@@ -1184,13 +1179,12 @@ impl PerspectiveViewerElement {
                 Box::new(move |settings| {
                     Box::pin(async move {
                         let (sender, receiver) = channel::<ApiResult<JsValue>>();
-                        this.root.borrow().as_ref().into_apierror()?.send_message(
-                            PerspectiveViewerMsg::ToggleSettingsInit(
-                                Some(settings),
-                                false,
-                                Some(sender),
-                            ),
-                        );
+                        this.root
+                            .borrow()
+                            .as_ref()
+                            .into_apierror()?
+                            .link()
+                            .toggle_settings(Some(settings), false, Some(sender));
 
                         receiver.await.map_err(|_| ApiError::new("Cancelled"))??;
                         Ok(())
@@ -1599,17 +1593,14 @@ impl PerspectiveViewerElement {
                     // overlay.
                     None => {
                         tracing::debug!("Resetting config");
-                        app.send_message(PerspectiveViewerMsg::Reset(all, Some(completion)));
+                        app.link().reset(all, Some(completion));
                     },
                     // A single named panel; errors if the panel doesn't exist.
                     Some(name) => {
                         let panel = this.resolve_panel(Some(name))?;
                         tracing::debug!("Resetting config ({})", panel.id);
-                        app.send_message(PerspectiveViewerMsg::ResetPanel(
-                            Some(panel.id.to_string()),
-                            all,
-                            Some(completion),
-                        ));
+                        app.link()
+                            .reset_panel(Some(panel.id.to_string()), all, Some(completion));
                     },
                 }
             }
@@ -1935,9 +1926,11 @@ impl PerspectiveViewerElement {
             let _turn = turn.await;
             let force = force.map(SettingsUpdate::Update);
             let (sender, receiver) = channel::<ApiResult<wasm_bindgen::JsValue>>();
-            root.borrow().as_ref().into_apierror()?.send_message(
-                PerspectiveViewerMsg::ToggleSettingsInit(force, true, Some(sender)),
-            );
+            root.borrow()
+                .as_ref()
+                .into_apierror()?
+                .link()
+                .toggle_settings(force, true, Some(sender));
 
             receiver.await.map_err(|_| JsValue::from("Cancelled"))??;
             Ok(())
@@ -1963,9 +1956,11 @@ impl PerspectiveViewerElement {
         ApiFuture::new(async move {
             let _effect = effect;
             let (sender, receiver) = channel::<()>();
-            root.borrow().as_ref().into_apierror()?.send_message(
-                PerspectiveViewerMsg::ToggleWorkspaceDrawer(force, Some(sender)),
-            );
+            root.borrow()
+                .as_ref()
+                .into_apierror()?
+                .link()
+                .toggle_workspace_drawer(force, Some(sender));
 
             receiver.await.map_err(|_| JsValue::from("Cancelled"))?;
             Ok(())
@@ -2089,7 +2084,8 @@ impl PerspectiveViewerElement {
             root.borrow()
                 .as_ref()
                 .into_apierror()?
-                .send_message(PerspectiveViewerMsg::SetActivePanel(name, Some(completion)));
+                .link()
+                .set_active_panel(name, Some(completion));
 
             receiver.await.map_err(|_| ApiError::new("Cancelled"))?
         })
@@ -2111,7 +2107,8 @@ impl PerspectiveViewerElement {
             root.borrow()
                 .as_ref()
                 .into_apierror()?
-                .send_message(PerspectiveViewerMsg::ClosePanel(name, Some(completion)));
+                .link()
+                .close_panel(name, Some(completion));
 
             receiver.await.map_err(|_| ApiError::new("Cancelled"))?
         })
@@ -2347,20 +2344,21 @@ impl PerspectiveViewerElement {
                     .map(|_| crate::presentation::ColumnSettingsTarget::Column(column_name))
             };
             if !was_active {
-                this.root.borrow().as_ref().into_apierror()?.send_message(
-                    PerspectiveViewerMsg::SetActivePanel(panel.id.as_str().to_owned(), None),
-                );
+                this.root
+                    .borrow()
+                    .as_ref()
+                    .into_apierror()?
+                    .link()
+                    .set_active_panel(panel.id.as_str().to_owned(), None);
             }
 
             let (sender, receiver) = channel::<()>();
-            this.root.borrow().as_ref().into_apierror()?.send_message(
-                PerspectiveViewerMsg::OpenColumnSettings {
-                    target,
-                    tab: None,
-                    sender: Some(sender),
-                    toggle: was_active,
-                },
-            );
+            this.root
+                .borrow()
+                .as_ref()
+                .into_apierror()?
+                .link()
+                .open_column_settings(target, None, Some(sender), was_active);
 
             receiver.await.map_err(|_| ApiError::from("Cancelled"))
         })

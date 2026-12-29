@@ -11,8 +11,6 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use perspective_client::config::ColumnType;
-use yew::html::IntoPropValue;
-use yew::{Properties, classes, function_component, html};
 
 #[derive(PartialEq, Debug, Clone, Copy)]
 pub enum TypeIconType {
@@ -23,32 +21,9 @@ pub enum TypeIconType {
     Untyped,
 }
 
-#[derive(PartialEq, Properties, Debug)]
-pub struct TypeIconProps {
-    pub ty: TypeIconType,
-}
-
-#[function_component(TypeIcon)]
-pub fn type_icon(p: &TypeIconProps) -> yew::Html {
-    let class = classes!(p.ty.to_string(), "type-icon");
-    html! { <><span {class} /></> }
-}
-
 impl From<ColumnType> for TypeIconType {
     fn from(value: ColumnType) -> Self {
         Self::Type(value)
-    }
-}
-
-impl IntoPropValue<TypeIconType> for ColumnType {
-    fn into_prop_value(self) -> TypeIconType {
-        TypeIconType::Type(self)
-    }
-}
-
-impl IntoPropValue<TypeIconType> for Option<ColumnType> {
-    fn into_prop_value(self) -> TypeIconType {
-        self.map_or(TypeIconType::Untyped, TypeIconType::Type)
     }
 }
 

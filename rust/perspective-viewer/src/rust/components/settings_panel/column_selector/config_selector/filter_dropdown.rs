@@ -14,13 +14,12 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use perspective_ui::{Dyn, Scope, State, View, component, html, untracked};
 use web_sys::*;
-use yew::html::ImplicitClone;
-use yew::prelude::*;
 
 use crate::components::style::StyleSurface;
 use crate::session::Session;
-use crate::ui::PortalModal;
+use crate::ui::modal::Modal;
 use crate::utils::*;
 use crate::*;
 
@@ -68,8 +67,6 @@ impl PartialEq for FilterDropDownElement {
         Rc::ptr_eq(&self.state, &other.state)
     }
 }
-
-impl ImplicitClone for FilterDropDownElement {}
 
 impl FilterDropDownElement {
     pub fn new(session: Session) -> Self {
@@ -230,99 +227,102 @@ impl FilterDropDownElement {
     }
 }
 
-#[derive(Properties, PartialEq)]
-pub struct FilterDropDownPortalProps {
-    pub element: FilterDropDownElement,
+/// What the popup shows, which is nothing while the list is hidden.
+#[derive(Clone, Default, PartialEq)]
+struct DropDown {
+    target: Option<HtmlElement>,
+    values: Vec<String>,
+    selected: usize,
 }
 
-pub struct FilterDropDownPortal {
-    _sub: Subscription,
-}
-
-impl Component for FilterDropDownPortal {
-    type Message = ();
-    type Properties = FilterDropDownPortalProps;
-
-    fn create(ctx: &Context<Self>) -> Self {
-        let link = ctx.link().clone();
-        let sub = ctx
-            .props()
-            .element
-            .notify
-            .add_listener(move |()| link.send_message(()));
-        Self { _sub: sub }
-    }
-
-    fn update(&mut self, _ctx: &Context<Self>, _msg: ()) -> bool {
-        true
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let element = &ctx.props().element;
-        let state = element.state.borrow();
-        let FilterDropDownState::Open(open) = &*state else {
-            return html! {};
-        };
-
-        let on_close = {
-            let element = element.clone();
-            Callback::from(move |()| element.dismiss())
-        };
-
-        html! {
-            <PortalModal
-                tag_name="perspective-dropdown"
-                sheet={StyleSurface::FilterDropdown.sheet()}
-                target={Some(open.target.clone())}
-                own_focus=false
-                {on_close}
-            >
-                <FilterDropDownView
-                    values={open.values.clone()}
-                    selected={open.selected}
-                    on_select={open.on_select.clone()}
-                />
-            </PortalModal>
+impl DropDown {
+    fn read(element: &FilterDropDownElement) -> Self {
+        match &*element.state.borrow() {
+            FilterDropDownState::Open(open) => Self {
+                target: Some(open.target.clone()),
+                values: open.values.clone(),
+                selected: open.selected,
+            },
+            FilterDropDownState::Hidden => Self::default(),
         }
     }
 }
 
-#[derive(Properties, PartialEq)]
-struct FilterDropDownViewProps {
-    values: Vec<String>,
-    selected: usize,
-    on_select: Callback<String>,
+/// The popup of a [`FilterDropDownElement`].
+#[component]
+pub fn FilterDropDownPortal(element: FilterDropDownElement) -> View {
+    let scope = Scope::current();
+    let model = scope.state(DropDown::read(&element));
+    let sub = element.notify.add_listener({
+        let element = element.clone();
+        let model = model.clone();
+        move |()| model.set(DropDown::read(&element))
+    });
+
+    scope.on_cleanup(move || drop(sub));
+    let target = model.clone();
+    let on_close: Rc<dyn Fn()> = Rc::new({
+        let element = element.clone();
+        move || element.dismiss()
+    });
+
+    let is_empty = model.clone();
+    let rows = model.clone();
+    html! {
+        <Modal
+            tag="perspective-dropdown"
+            sheet={StyleSurface::FilterDropdown.static_sheet()}
+            target={move || target.value().target}
+            own_focus={false}
+            on_close={on_close.clone()}
+        >
+            if is_empty.value().values.is_empty() {
+                <span class="no-results">"No Completions"</span>
+            } else {
+                for index in 0..rows.value().values.len() {
+                    {..filter_drop_down_row(index, &model, &element)}
+                }
+            }
+        </Modal>
+    }
 }
 
-#[function_component]
-fn FilterDropDownView(props: &FilterDropDownViewProps) -> Html {
-    let body = html! {
-        if !props.values.is_empty() {
-            { for props.values
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, value)| {
-                        let click = props.on_select.reform({
-                            let value = value.clone();
-                            move |_: MouseEvent| value.clone()
-                        });
+fn filter_drop_down_row(
+    index: usize,
+    model: &State<DropDown>,
+    element: &FilterDropDownElement,
+) -> View {
+    let value = {
+        let model = model.clone();
+        Dyn::new(move || model.value().values.get(index).cloned())
+    };
 
-                        html! {
-                            if idx == props.selected {
-                                <span onmousedown={click} class="selected" title={value.clone()}>
-                                    { value }
-                                </span>
-                            } else {
-                                <span onmousedown={click} title={value.clone()}>{ value }</span>
-                            }
-                        }
-                    }) }
-        } else {
-            <span class="no-results">{ "No Completions" }</span>
+    let click = {
+        let value = value.clone();
+        let element = element.clone();
+        move |_: MouseEvent| {
+            let on_select = match &*element.state.borrow() {
+                FilterDropDownState::Open(open) => Some(open.on_select.clone()),
+                FilterDropDownState::Hidden => None,
+            };
+
+            if let (Some(value), Some(on_select)) = (untracked(|| value.get()), on_select) {
+                on_select.emit(value);
+            }
         }
     };
 
-    html! { <>{ body }</> }
+    let title = value.clone();
+    let model = model.clone();
+    html! {
+        <span
+            title={title.get()}
+            onmousedown={click}
+            class={(model.value().selected == index).then_some("selected")}
+        >
+            { value.get() }
+        </span>
+    }
 }
 
 fn filter_values(

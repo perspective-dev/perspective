@@ -15,9 +15,9 @@ use std::rc::Rc;
 
 use perspective_client::clone;
 use perspective_js::utils::*;
+use perspective_ui::NodeRef;
 use wasm_bindgen::prelude::*;
 use web_sys::*;
-use yew::prelude::*;
 
 use crate::js::{IntersectionObserver, IntersectionObserverEntry};
 
@@ -45,107 +45,6 @@ pub fn clear_document_selection() -> ApiResult<()> {
     }
 
     Ok(())
-}
-
-pub fn dragenter_helper(callback: impl Fn() + 'static, target: NodeRef) -> Callback<DragEvent> {
-    Callback::from({
-        move |event: DragEvent| {
-            let r = (|| -> ApiResult<()> {
-                event.stop_propagation();
-                event.prevent_default();
-                if event.related_target().is_none() {
-                    target
-                        .cast::<HtmlElement>()
-                        .into_apierror()?
-                        .dataset()
-                        .set("safaridragleave", "true")?;
-                }
-                Ok(())
-            })();
-
-            if let Err(e) = r {
-                web_sys::console::warn_1(&e.into());
-            }
-
-            callback();
-        }
-    })
-}
-
-pub fn dragleave_helper(callback: impl Fn() + 'static, drag_ref: NodeRef) -> Callback<DragEvent> {
-    Callback::from({
-        clone!(drag_ref);
-        move |event: DragEvent| {
-            let r = (|| -> ApiResult<()> {
-                event.stop_propagation();
-                event.prevent_default();
-
-                let mut related_target = event
-                    .related_target()
-                    .or_else(|| Some(JsValue::UNDEFINED.unchecked_into::<EventTarget>()))
-                    .and_then(|x| x.dyn_into::<Element>().ok());
-
-                if related_target
-                    .as_ref()
-                    .map(|x| x.has_attribute("aria-hidden"))
-                    .unwrap_or_default()
-                {
-                    related_target = Some(
-                        related_target
-                            .into_apierror()?
-                            .parent_node()
-                            .into_apierror()?
-                            .dyn_ref::<ShadowRoot>()
-                            .ok_or_else(|| JsValue::from("Chrome drag/drop bug detection failed"))?
-                            .host()
-                            .unchecked_into::<Element>(),
-                    )
-                }
-
-                let current_target = drag_ref.cast::<HtmlElement>().into_apierror()?;
-                match related_target {
-                    Some(ref related) => {
-                        if !current_target.contains(Some(related))
-                            && related.parent_element().is_some()
-                        {
-                            callback();
-                        }
-                    },
-                    None => {
-                        let dataset = current_target.dataset();
-                        if dataset.get("safaridragleave").is_some() {
-                            dataset.delete("safaridragleave");
-                        } else {
-                            callback();
-                        }
-                    },
-                };
-                Ok(())
-            })();
-
-            if let Err(e) = r {
-                web_sys::console::warn_1(&e.into());
-            }
-        }
-    })
-}
-
-#[derive(Clone)]
-pub struct DragDropContainer {
-    pub noderef: NodeRef,
-    pub dragenter: Callback<DragEvent>,
-    pub dragleave: Callback<DragEvent>,
-}
-
-impl DragDropContainer {
-    pub fn new<F: Fn() + 'static, G: Fn() + 'static>(ondragenter: F, ondragleave: G) -> Self {
-        let noderef = NodeRef::default();
-        Self {
-            dragenter: dragenter_helper(ondragenter, noderef.clone()),
-            dragleave: dragleave_helper(ondragleave, noderef.clone()),
-            noderef,
-        }
-    }
 }
 
 pub struct DragTargetState {
@@ -196,6 +95,85 @@ impl Drop for DragTargetState {
         self.observer.unobserve(&self.target);
         if self.target.is_connected() {
             let _ = self.shadow_root.remove_child(&self.target);
+        }
+    }
+}
+
+/// Safari has no `relatedTarget` on `dragleave`, so the zone's `dragenter`
+/// records that the next leave is from a child.
+pub fn rearm_safari_flag(event: &DragEvent, zone: &NodeRef) {
+    if event.related_target().is_none()
+        && let Some(elem) = zone.cast::<HtmlElement>()
+    {
+        let _ = elem.dataset().set("safaridragleave", "true");
+    }
+}
+
+pub fn drag_enter(
+    zone: &NodeRef,
+    callback: impl Fn() + Clone + 'static,
+) -> impl Fn(DragEvent) + Clone + 'static {
+    let zone = zone.clone();
+    move |event: DragEvent| {
+        event.stop_propagation();
+        event.prevent_default();
+        rearm_safari_flag(&event, &zone);
+        callback();
+    }
+}
+
+pub fn drag_leave(
+    zone: &NodeRef,
+    callback: impl Fn() + Clone + 'static,
+) -> impl Fn(DragEvent) + Clone + 'static {
+    let zone = zone.clone();
+    move |event: DragEvent| {
+        let result = (|| -> ApiResult<()> {
+            event.stop_propagation();
+            event.prevent_default();
+            let mut related = event
+                .related_target()
+                .or_else(|| Some(JsValue::UNDEFINED.unchecked_into::<EventTarget>()))
+                .and_then(|x| x.dyn_into::<Element>().ok());
+
+            if related
+                .as_ref()
+                .is_some_and(|x| x.has_attribute("aria-hidden"))
+            {
+                related = Some(
+                    related
+                        .into_apierror()?
+                        .parent_node()
+                        .into_apierror()?
+                        .dyn_ref::<ShadowRoot>()
+                        .ok_or_else(|| JsValue::from("Chrome drag/drop bug detection failed"))?
+                        .host()
+                        .unchecked_into::<Element>(),
+                )
+            }
+
+            let current = zone.cast::<HtmlElement>().into_apierror()?;
+            match related {
+                Some(ref related) => {
+                    if !current.contains(Some(related)) && related.parent_element().is_some() {
+                        callback();
+                    }
+                },
+                None => {
+                    let dataset = current.dataset();
+                    if dataset.get("safaridragleave").is_some() {
+                        dataset.delete("safaridragleave");
+                    } else {
+                        callback();
+                    }
+                },
+            };
+
+            Ok(())
+        })();
+
+        if let Err(e) = result {
+            web_sys::console::warn_1(&e.into());
         }
     }
 }

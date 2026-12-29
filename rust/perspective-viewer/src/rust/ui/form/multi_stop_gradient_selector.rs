@@ -10,26 +10,17 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+//! The editor of a gradient's stops.
+
+use std::rc::Rc;
+
+use perspective_ui::{Dyn, NodeRef, Scope, View, component, html, untracked};
 use wasm_bindgen::JsCast;
-use web_sys::*;
-use yew::prelude::*;
+use web_sys::{Element, HtmlInputElement, InputEvent, MouseEvent, PointerEvent};
 
-use crate::ui::form::intl_label::IntlLabel;
+use crate::ui::form::ResetButton;
+use crate::ui::widgets::IntlLabel;
 use crate::utils::{GradientStopSpec, canonicalize_gradient_stops};
-
-#[derive(Properties, PartialEq)]
-pub struct MultiStopGradientProps {
-    pub stops: Vec<GradientStopSpec>,
-    pub on_change: Callback<Vec<GradientStopSpec>>,
-    pub on_reset: Callback<()>,
-    pub is_modified: bool,
-
-    #[prop_or_default]
-    pub discrete: bool,
-
-    #[prop_or_default]
-    pub label: Option<String>,
-}
 
 fn event_index(target: &Element) -> Option<usize> {
     target
@@ -49,7 +40,7 @@ fn parse_hex_color(color: &str) -> Option<(f64, f64, f64)> {
     Some((r as f64, g as f64, b as f64))
 }
 
-pub(crate) fn sample_gradient_hex(stops: &[GradientStopSpec], t: f64) -> String {
+fn sample_gradient_hex(stops: &[GradientStopSpec], t: f64) -> String {
     let Some(first) = stops.first() else {
         return "#000000".to_owned();
     };
@@ -146,167 +137,154 @@ fn offset_from_pointer(bar: &Option<Element>, client_x: i32) -> Option<f64> {
     Some(((client_x as f64 - rect.left() - EDGE_PAD_PX) / track_width).clamp(0.0, 1.0))
 }
 
-#[function_component(MultiStopGradientSelector)]
-pub fn multi_stop_gradient_selector(props: &MultiStopGradientProps) -> Html {
-    let bar_ref = use_node_ref();
+fn target(event: &web_sys::Event) -> Option<Element> {
+    event.target().and_then(|x| x.dyn_into::<Element>().ok())
+}
 
-    let drag = use_state(|| Option::<(usize, f64)>::None);
+#[component]
+pub fn MultiStopGradientSelector(
+    stops: Dyn<Vec<GradientStopSpec>>,
+    on_change: Rc<dyn Fn(Vec<GradientStopSpec>)>,
+    on_reset: Rc<dyn Fn()>,
+    is_modified: Dyn<bool>,
+    discrete: bool,
+    label: String,
+) -> View {
+    let scope = Scope::current();
 
-    let display = {
-        let mut stops = props.stops.clone();
-        if let Some((index, offset)) = *drag
-            && let Some(stop) = stops.get_mut(index)
-        {
-            stop.offset = offset;
-        }
-
-        stops
+    let bar = NodeRef::default();
+    let drag = scope.state(None::<(usize, f64)>);
+    let current = {
+        let stops = stops.clone();
+        Rc::new(move || untracked(|| stops.get()))
     };
 
-    let on_color = use_callback(
-        (props.stops.clone(), props.on_change.clone()),
-        |event: InputEvent, (stops, on_change)| {
-            let input = event.target().unwrap().unchecked_into::<HtmlInputElement>();
+    let change: Rc<dyn Fn(Vec<GradientStopSpec>)> =
+        Rc::new(move |x| on_change(canonicalize_gradient_stops(x)));
 
-            let Some(index) = event_index(&input) else {
-                return;
-            };
-
-            let mut next = stops.clone();
-            let Some(stop) = next.get_mut(index) else {
-                return;
-            };
-
-            stop.color = input.value();
-            on_change.emit(canonicalize_gradient_stops(next));
-        },
-    );
-
-    let on_pointerdown = {
-        let drag = drag.clone();
-        let stops = props.stops.clone();
-        Callback::from(move |event: PointerEvent| {
-            let Some(target) = event.target().and_then(|x| x.dyn_into::<Element>().ok()) else {
-                return;
-            };
-
-            let Some(index) = event_index(&target) else {
-                return;
-            };
-
-            let Some(stop) = stops.get(index) else {
-                return;
-            };
-
-            let _ = target.set_pointer_capture(event.pointer_id());
-            drag.set(Some((index, stop.offset)));
-        })
-    };
-
-    let on_pointermove = {
-        let drag = drag.clone();
-        let bar_ref = bar_ref.clone();
-        Callback::from(move |event: PointerEvent| {
-            let Some((index, _)) = *drag else {
-                return;
-            };
-
-            let Some(offset) =
-                offset_from_pointer(&bar_ref.cast::<Element>(), event.client_x() as i32)
+    let on_color: Rc<dyn Fn(InputEvent)> = Rc::new({
+        let current = current.clone();
+        let change = change.clone();
+        move |event| {
+            let Some(input) = event
+                .target()
+                .map(|x| x.unchecked_into::<HtmlInputElement>())
             else {
                 return;
             };
 
-            drag.set(Some((index, offset)));
-        })
-    };
+            let mut next = current();
+            if let Some(stop) = event_index(&input).and_then(|x| next.get_mut(x)) {
+                stop.color = input.value();
+                change(next);
+            }
+        }
+    });
 
-    let on_pointerup = {
+    let on_pointerdown: Rc<dyn Fn(PointerEvent)> = Rc::new({
         let drag = drag.clone();
-        let bar_ref = bar_ref.clone();
-        let stops = props.stops.clone();
-        let on_change = props.on_change.clone();
-        Callback::from(move |event: PointerEvent| {
-            let Some((index, offset)) = *drag else {
+        let current = current.clone();
+        move |event| {
+            let Some(target) = target(&event) else {
                 return;
             };
 
-            let offset = offset_from_pointer(&bar_ref.cast::<Element>(), event.client_x() as i32)
+            let Some(index) = event_index(&target) else {
+                return;
+            };
+
+            let Some(offset) = current().get(index).map(|x| x.offset) else {
+                return;
+            };
+
+            let _ = target.set_pointer_capture(event.pointer_id());
+            drag.set(Some((index, offset)));
+        }
+    });
+
+    let on_pointermove: Rc<dyn Fn(PointerEvent)> = Rc::new({
+        let drag = drag.clone();
+        let bar = bar.clone();
+        move |event| {
+            let Some((index, _)) = untracked(|| drag.value()) else {
+                return;
+            };
+
+            if let Some(offset) =
+                offset_from_pointer(&bar.cast::<Element>(), event.client_x() as i32)
+            {
+                drag.set(Some((index, offset)));
+            }
+        }
+    });
+
+    let on_pointerup: Rc<dyn Fn(PointerEvent)> = Rc::new({
+        let drag = drag.clone();
+        let bar = bar.clone();
+        let current = current.clone();
+        let change = change.clone();
+        move |event| {
+            let Some((index, offset)) = untracked(|| drag.value()) else {
+                return;
+            };
+
+            let offset = offset_from_pointer(&bar.cast::<Element>(), event.client_x() as i32)
                 .unwrap_or(offset);
 
             drag.set(None);
+            let mut next = current();
+            let Some(stop) = next.get_mut(index) else {
+                return;
+            };
 
-            let unchanged = stops
-                .get(index)
-                .map(|stop| (stop.offset * 1000.0).round() == (offset * 1000.0).round())
-                .unwrap_or(true);
-
-            if unchanged {
+            if (stop.offset * 1000.0).round() == (offset * 1000.0).round() {
                 return;
             }
 
-            let mut next = stops.clone();
-            if let Some(stop) = next.get_mut(index) {
-                stop.offset = offset;
-            }
+            stop.offset = offset;
+            change(next);
+        }
+    });
 
-            on_change.emit(canonicalize_gradient_stops(next));
-        })
-    };
-
-    let on_grip_dblclick = use_callback(
-        (props.stops.clone(), props.on_change.clone()),
-        |event: MouseEvent, (stops, on_change)| {
+    let on_grip_dblclick: Rc<dyn Fn(MouseEvent)> = Rc::new({
+        let current = current.clone();
+        let change = change.clone();
+        move |event| {
             event.stop_propagation();
-            let Some(target) = event.target().and_then(|x| x.dyn_into::<Element>().ok()) else {
-                return;
-            };
-
-            let Some(index) = event_index(&target) else {
-                return;
-            };
-
-            if index >= stops.len() {
-                return;
+            let mut next = current();
+            if let Some(index) = target(&event).and_then(|x| event_index(&x))
+                && index < next.len()
+            {
+                next[index].offset = equalized_offset(&next, index);
+                change(next);
             }
+        }
+    });
 
-            let mut next = stops.clone();
-            next[index].offset = equalized_offset(stops, index);
-            on_change.emit(canonicalize_gradient_stops(next));
-        },
-    );
-
-    let on_remove = use_callback(
-        (props.stops.clone(), props.on_change.clone()),
-        |event: MouseEvent, (stops, on_change)| {
-            let Some(target) = event.target().and_then(|x| x.dyn_into::<Element>().ok()) else {
-                return;
-            };
-
-            let Some(index) = event_index(&target) else {
-                return;
-            };
-
-            if stops.len() > 2 && index < stops.len() {
-                let mut next = stops.clone();
+    let on_remove: Rc<dyn Fn(MouseEvent)> = Rc::new({
+        let current = current.clone();
+        let change = change.clone();
+        move |event| {
+            let mut next = current();
+            if let Some(index) = target(&event).and_then(|x| event_index(&x))
+                && next.len() > 2
+                && index < next.len()
+            {
                 next.remove(index);
-                on_change.emit(canonicalize_gradient_stops(next));
+                change(next);
             }
-        },
-    );
-
-    let can_add = !props.discrete;
+        }
+    });
 
     let on_dblclick = {
-        let bar_ref = bar_ref.clone();
-        let stops = props.stops.clone();
-        let on_change = props.on_change.clone();
-        Callback::from(move |event: MouseEvent| {
-            if !can_add {
+        let bar = bar.clone();
+        let change = change.clone();
+        move |event: MouseEvent| {
+            if discrete {
                 return;
             }
 
-            let Some(bar) = bar_ref.cast::<Element>() else {
+            let Some(bar) = bar.cast::<Element>() else {
                 return;
             };
 
@@ -318,72 +296,129 @@ pub fn multi_stop_gradient_selector(props: &MultiStopGradientProps) -> Html {
                 return;
             };
 
-            let mut next = stops.clone();
+            let mut next = current();
             next.push(GradientStopSpec {
                 color: sample_gradient_hex(&next, offset),
                 offset,
             });
 
-            on_change.emit(canonicalize_gradient_stops(next));
-        })
+            change(next);
+        }
     };
 
-    let on_reset = use_callback(props.on_reset.clone(), |_: MouseEvent, on_reset| {
-        on_reset.emit(())
+    let display = Dyn::new({
+        let stops = stops.clone();
+        move || {
+            let mut stops = stops.get();
+            if let Some((index, offset)) = drag.value()
+                && let Some(stop) = stops.get_mut(index)
+            {
+                stop.offset = offset;
+            }
+
+            stops
+        }
     });
 
-    let can_remove = props.stops.len() > 2;
-    let can_drag = !props.discrete;
-    let pinned = props.discrete && !can_remove;
+    let can_drag = !discrete;
+    let can_remove = { Dyn::new(move || stops.get().len() > 2) };
+
+    let grip = if can_drag {
+        "gradient-stop-grip"
+    } else {
+        "gradient-stop-grip disabled"
+    };
+
+    let bar_class = if discrete {
+        "gradient-stops-bar discrete"
+    } else {
+        "gradient-stops-bar"
+    };
+
+    let style = display.clone();
     html! {
-        <>
-            <IntlLabel name={props.label.clone().unwrap_or_else(|| "gradient".to_owned())} />
-            <div class="color-gradient-container gradient-stops-selector">
-                <div
-                    class={if props.discrete {"gradient-stops-bar discrete"} else {"gradient-stops-bar"}}
-                    ref={bar_ref}
-                    style={css_gradient(&display)}
-                    onclick={on_dblclick}
-                >
-                    { for display.iter().enumerate().map(|(index, stop)| html! {
-                        <div
-                            class="gradient-stop-handle"
-                            key={index.to_string()}
-                            style={format!("left:{}", track_position(stop.offset))}
-                        >
-                            <span
-                                class={classes!("gradient-stop-grip", (!can_drag).then_some("disabled"))}
-                                data-index={index.to_string()}
-                                onpointerdown={can_drag.then(|| on_pointerdown.clone())}
-                                onpointermove={can_drag.then(|| on_pointermove.clone())}
-                                onpointerup={can_drag.then(|| on_pointerup.clone())}
-                                ondblclick={can_drag.then(|| on_grip_dblclick.clone())}
-                            />
-                            if pinned {
-                                <span class="gradient-stop-lock" />
-                            } else {
-                                <span
-                                    class={classes!("gradient-stop-remove", (!can_remove).then_some("disabled"))}
-                                    data-index={index.to_string()}
-                                    onclick={can_remove.then(|| on_remove.clone())}
-                                />
+        <IntlLabel name={label} />
+        <div class="color-gradient-container gradient-stops-selector">
+            <div
+                ref={bar}
+                style={css_gradient(&style.get())}
+                onclick={on_dblclick.clone()}
+                class={bar_class}
+            >
+                for index in 0..display.get().len() {
+                    <div
+                        style={display.get().get(index).map(|x| {
+                            format!("left:{}", track_position(x.offset))
+                        })}
+                        class={"gradient-stop-handle"}
+                    >
+                        <span
+                            data-index={index.to_string()}
+                            onpointerdown={
+                                let on_pointerdown = on_pointerdown.clone();
+                                move |event: PointerEvent| {
+                                    if can_drag {
+                                        on_pointerdown(event)
+                                    }
+                                }
                             }
-                            <input
-                                class="parameter"
-                                type="color"
-                                value={stop.color.to_owned()}
-                                data-index={index.to_string()}
-                                oninput={on_color.clone()}
-                            />
-                        </div>
-                    }) }
-                </div>
-                if props.is_modified {
-                    <span class="reset-default-style" onclick={on_reset} />
-                } else {
-                    <span class="reset-default-style-disabled" />
+                            onpointermove={
+                                let on_pointermove = on_pointermove.clone();
+                                move |event: PointerEvent| {
+                                    if can_drag {
+                                        on_pointermove(event)
+                                    }
+                                }
+                            }
+                            onpointerup={
+                                let on_pointerup = on_pointerup.clone();
+                                move |event: PointerEvent| {
+                                    if can_drag {
+                                        on_pointerup(event)
+                                    }
+                                }
+                            }
+                            ondblclick={
+                                let on_grip_dblclick = on_grip_dblclick.clone();
+                                move |event: MouseEvent| {
+                                    if can_drag {
+                                        on_grip_dblclick(event)
+                                    }
+                                }
+                            }
+                            class={grip}
+                        />
+                        <span
+                            data-index={(!(discrete && !can_remove.get())).then(|| index.to_string())}
+                            onclick={
+                                let on_remove = on_remove.clone();
+                                let can_remove = can_remove.clone();
+                                move |event: MouseEvent| {
+                                    if untracked(|| can_remove.get()) {
+                                        on_remove(event)
+                                    }
+                                }
+                            }
+                            class={match (can_remove.get(), discrete) {
+                                (true, _) => "gradient-stop-remove",
+                                (false, true) => "gradient-stop-lock",
+                                (false, false) => "gradient-stop-remove disabled",
+                            }}
+                        />
+                        <input
+                            type="color"
+                            prop:value={display.get().get(index).map(|x| x.color.clone()).unwrap_or_default()}
+                            data-index={index.to_string()}
+                            oninput={
+                                let on_color = on_color.clone();
+                                move |event: InputEvent| on_color(event)
+                            }
+                            class={"parameter"}
+                        />
+                    </div>
                 }
             </div>
-        </>
+            <ResetButton is_modified={is_modified} on_reset={on_reset.clone()} />
+        </div>
     }
 }

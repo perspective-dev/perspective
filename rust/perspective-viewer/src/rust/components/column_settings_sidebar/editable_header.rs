@@ -10,18 +10,20 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+//! The column's name, editable for expression and window columns.
+
 use std::rc::Rc;
 
-use web_sys::{FocusEvent, HtmlInputElement, KeyboardEvent};
-use yew::prelude::*;
+use perspective_ui::{Dyn, NodeRef, View, component, html, untracked};
+use wasm_bindgen::JsCast;
+use web_sys::{Event, FocusEvent, HtmlInputElement, InputEvent, KeyboardEvent, MouseEvent};
 
-use crate::components::columns::type_icon::{TypeIcon, TypeIconType};
+use crate::components::columns::column_views::TypeIcon;
 use crate::session::SessionMetadataRc;
 
-#[derive(Clone, PartialEq, Properties)]
-pub struct EditableHeaderProps {
-    pub icon_type: Option<TypeIconType>,
-    pub on_change: Callback<(Option<String>, bool)>,
+#[derive(Clone, PartialEq)]
+pub struct Header {
+    pub icon_type: String,
     pub editable: bool,
 
     /// The owner's draft.
@@ -30,15 +32,10 @@ pub struct EditableHeaderProps {
     /// The saved name the draft is measured against.
     pub initial_value: Option<String>,
     pub placeholder: Rc<String>,
-
-    #[prop_or_default]
-    pub update_on_input: bool,
-
-    /// Session metadata snapshot — threaded from `SessionProps`.
     pub metadata: SessionMetadataRc,
 }
 
-impl EditableHeaderProps {
+impl Header {
     fn split_placeholder(&self) -> String {
         let split = self
             .placeholder
@@ -52,93 +49,107 @@ impl EditableHeaderProps {
         }
     }
 
-    fn is_valid(&self, value: &Option<String>, placeholder: &str) -> bool {
+    fn is_valid(&self, value: &Option<String>) -> bool {
         let Some(value) = value else {
             return true;
         };
 
-        if value == placeholder || Some(value) == self.initial_value.as_ref() {
+        if *value == self.split_placeholder() || Some(value) == self.initial_value.as_ref() {
             return true;
         }
 
-        let metadata = &self.metadata;
-        let Some(table_columns) = metadata.get_table_columns() else {
+        let Some(table_columns) = self.metadata.get_table_columns() else {
             return true;
         };
 
         !table_columns
             .iter()
-            .chain(metadata.get_expression_columns())
-            .chain(metadata.get_window_columns())
+            .chain(self.metadata.get_expression_columns())
+            .chain(self.metadata.get_window_columns())
             .any(|x| x == value)
     }
 }
 
-#[function_component(EditableHeader)]
-pub fn editable_header(props: &EditableHeaderProps) -> Html {
-    let noderef = use_node_ref();
-    let placeholder = props.split_placeholder();
-    let edited = props.value != props.initial_value;
-    let valid = props.is_valid(&props.value, &placeholder);
-    let mut classes = classes!("sidebar_header_contents");
-    if props.editable {
-        classes.push("editable");
-    }
+#[component]
+pub fn EditableHeader(header: Dyn<Header>, on_change: Rc<dyn Fn(Option<String>, bool)>) -> View {
+    let input = NodeRef::default();
+    let on_value: Rc<dyn Fn(Event)> = Rc::new({
+        let header = header.clone();
+        move |event: Event| {
+            let Some(value) = event
+                .target()
+                .map(|x| x.unchecked_into::<HtmlInputElement>().value())
+            else {
+                return;
+            };
 
-    if !valid {
-        classes.push("invalid");
-    }
-
-    if edited {
-        classes.push("edited");
-    }
-
-    let on_value = {
-        let props = props.clone();
-        let placeholder = placeholder.clone();
-        Callback::from(move |value: String| {
             let value = (!value.is_empty()).then_some(value);
-            let valid = props.is_valid(&value, &placeholder);
-            props.on_change.emit((value, valid));
-        })
-    };
+            let valid = untracked(|| header.get().is_valid(&value));
+            on_change(value, valid);
+        }
+    });
 
-    let onkeyup =
-        on_value.reform(|e: KeyboardEvent| e.target_unchecked_into::<HtmlInputElement>().value());
-    let onblur =
-        on_value.reform(|e: FocusEvent| e.target_unchecked_into::<HtmlInputElement>().value());
-    let oninput = {
-        let update_on_input = props.update_on_input;
-        let on_value = on_value.clone();
-        Callback::from(move |e: InputEvent| {
-            if update_on_input {
-                on_value.emit(e.target_unchecked_into::<HtmlInputElement>().value());
+    let class = {
+        let header = header.clone();
+        move || {
+            let header = header.get();
+            let mut class = "sidebar_header_contents".to_owned();
+            if header.editable {
+                class.push_str(" editable");
             }
-        })
-    };
 
-    let onclick = {
-        let noderef = noderef.clone();
-        Callback::from(move |_: MouseEvent| {
-            if let Some(input) = noderef.cast::<HtmlInputElement>() {
-                let _ = input.focus();
+            if !header.is_valid(&header.value) {
+                class.push_str(" invalid");
             }
-        })
+
+            if header.value != header.initial_value {
+                class.push_str(" edited");
+            }
+
+            class
+        }
     };
 
+    let icon = {
+        let header = header.clone();
+        move || header.get().icon_type
+    };
+
+    let disabled = header.clone();
+    let value = header.clone();
+    let placeholder = header;
     html! {
-        <div class={classes} {onclick}>
-            if let Some(icon) = props.icon_type { <TypeIcon ty={icon} /> }
+        <div
+            onclick={
+                let input = input.clone();
+                move |_: MouseEvent| {
+                    if let Some(input) = input.cast::<HtmlInputElement>() {
+                        let _ = input.focus();
+                    }
+                }
+            }
+            class={class()}
+        >
+            <TypeIcon ty={icon} />
             <input
-                ref={noderef}
+                ref={input}
                 type="search"
-                class="sidebar_header_title"
-                disabled={!props.editable}
-                {onblur}
-                {onkeyup}
-                {oninput}
-                value={props.value.clone()}
-                {placeholder}
+                placeholder={placeholder.get().split_placeholder()}
+                onblur={
+                    let on_value = on_value.clone();
+                    move |event: FocusEvent| on_value(event.unchecked_into())
+                }
+                onkeyup={
+                    let on_value = on_value.clone();
+                    move |event: KeyboardEvent| on_value(event.unchecked_into())
+                }
+                oninput={
+                    let on_value = on_value.clone();
+                    move |event: InputEvent| on_value(event.unchecked_into())
+                }
+                prop:value={value.get().value.unwrap_or_default()}
+                disabled={(!disabled.get().editable).then_some("disabled")}
+                class={"sidebar_header_title"}
             />
         </div>
     }

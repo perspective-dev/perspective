@@ -80,6 +80,12 @@ pub enum MainPanelMsg {
     /// A store field the view read has changed.
     StoreChanged,
 
+    /// The properties changed.
+    PropsChanged,
+
+    /// What is shown was drawn, the first time or again.
+    Rendered(bool),
+
     PointerEvent(web_sys::PointerEvent),
 
     /// A panel's `PanelPhase` changed (`staged_changed` PubSub — see

@@ -10,27 +10,48 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-//! `MainPanel::view`: the shared status bar, the `<regular-layout>` cells (one
-//! forwarding `<slot>` wrapper per panel), the per-panel `<PanelTab>`s, and the
-//! cursor-anchored `<PanelMenu>`.
+//! What `MainPanel` shows: the shared status bar, the `<regular-layout>` cells
+//! (one forwarding `<slot>` wrapper per panel), the per-panel `<PanelTab>`s,
+//! and the cursor-anchored `<PanelMenu>`.
 
+use std::rc::Rc;
+
+use perspective_ui::{Dyn, Store, View, foreign, html, untracked};
 use wasm_bindgen::prelude::*;
-use yew::prelude::*;
 
-use super::layout_frame::LayoutFrame;
-use super::{MainPanel, MainPanelMsg, MainPanelProps, MenuOrigin};
-use crate::components::main_panel::panel_menu::PanelMenu;
-use crate::components::main_panel::panel_tab::PanelTab;
+use super::layout_frame::{LayoutFrame, sync_attributes};
+use super::{Context, Link, MainPanel, MainPanelMsg, MainPanelProps, MenuOrigin};
+use crate::components::main_panel::panel_menu::{PanelMenu, PanelMenuProps};
+use crate::components::main_panel::panel_tab::{PanelTab, PanelTabCallbacks, PanelTabProps};
 use crate::components::main_panel::render_warning::RenderWarning;
-use crate::components::main_panel::status_bar::StatusBar;
+use crate::components::main_panel::status_bar::{StatusBar, StatusBarProps};
+use crate::components::settings_panel::Engines;
 use crate::js::RegularLayout;
 use crate::session::TableLoadState;
-use crate::ui::HostElement;
 use crate::utils::{css_ident, css_string};
 use crate::workspace::PanelId;
 
+/// What the main panel shows, as of the last time it was drawn.
+#[derive(Clone, Default, PartialEq, perspective_ui::Store)]
+pub(super) struct Shown {
+    /// The classes of the panel container.
+    class: Option<String>,
+
+    /// The name and classes of each `<regular-layout>` cell.
+    cells: Vec<(String, String)>,
+
+    /// The `--regular-layout-<id>--title` properties of the titled panels.
+    title_style: String,
+    tabs: Vec<PanelTabProps>,
+
+    /// The staged panels, whose plugins are delivered outside the layout.
+    staging: Vec<String>,
+    menu: Option<PanelMenuProps>,
+    status_bar: Option<StatusBarProps>,
+}
+
 impl MainPanel {
-    pub(super) fn render(&self, ctx: &Context<Self>) -> Html {
+    pub(super) fn shown(&self, ctx: &Context) -> Shown {
         let MainPanelProps {
             presentation,
             renderer,
@@ -38,16 +59,11 @@ impl MainPanel {
             ..
         } = ctx.props();
 
-        let (session_props, renderer_props, presentation_props) = self.tracker.track(|| {
-            (
-                session.store().get(),
-                renderer.store().get(),
-                presentation.store().get(),
-            )
-        });
-
+        let session_props = session.store().peek();
+        let renderer_props = renderer.store().peek();
+        let presentation_props = presentation.store().peek();
         let is_settings_open = ctx.props().is_settings_open;
-        let mut class = classes!();
+        let mut class = vec![];
         if !is_settings_open {
             class.push("settings-closed");
         }
@@ -56,372 +72,431 @@ impl MainPanel {
             class.push("titled");
         }
 
-        let pointerdown = ctx.link().callback(MainPanelMsg::PointerEvent);
+        let active_slot = renderer.slot_name();
+        let placed_count = ctx.props().workspace.placed_count();
+        let closing = self
+            .inserted
+            .iter()
+            .filter(|name| !ctx.props().panel_ids.iter().any(|id| id.as_str() == *name))
+            .map(|name| PanelId::from(name.as_str()))
+            .collect::<Vec<_>>();
 
-        // Each panel's plugin is mounted in the viewer's light DOM under its
-        // panel-id slot (see `renderer::activate`). Render one
-        // `<regular-layout>` cell per panel: a concrete `<div name=…>`
-        // wrapper (which `regular-layout` grid-places via its
-        // `::slotted([name])` rule — that only matches *direct*,
-        // non-`<slot>` children, hence the wrapper) whose
-        // inner forwarding `<slot>` projects the light-DOM plugin into the
-        // placed cell. The `<regular-layout>` element is ALWAYS
-        // rendered — at zero panels it is merely empty (its tree
-        // collapses to a childless split, and it paints nothing of its
-        // own), which keeps the stage CSS (viewer.css keys the stage
-        // background + inset bleed on the element) and the attached
-        // listeners alive across empty↔populated transitions.
-        let plugin_area = {
-            // The active panel (whose engines the status bar/settings target)
-            // is the one the active renderer is bound to.
-            let active_slot = renderer.slot_name();
-            // Panel-count chrome (`single`/`multi`, closable, draggable)
-            let placed_count = ctx.props().workspace.placed_count();
-            let closing = self
-                .inserted
-                .iter()
-                .filter(|name| !ctx.props().panel_ids.iter().any(|id| id.as_str() == *name))
-                .map(|name| PanelId::from(name.as_str()))
-                .collect::<Vec<_>>();
-            let cells = ctx
-                .props()
-                .panel_ids
-                .iter()
-                .filter(|id| !ctx.props().workspace.is_staged(id))
-                .map(|id| (id, false))
-                .chain(closing.iter().map(|id| (id, true)))
-                .map(|(id, is_closing)| {
-                    let name = id.as_str().to_owned();
-                    let mut class = classes!("rl-panel");
-                    if is_closing {
-                        class.push("closing");
+        let cells = ctx
+            .props()
+            .panel_ids
+            .iter()
+            .filter(|id| !ctx.props().workspace.is_staged(id))
+            .map(|id| (id, false))
+            .chain(closing.iter().map(|id| (id, true)))
+            .map(|(id, is_closing)| {
+                let name = id.as_str().to_owned();
+                let mut class = vec!["rl-panel"];
+                if is_closing {
+                    class.push("closing");
+                }
+
+                if placed_count > 1 {
+                    if active_slot.as_deref() == Some(name.as_str()) {
+                        class.push("active");
                     }
+                } else {
+                    class.push("single");
+                }
 
-                    if placed_count > 1 {
-                        if active_slot.as_deref() == Some(name.as_str()) {
-                            class.push("active");
-                        }
-                    } else {
-                        // Lone panel: can't be closed to zero — hide the close
-                        // button (see viewer.css) and
-                        // skip the active outline.
-                        class.push("single");
-                    }
-
-                    // Right-click anywhere in the panel opens the context menu.
-                    // This is handled by the imperative
-                    // `contextmenu` listener on the
-                    // panel container (see `_contextmenu_listener`), NOT a Yew
-                    // `oncontextmenu` here: the plugin body is light-DOM
-                    // attached by the renderer, so Yew's
-                    // delegated handler — which walks the vdom
-                    // — never matches a right-click on it, leaving the native
-                    // menu.
-
-                    // `<regular-layout-frame>` gives each panel a titlebar (its
-                    // `slot="tab"`) and a `::part(container)`. Two forwarding
-                    // `<slot>`s project our light-DOM nodes
-                    // in: `name` → the plugin (into the
-                    // container), and `tab-<name>` (with `slot="tab"`) → this
-                    // panel's `<PanelTab>` (into the
-                    // titlebar). Both targets live in the
-                    // viewer's light DOM, so the slots — being in the viewer's
-                    // shadow — collect them and forward
-                    // them one level deeper into the frame.
-                    //
-                    // The frame no longer carries the theme: the per-panel
-                    // theme is applied directly to the
-                    // light-DOM plugin + tab (each stamped with
-                    // a `theme` attribute) via the `perspective-viewer
-                    // [theme="X"]` document rules, so it
-                    // themes through the native cascade instead
-                    // of a scraped/inlined `--psp-*` block.
-                    html! { <LayoutFrame key={name.clone()} name={name.clone()} {class} /> }
-                });
-
-            // Per-panel tab titles: regular-layout's tabs render their label
-            // from a `--regular-layout-<id>--title` custom property
-            // (a CSS string). We set one per titled panel on the
-            // `<regular-layout>` host; they inherit into each
-            // frame/tab's shadow.
-            let title_style = ctx
-                .props()
-                .panel_titles
-                .iter()
-                .filter_map(|(id, title)| {
-                    title.as_ref().map(|t| {
-                        format!(
-                            "--regular-layout-{}--title:{};",
-                            css_ident(id.as_str()),
-                            css_string(t)
-                        )
-                    })
-                })
-                .collect::<String>();
-
-            // One `<PanelTab>` per panel, mounted in the viewer's light DOM and
-            // forwarded into its frame's titlebar by the `tab-<id>` slot above.
-            // Rendered as siblings of `<regular-layout>` (their DOM placement
-            // is irrelevant — each portals itself onto the viewer
-            // host). `on_select` drives regular-layout's own
-            // `select` (the `regular-layout-select` listener picks
-            // up activation).
-            let viewer_elem = ctx.props().presentation.viewer_elem().clone();
-            // A lone panel has nowhere to be dragged, so it is not draggable;
-            // its tab also carries the `single` panel-count class (which e.g.
-            // hides the caret).
-            let draggable = placed_count > 1;
-            let single = !draggable;
-            let on_select = {
-                let layout = self.layout.clone();
-                Callback::from(move |id: String| {
-                    let _ = layout.unchecked_ref::<RegularLayout>().select_by_user(&id);
-                })
-            };
-            // Close routes through the root `ClosePanel` (the same channel the
-            // context-menu "Close" uses), NOT `RegularLayout::remove_panel`.
-            // Closing is an APP-initiated state change, so it must mutate the
-            // `Workspace` (the source of truth) FIRST and dispose the panel
-            // synchronously; `MainPanel`'s reconcile then removes the cell from
-            // `regular-layout` on the re-render. Driving the layout first — and
-            // discovering the close via the `regular-layout-update` DOM event —
-            // ran the layout-update resize fan-out over a still-present-but-
-            // doomed panel, spawning an (uncancellable) draw that then raced
-            // its disposal ("restore() called before load()").
-            let on_close = ctx.props().on_close_panel.clone();
-            // Commit an in-tab title edit to that panel's own session — the
-            // same `title_changed` → `TitlesChanged` refresh loop
-            // that used to be driven by the status bar re-renders
-            // the tab with the new title.
-            let on_rename = {
-                let workspace = ctx.props().workspace.clone();
-                Callback::from(move |(id, title): (String, Option<String>)| {
-                    if let Some(panel) = workspace.panel(&PanelId::from(id.as_str())) {
-                        panel.session.set_title(title);
-                    }
-                })
-            };
-            // The tab's open-settings button (the ONLY open-settings
-            // affordance — the status bar's button is gone): select the panel
-            // in the layout, activate it, then toggle the sidebar open. All
-            // three are synchronous root-message sends, so activation lands
-            // before the toggle and the sidebar binds the clicked panel's
-            // engines.
-            let on_open_settings = {
-                let on_select = on_select.clone();
-                let on_activate = ctx.props().on_activate_panel.clone();
-                let on_settings = ctx.props().on_settings.clone();
-                Callback::from(move |id: String| {
-                    on_select.emit(id.clone());
-                    on_activate.emit(id);
-                    on_settings.emit(());
-                })
-            };
-            let is_bar_docked = is_settings_open
-                || ctx.props().is_workspace_open
-                || !matches!(session_props.has_table, Some(TableLoadState::Loaded))
-                || session_props.is_errored()
-                || renderer_props.render_error.is_some();
-
-            let status_tab = (!is_bar_docked && ctx.props().show_status)
-                .then(|| {
-                    let lone = single
-                        .then(|| ctx.props().panel_ids.first())
-                        .flatten()
-                        .map(|id| id.as_str().to_owned());
-
-                    self.maximized
-                        .clone()
-                        .or_else(|| self.top_left_tab.clone())
-                        .or(lone)
-                })
-                .flatten();
-
-            let closing_tabs = closing.iter().filter_map(|id| {
-                let panel = ctx.props().workspace.closing_panel(id)?;
-                let title = panel.session.get_title().filter(|t| !t.is_empty());
-                let theme = panel
-                    .renderer
-                    .theme()
-                    .or_else(|| presentation_props.workspace_theme.clone());
-                Some((id, panel.session, title, theme, true))
-            });
-            let tabs = ctx
-                .props()
-                .panel_ids
-                .iter()
-                .filter(|id| !ctx.props().workspace.is_staged(id))
-                .filter_map(|id| {
-                    let panel = ctx.props().workspace.panel(id)?;
-                    let name = id.as_str();
-                    let title = ctx
-                        .props()
-                        .panel_titles
-                        .iter()
-                        .find(|(pid, _)| pid == name)
-                        .and_then(|(_, t)| t.clone());
-                    let theme = ctx.props().effective_panel_theme(name);
-                    Some((id, panel.session, title, theme, false))
-                })
-                .chain(closing_tabs)
-                .map(|(id, session, title, theme, is_closing)| {
-                    let name = id.as_str().to_owned();
-                    let active = !is_closing && active_slot.as_deref() == Some(name.as_str());
-                    let visible = !self.hidden_tabs.contains(name.as_str());
-                    let is_master = !is_closing && ctx.props().panel_masters.contains(id);
-                    let status = (!is_closing && status_tab.as_deref() == Some(name.as_str()))
-                        .then(|| ctx.props().status.clone());
-                    let errored = !is_closing
-                        && ctx.props().status.errored.iter().any(|(x, _)| x.as_str() == name);
-
-                    html! {
-                        <PanelTab
-                            key={name.clone()}
-                            {status}
-                            {errored}
-                            on_open_workspace={ctx.props().on_status_click.clone()}
-                            viewer={viewer_elem.clone()}
-                            panel_id={name.clone()}
-                            {title}
-                            {session}
-                            {theme}
-                            {active}
-                            {visible}
-                            {is_master}
-                            {single}
-                            closable={!is_closing}
-                            {is_settings_open}
-                            draggable={draggable && !is_closing}
-                            closing={is_closing}
-                            on_select={on_select.clone()}
-                            on_close={on_close.clone()}
-                            on_open_settings={on_open_settings.clone()}
-                            on_context_menu={ctx.link().callback(|(id, x, y): (String, f64, f64)| MainPanelMsg::ContextMenu(Some(id), x, y, MenuOrigin::Tab))}
-                            on_rename={on_rename.clone()}
-                        />
-                    }
-                })
-                .collect::<Vec<_>>();
-
-            // STAGED panels: the plugin `<slot>` is delivered OUTSIDE the
-            // layout into a hidden wrapper, sized to the predicted
-            // post-insert cell by `size_staging_wrappers`. `visibility:
-            // hidden` (not `display: none`) so the plugin keeps a real box
-            // and a non-null `offsetParent` — first draws, redraw
-            // subscriptions and every observer (the host-level
-            // `AutoPauseHandle`/`ResizeObserverHandle` gates, the drag
-            // `ResizeObserver`s) see it exactly as they would a visible
-            // panel. No tab is rendered while staged.
-            let staging = ctx
-                .props()
-                .panel_ids
-                .iter()
-                .filter(|id| ctx.props().workspace.is_staged(id))
-                .map(|id| {
-                    let name = id.as_str().to_owned();
-                    html! {
-                        <div
-                            class="psp-staging"
-                            data-panel={name.clone()}
-                            key={format!("staging-{name}")}
-                        >
-                            <slot {name} />
-                        </div>
-                    }
-                });
-
-            // ONE flat FULLY-KEYED list: `<regular-layout>` + tabs + staging
-            // wrappers. Keying every
-            // sibling (the layout element included) routes Yew's list diff
-            // through `apply_keyed`, which matches by key — the layout element
-            // is REUSED across renders regardless of how the tab/staging
-            // population shifts around it. The prior shape (`<regular-layout>`
-            // + nested `{tabs}`/`{staging}` lists, layout unkeyed) took
-            // `apply_unkeyed`, whose back-to-front positional pairing REPLACED
-            // the layout element whenever the trailing lists changed length —
-            // orphaning its committed tree and attached listeners, and silently
-            // re-booting the layout from `EMPTY_PANEL` (see `listener_target`).
-            std::iter::once(html! {
-                <HostElement
-                    key="__regular_layout__"
-                    element={web_sys::Element::from(self.layout.clone())}
-                    attributes={vec![("style", title_style)]}
-                >
-                    { for cells }
-                </HostElement>
+                (name, class.join(" "))
             })
-            .chain(tabs)
-            .chain(staging)
-            .collect::<Html>()
-        };
+            .collect();
 
-        // The cursor-anchored panel command menu — a body-mounted
-        // `PortalModal` (like the Export/Copy pickers it spawns), so its
-        // placement in this subtree is irrelevant. Themed by the TARGET
-        // panel's effective theme — its own, else the registry default —
-        // not the active/host theme (the target-less stage menu also takes
-        // the registry default). Maximize/Restore are handled locally;
-        // other commands forward to the root.
-        let panel_menu = self
-            .context_menu
-            .as_ref()
-            .map(|menu| {
-                let id = &menu.panel;
-                let maximized = id
-                    .as_deref()
-                    .is_some_and(|id| self.maximized.as_deref() == Some(id));
+        let title_style = ctx
+            .props()
+            .panel_titles
+            .iter()
+            .filter_map(|(id, title)| {
+                title.as_ref().map(|t| {
+                    format!(
+                        "--regular-layout-{}--title:{};",
+                        css_ident(id.as_str()),
+                        css_string(t)
+                    )
+                })
+            })
+            .collect::<String>();
 
-                html! {
-                    <PanelMenu
-                        x={menu.x}
-                        y={menu.y}
-                        panel_id={id.clone()}
-                        chrome={menu.chrome.clone()}
-                        workspace={ctx.props().workspace.clone()}
-                        presentation={ctx.props().presentation.clone()}
-                        {maximized}
-                        is_settings_open={ctx.props().is_settings_open}
-                        open_column={presentation_props.open_column_settings.name()}
-                        commands={self.context_menu_commands.clone()}
-                        on_custom={ctx.link().callback(MainPanelMsg::CustomCommand)}
-                        on_command={ctx.link().callback(MainPanelMsg::Command)}
-                        on_close={ctx.link().callback(|_| MainPanelMsg::CloseContextMenu)}
-                    />
+        let draggable = placed_count > 1;
+        let single = !draggable;
+        let is_bar_docked = is_settings_open
+            || ctx.props().is_workspace_open
+            || !matches!(session_props.has_table, Some(TableLoadState::Loaded))
+            || session_props.is_errored()
+            || renderer_props.render_error.is_some();
+
+        let status_tab = (!is_bar_docked && ctx.props().show_status)
+            .then(|| {
+                let lone = single
+                    .then(|| ctx.props().panel_ids.first())
+                    .flatten()
+                    .map(|id| id.as_str().to_owned());
+
+                self.maximized
+                    .clone()
+                    .or_else(|| self.top_left_tab.clone())
+                    .or(lone)
+            })
+            .flatten();
+
+        let closing_tabs = closing.iter().filter_map(|id| {
+            let panel = ctx.props().workspace.closing_panel(id)?;
+            let title = panel.session.get_title().filter(|t| !t.is_empty());
+            let theme = panel
+                .renderer
+                .theme()
+                .or_else(|| presentation_props.workspace_theme.clone());
+
+            Some((id, panel.session, title, theme, true))
+        });
+
+        let tabs = ctx
+            .props()
+            .panel_ids
+            .iter()
+            .filter(|id| !ctx.props().workspace.is_staged(id))
+            .filter_map(|id| {
+                let panel = ctx.props().workspace.panel(id)?;
+                let name = id.as_str();
+                let title = ctx
+                    .props()
+                    .panel_titles
+                    .iter()
+                    .find(|(pid, _)| pid == name)
+                    .and_then(|(_, t)| t.clone());
+
+                let theme = ctx.props().effective_panel_theme(name);
+                Some((id, panel.session, title, theme, false))
+            })
+            .chain(closing_tabs)
+            .map(|(id, session, title, theme, is_closing)| {
+                let name = id.as_str().to_owned();
+                let active = !is_closing && active_slot.as_deref() == Some(name.as_str());
+                let visible = !self.hidden_tabs.contains(name.as_str());
+                let is_master = !is_closing && ctx.props().panel_masters.contains(id);
+                let status = (!is_closing && status_tab.as_deref() == Some(name.as_str()))
+                    .then(|| ctx.props().status.clone());
+
+                let errored = !is_closing
+                    && ctx
+                        .props()
+                        .status
+                        .errored
+                        .iter()
+                        .any(|(x, _)| x.as_str() == name);
+
+                PanelTabProps {
+                    panel_id: name,
+                    title,
+                    session,
+                    theme,
+                    active,
+                    visible,
+                    status,
+                    errored,
+                    is_master,
+                    single,
+                    closable: !is_closing,
+                    is_settings_open,
+                    closing: is_closing,
+                    draggable: draggable && !is_closing,
                 }
             })
-            .unwrap_or_default();
+            .collect::<Vec<_>>();
 
-        html! {
-            <div id="main_column">
-                <StatusBar
-                    id="status_bar"
-                    on_reset={ctx.props().on_reset.clone()}
-                    panel_theme={ctx.props().renderer.theme()}
-                    is_settings_open={ctx.props().is_settings_open}
-                    is_empty={ctx.props().is_empty}
-                    has_clients={ctx.props().has_clients}
-                    status={ctx.props().status.clone()}
-                    show_status={ctx.props().show_status}
-                    is_workspace_open={ctx.props().is_workspace_open}
-                    on_status_click={ctx.props().on_status_click.clone()}
-                    global_filters={ctx.props().global_filters.clone()}
-                    on_remove_global_filter={ctx.props().on_remove_global_filter.clone()}
-                    {presentation}
-                    {renderer}
-                    {session}
-                    workspace={ctx.props().workspace.clone()}
-                />
-                <div
-                    id="main_panel_container"
-                    ref={self.main_panel_ref.clone()}
-                    {class}
-                    onpointerdown={pointerdown}
-                >
-                    <RenderWarning session={session.clone()} renderer={renderer.clone()} />
-                    { plugin_area }
+        let staging = ctx
+            .props()
+            .panel_ids
+            .iter()
+            .filter(|id| ctx.props().workspace.is_staged(id))
+            .map(|id| id.as_str().to_owned())
+            .collect();
+
+        let menu = self.context_menu.as_ref().map(|menu| {
+            let id = &menu.panel;
+            let maximized = id
+                .as_deref()
+                .is_some_and(|id| self.maximized.as_deref() == Some(id));
+
+            PanelMenuProps {
+                x: menu.x,
+                y: menu.y,
+                panel_id: id.clone(),
+                chrome: menu.chrome.clone(),
+                maximized,
+                is_settings_open: ctx.props().is_settings_open,
+                open_column: presentation_props.open_column_settings.name(),
+                commands: self.context_menu_commands.clone(),
+            }
+        });
+
+        let status_bar = StatusBarProps {
+            id: "status_bar".to_owned(),
+            on_reset: ctx.props().on_reset.clone(),
+            panel_theme: ctx.props().renderer.theme(),
+            is_settings_open: ctx.props().is_settings_open,
+            is_empty: ctx.props().is_empty,
+            has_clients: ctx.props().has_clients,
+            status: ctx.props().status.clone(),
+            show_status: ctx.props().show_status,
+            is_workspace_open: ctx.props().is_workspace_open,
+            on_status_click: ctx.props().on_status_click.clone(),
+            global_filters: ctx.props().global_filters.clone(),
+            on_remove_global_filter: ctx.props().on_remove_global_filter.clone(),
+            session: session.clone(),
+            renderer: renderer.clone(),
+            presentation: presentation.clone(),
+            workspace: ctx.props().workspace.clone(),
+            extra_slot: renderer
+                .slot_name()
+                .map(|id| format!("statusbar-extra-{id}"))
+                .unwrap_or_else(|| "statusbar-extra".to_owned()),
+        };
+
+        Shown {
+            class: (!class.is_empty()).then(|| class.join(" ")),
+            cells,
+            title_style,
+            tabs,
+            staging,
+            menu,
+            status_bar: Some(status_bar),
+        }
+    }
+}
+
+/// The parts a tab's view takes from what is shown, by its panel's id.
+fn tab_view(
+    name: String,
+    shown: &Store<Shown>,
+    viewer: &web_sys::HtmlElement,
+    callbacks: &PanelTabCallbacks,
+) -> View {
+    let find = {
+        let shown = shown.clone();
+        let name = name.clone();
+        move || shown.tabs().into_iter().find(|x| x.panel_id == name)
+    };
+
+    let Some(start) = untracked(&find) else {
+        return View::default();
+    };
+
+    let last = std::cell::RefCell::new(start);
+    let tab = move || {
+        if let Some(next) = find() {
+            *last.borrow_mut() = next;
+        }
+
+        last.borrow().clone()
+    };
+
+    html! {
+        <PanelTab
+            viewer={viewer.clone()}
+            panel_id={name}
+            tab={tab}
+            callbacks={callbacks.clone()}
+        />
+    }
+}
+
+/// The view of the main panel, over what it shows.
+pub(super) fn main_panel_view(
+    props: Dyn<MainPanelProps>,
+    shown: Store<Shown>,
+    link: Link,
+    layout: web_sys::HtmlElement,
+    main_panel_ref: perspective_ui::NodeRef,
+) -> View {
+    let peek = {
+        let props = props.clone();
+        move || untracked(|| props.get())
+    };
+
+    let viewer_elem = peek().presentation.viewer_elem().clone();
+    let on_select: Rc<dyn Fn(String)> = Rc::new({
+        let layout = layout.clone();
+        move |id: String| {
+            let _ = layout.unchecked_ref::<RegularLayout>().select_by_user(&id);
+        }
+    });
+
+    let callbacks = PanelTabCallbacks {
+        on_open_workspace: Rc::new({
+            let peek = peek.clone();
+            move || peek().on_status_click.emit(())
+        }),
+        on_select: on_select.clone(),
+        on_close: Rc::new({
+            let peek = peek.clone();
+            move |id| peek().on_close_panel.emit(id)
+        }),
+        on_open_settings: Rc::new({
+            let peek = peek.clone();
+            move |id: String| {
+                let props = peek();
+                on_select(id.clone());
+                props.on_activate_panel.emit(id);
+                props.on_settings.emit(());
+            }
+        }),
+        on_context_menu: Rc::new({
+            let link = link.clone();
+            move |id, x, y| {
+                link.send_message(MainPanelMsg::ContextMenu(Some(id), x, y, MenuOrigin::Tab))
+            }
+        }),
+        on_rename: Rc::new({
+            let peek = peek.clone();
+            move |id: String, title| {
+                if let Some(panel) = peek().workspace.panel(&PanelId::from(id.as_str())) {
+                    panel.session.set_title(title);
+                }
+            }
+        }),
+    };
+
+    let cells = {
+        let shown = shown.clone();
+        move || {
+            shown
+                .cells()
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>()
+        }
+    };
+
+    let cell = {
+        let shown = shown.clone();
+        move |name: String| {
+            let class = {
+                let shown = shown.clone();
+                let name = name.clone();
+                let last = std::cell::RefCell::new(String::new());
+                move || {
+                    if let Some((_, class)) = shown.cells().into_iter().find(|(x, _)| *x == name) {
+                        *last.borrow_mut() = class;
+                    }
+
+                    last.borrow().clone()
+                }
+            };
+
+            html! { <LayoutFrame name={name} class={class} /> }
+        }
+    };
+
+    let frames = html! {
+        for name in cells() {
+            {..cell(name)}
+        }
+    };
+
+    let _ = layout.append_child(frames.node());
+    sync_attributes(&layout, {
+        let shown = shown.clone();
+        Dyn::new(move || vec![("style", shown.title_style())])
+    });
+
+    let tabs = {
+        let shown = shown.clone();
+        move || {
+            shown
+                .tabs()
+                .into_iter()
+                .map(|x| x.panel_id)
+                .collect::<Vec<_>>()
+        }
+    };
+
+    let onpointerdown = {
+        let link = link.clone();
+        move |event: web_sys::PointerEvent| link.send_message(MainPanelMsg::PointerEvent(event))
+    };
+
+    let engines = {
+        move || {
+            let props = props.get();
+            Engines {
+                session: props.session,
+                renderer: props.renderer,
+            }
+        }
+    };
+
+    let (workspace, presentation) = {
+        let props = peek();
+        (props.workspace, props.presentation)
+    };
+
+    let on_custom: Rc<dyn Fn(String)> = Rc::new({
+        let link = link.clone();
+        move |key| link.send_message(MainPanelMsg::CustomCommand(key))
+    });
+
+    let on_command: Rc<dyn Fn(_)> = Rc::new({
+        let link = link.clone();
+        move |cmd| link.send_message(MainPanelMsg::Command(cmd))
+    });
+
+    let on_close: Rc<dyn Fn()> = Rc::new(move || link.send_message(MainPanelMsg::CloseContextMenu));
+    let has_bar = shown.clone();
+    let bar = shown.clone();
+    let class = shown.clone();
+    let tab_source = shown.clone();
+    let staging = shown.clone();
+    let has_menu = shown.clone();
+    let menu = Dyn::new({
+        let last = std::cell::RefCell::new(None);
+        move || {
+            if let Some(next) = shown.menu() {
+                *last.borrow_mut() = Some(next);
+            }
+
+            last.borrow().clone().unwrap()
+        }
+    });
+
+    html! {
+        if has_bar.status_bar().is_some() {
+            <StatusBar props={
+                let bar = bar.clone();
+                move || bar.status_bar().unwrap()
+            } />
+        }
+        <div
+            id="main_panel_container"
+            ref={main_panel_ref}
+            onpointerdown={onpointerdown}
+            class={class.class()}
+        >
+            <RenderWarning engines={engines} />
+            {..foreign(&layout)}
+            for name in tabs() {
+                {..tab_view(name, &tab_source, &viewer_elem, &callbacks)}
+            }
+            for name in staging.staging() {
+                <div data-panel={name.clone()} class={"psp-staging"}>
+                    <slot name={name} />
                 </div>
-                { panel_menu }
-            </div>
+            }
+        </div>
+        if has_menu.menu().is_some() {
+            <PanelMenu
+                props={menu.clone()}
+                workspace={workspace.clone()}
+                presentation={presentation.clone()}
+                on_custom={on_custom.clone()}
+                on_command={on_command.clone()}
+                on_close={on_close.clone()}
+            />
         }
     }
 }

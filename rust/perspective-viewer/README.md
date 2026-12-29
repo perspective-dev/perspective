@@ -2,11 +2,11 @@
 
 [![npm](https://img.shields.io/npm/v/@perspective-dev/viewer.svg?style=for-the-badge)](https://www.npmjs.com/package/@perspective-dev/viewer)
 
-Perspective is an open-source data grid, pivot table and charting component for 
+Perspective is an open-source data grid, pivot table and charting component for
 large, real-time and streaming datasets.
 
-`@perspective-dev/viewer` provides `<perspective-viewer>`, a framework-free
-Web Component (Custom Element) which gives users a drag-and-drop interface for
+`@perspective-dev/viewer` provides `<perspective-viewer>`, a framework-free Web
+Component (Custom Element) which gives users a drag-and-drop interface for
 grouping, pivoting, filtering, sorting and charting a Perspective `Table`.
 Configurations can be saved and restored as JSON, themed with CSS, and update
 live as the underlying data streams in.
@@ -25,8 +25,11 @@ For React, see
 ## Quick start, no bundler
 
 ```html
-<link rel="stylesheet" crossorigin="anonymous"
-      href="https://cdn.jsdelivr.net/npm/@perspective-dev/viewer/dist/css/themes.css" />
+<link
+    rel="stylesheet"
+    crossorigin="anonymous"
+    href="https://cdn.jsdelivr.net/npm/@perspective-dev/viewer/dist/css/themes.css"
+/>
 
 <perspective-viewer style="height: 600px"></perspective-viewer>
 
@@ -68,7 +71,11 @@ await perspective_viewer.init({
 const worker = await perspective.worker();
 const viewer = document.querySelector("perspective-viewer");
 await viewer.load(worker.table(data));
-await viewer.restore({ plugin: "Y Bar", group_by: ["Region"], columns: ["Sales"] });
+await viewer.restore({
+    plugin: "Y Bar",
+    group_by: ["Region"],
+    columns: ["Sales"],
+});
 ```
 
 Loader configuration for Vite, esbuild and Webpack is covered in the

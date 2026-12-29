@@ -10,63 +10,52 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::rc::Rc;
+
 use perspective_client::config::Filter;
+use perspective_ui::{Dyn, View, component, html};
 use web_sys::MouseEvent;
-use yew::prelude::*;
-
-#[derive(Properties, PartialEq)]
-pub struct GlobalFilterBarProps {
-    /// The element-level global filters (applied to every non-master panel).
-    pub filters: Vec<Filter>,
-
-    /// Fired with a filter's index to remove it.
-    pub on_remove: Callback<usize>,
-}
 
 /// The global-filter bar: the element-level filters (fed by master/detail
 /// selection) as removable chips, rendered inline in the `StatusBar` between
 /// the row stats and the menu icons. Purely presentational — the parent owns
 /// the filter set and applies it.
-pub struct GlobalFilterBar;
-
-impl Component for GlobalFilterBar {
-    type Message = ();
-    type Properties = GlobalFilterBarProps;
-
-    fn create(_ctx: &Context<Self>) -> Self {
-        Self
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let chips = ctx
-            .props()
-            .filters
+#[component]
+pub fn GlobalFilterBar(filters: Dyn<Vec<Filter>>, on_remove: Rc<dyn Fn(usize)>) -> View {
+    let chips = move || {
+        filters
+            .get()
             .iter()
             .enumerate()
             .map(|(index, filter)| {
-                let on_remove = ctx.props().on_remove.clone();
-                let onclick = Callback::from(move |e: MouseEvent| {
-                    e.stop_propagation();
-                    on_remove.emit(index);
-                });
-
                 let label = format!("{} {} {}", filter.column(), filter.op(), filter.term());
-                html! {
-                    <span class="global-filter-chip">
-                        <span class="global-filter-chip-label">{ label }</span>
-                        <span class="global-filter-chip-remove" {onclick}>{ "×" }</span>
-                    </span>
-                }
-            });
+                (index, label)
+            })
+            .collect::<Vec<_>>()
+    };
 
-        // let on_clear = ctx.props().on_clear.clone();
-        // let onclear = Callback::from(move |_: MouseEvent| on_clear.emit(()));
+    let chip = move |index: usize, label: String| {
+        let on_remove = on_remove.clone();
+        let onclick = move |e: MouseEvent| {
+            e.stop_propagation();
+            on_remove(index);
+        };
 
         html! {
-            <div id="global_filter_bar">
-                <span class="global-filter-bar-chips">{ for chips }</span>
-                // <span class="global-filter-bar-clear" onclick={onclear}>{ "Clear" }</span>
-            </div>
+            <span class="global-filter-chip">
+                <span class="global-filter-chip-label">{ label.clone() }</span>
+                <span onclick={onclick} class="global-filter-chip-remove">"×"</span>
+            </span>
         }
+    };
+
+    html! {
+        <div id="global_filter_bar">
+            <span class="global-filter-bar-chips">
+                for (index, label) in chips() {
+                    {..chip(index, label)}
+                }
+            </span>
+        </div>
     }
 }

@@ -15,10 +15,11 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use futures::channel::oneshot::*;
-use yew::prelude::*;
+
+use super::Callback;
 
 /// A simple collection with lookup and remove with stable indices, for
-/// collecting `Box<dyn Fn()>` which do not implement [`Hash`].
+/// collecting `Rc<dyn Fn()>` which do not implement [`Hash`].
 struct IndexedSet<T> {
     set: HashMap<usize, T>,
     gen_: usize,
@@ -48,8 +49,15 @@ impl<T> IndexedSet<T> {
         self.set.remove(&key);
     }
 
-    fn iter(&self) -> impl Iterator<Item = &T> {
-        self.set.values()
+    fn contains(&self, key: usize) -> bool {
+        self.set.contains_key(&key)
+    }
+
+    fn entries(&self) -> Vec<(usize, T)>
+    where
+        T: Clone,
+    {
+        self.set.iter().map(|(k, v)| (*k, v.clone())).collect()
     }
 
     fn drain(&mut self) -> impl Iterator<Item = T> {
@@ -59,7 +67,7 @@ impl<T> IndexedSet<T> {
     }
 }
 
-type ListenerSet<T> = IndexedSet<Box<dyn Fn(T) + 'static>>;
+type ListenerSet<T> = IndexedSet<Rc<dyn Fn(T) + 'static>>;
 type ListenerOnceSet<T> = IndexedSet<Box<dyn FnOnce(T) + 'static>>;
 
 struct PubSubInternal<T: Clone> {
@@ -84,11 +92,15 @@ impl<T: Clone> PubSubInternal<T> {
             tracing::warn!("`Callback` invoked after `PubSub` dropped");
         }
 
-        for listener in self.listeners.borrow().iter() {
-            listener(val.clone());
+        let listeners = self.listeners.borrow().entries();
+        for (key, listener) in listeners {
+            if self.listeners.borrow().contains(key) {
+                listener(val.clone());
+            }
         }
 
-        for listener in self.once_listeners.borrow_mut().drain() {
+        let once_listeners = self.once_listeners.borrow_mut().drain().collect::<Vec<_>>();
+        for listener in once_listeners {
             listener(val.clone());
         }
     }
@@ -176,7 +188,7 @@ impl<T: Clone> Drop for PubSub<T> {
 impl<T: Clone + 'static> AddListener<Callback<T>> for PubSub<T> {
     fn add_listener(&self, f: Callback<T>) -> Subscription {
         let internal = self.0.clone();
-        let cb = Box::new(move |x| f.emit(x));
+        let cb = Rc::new(move |x| f.emit(x));
         let key = self.0.listeners.borrow_mut().insert(cb);
         Subscription(Box::new(move || {
             internal.listeners.borrow_mut().remove(key)
@@ -191,7 +203,7 @@ where
 {
     fn add_listener(&self, f: U) -> Subscription {
         let internal = self.0.clone();
-        let key = self.0.listeners.borrow_mut().insert(Box::new(f));
+        let key = self.0.listeners.borrow_mut().insert(Rc::new(f));
         Subscription(Box::new(move || {
             internal.listeners.borrow_mut().remove(key)
         }))
@@ -210,7 +222,7 @@ where
 {
     fn add_listener(&self, f: U) -> Subscription {
         if let Some(internal) = self.0.upgrade() {
-            let key = internal.listeners.borrow_mut().insert(Box::new(f));
+            let key = internal.listeners.borrow_mut().insert(Rc::new(f));
             Subscription(Box::new(move || {
                 internal.listeners.borrow_mut().remove(key)
             }))

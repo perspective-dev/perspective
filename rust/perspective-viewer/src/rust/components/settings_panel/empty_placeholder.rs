@@ -14,12 +14,12 @@
 //! nothing to show while the element is an EMPTY STAGE (zero panels): the
 //! Query, Plugin and Debug tabs all read a panel's table/plugin/config.
 
-use yew::prelude::*;
+use perspective_ui::{View, component, html};
 
 /// A "No table loaded" message filling a settings tab body. The label is the
 /// localizable `--psp-label--no-table--content` (see `themes/intl.css`),
 /// rendered by `viewer.css` `.psp-empty-placeholder::before`.
-#[function_component]
-pub fn EmptyPlaceholder() -> Html {
+#[component]
+pub fn EmptyPlaceholder() -> View {
     html! { <div class="sidebar_column psp-empty-placeholder" /> }
 }

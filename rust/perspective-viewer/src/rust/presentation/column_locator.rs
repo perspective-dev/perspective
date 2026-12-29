@@ -12,8 +12,6 @@
 
 use std::fmt::Display;
 
-use crate::ui::TabItem;
-
 /// Locates a view column.
 /// Table columns are those defined on the table, but their types will reflect
 /// the view type, not the table type.
@@ -121,5 +119,3 @@ impl From<ColumnSettingsTarget> for OpenColumnSettings {
         }
     }
 }
-
-impl TabItem for ColumnSettingsTab {}

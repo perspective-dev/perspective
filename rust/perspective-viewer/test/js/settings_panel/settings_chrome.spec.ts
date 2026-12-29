@@ -172,6 +172,22 @@ test.describe("Settings pane chrome", () => {
             .toBeLessThanOrEqual(2);
     });
 
+    test("double-clicking the divider after a drag restores the natural width", async ({
+        page,
+    }) => {
+        await setSettings(page, true);
+        const w0 = await settingsPaneWidth(page);
+        await dragDivider(page, -150);
+        await expect
+            .poll(async () => (await settingsPaneWidth(page)) - w0)
+            .toBeGreaterThan(100);
+
+        await page.locator("#app_panel > .split-panel-divider").dblclick();
+        await expect
+            .poll(async () => Math.abs((await settingsPaneWidth(page)) - w0))
+            .toBeLessThanOrEqual(2);
+    });
+
     test("closing settings mid-drag ends the drag cleanly", async ({
         page,
     }) => {

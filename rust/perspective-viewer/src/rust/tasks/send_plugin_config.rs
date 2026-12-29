@@ -81,6 +81,6 @@ pub(super) async fn deliver_plugin_config(session: &Session, renderer: &Renderer
         .update_lazy(async move { Ok(session.get_view_with_dimensions()) })
         .await?;
 
-    renderer.plugin_config_changed.emit(plugin_config);
+    renderer.published(|| renderer.plugin_config_changed.emit(plugin_config));
     Ok(())
 }

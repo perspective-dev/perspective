@@ -12,7 +12,6 @@
 
 use perspective_js::utils::ApiResult;
 
-use crate::components::viewer::PerspectiveViewerMsg;
 use crate::config::ViewerConfigInitial;
 use crate::session::MissingTable;
 use crate::tasks::{WorkspaceHost, create_panel};
@@ -24,10 +23,7 @@ pub(crate) async fn create_table_panel(
     client: perspective_client::Client,
     table: String,
 ) -> ApiResult<PanelId> {
-    let notify = host
-        .dispatch
-        .reform(|()| PerspectiveViewerMsg::LayoutChanged);
-
+    let notify = host.link.callback(|link, ()| link.layout_changed());
     let id = create_panel(
         &host.elem,
         &host.presentation,
@@ -40,8 +36,7 @@ pub(crate) async fn create_table_panel(
     )
     .await?;
 
-    host.dispatch
-        .emit(PerspectiveViewerMsg::SetActivePanel(id.to_string(), None));
+    host.link.set_active_panel(id.to_string(), None);
 
     Ok(id)
 }

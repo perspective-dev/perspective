@@ -10,63 +10,18 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+//! Two panes with a mouse-draggable divider which apportions their size.
+
+use std::cell::RefCell;
 use std::cmp::max;
+use std::rc::Rc;
 
 use perspective_js::utils::{ApiResult, global};
+use perspective_ui::{Dyn, NodeRef, Scope, Value, View, after_commit, component, html, untracked};
 use wasm_bindgen::JsCast;
-use web_sys::HtmlElement;
-use yew::html::Scope;
-use yew::prelude::*;
+use web_sys::{DragEvent, HtmlElement, MouseEvent, PointerEvent};
 
-#[derive(Properties, Default)]
-pub struct SplitPanelProps {
-    pub children: Children,
-
-    #[prop_or_default]
-    pub id: Option<String>,
-
-    #[prop_or_default]
-    pub class: Classes,
-
-    #[prop_or_default]
-    pub orientation: Orientation,
-
-    #[prop_or_default]
-    pub skip_empty: bool,
-
-    #[prop_or_default]
-    pub no_wrap: bool,
-
-    #[prop_or_default]
-    pub reverse: bool,
-
-    #[prop_or_default]
-    pub on_reset: Option<Callback<()>>,
-
-    #[prop_or_default]
-    pub on_resize: Option<Callback<(i32, i32)>>,
-
-    #[prop_or_default]
-    pub on_resize_finished: Option<Callback<()>>,
-
-    #[prop_or_default]
-    pub initial_size: Option<i32>,
-
-    #[prop_or_default]
-    pub deferred: bool,
-
-    #[prop_or_default]
-    pub size: Option<i32>,
-}
-
-fn is_empty_html(node: &Html) -> bool {
-    match node {
-        Html::VList(list) => list.iter().all(is_empty_html),
-        _ => false,
-    }
-}
-
-fn size_style(orientation: Orientation, x: i32) -> String {
+pub(crate) fn size_style(orientation: Orientation, x: i32) -> String {
     match orientation {
         Orientation::Horizontal => {
             format!("max-width:{x}px;min-width:{x}px;width:{x}px")
@@ -74,228 +29,6 @@ fn size_style(orientation: Orientation, x: i32) -> String {
         Orientation::Vertical => {
             format!("max-height:{x}px;min-height:{x}px;height:{x}px")
         },
-    }
-}
-
-impl SplitPanelProps {
-    fn validate(&self) -> bool {
-        !self.children.is_empty()
-    }
-}
-
-impl PartialEq for SplitPanelProps {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.class == other.class
-            && self.children == other.children
-            && self.orientation == other.orientation
-            && self.reverse == other.reverse
-            && self.size == other.size
-            && self.deferred == other.deferred
-    }
-}
-
-pub enum SplitPanelMsg {
-    StartResizing(usize, i32, i32, HtmlElement),
-    MoveResizing(i32, i32),
-    StopResizing(i32),
-    Reset(usize),
-}
-
-/// A panel with 2 sub panels and a mouse-draggable divider which allows
-/// apportioning the panel's width.
-pub struct SplitPanel {
-    resize_state: Option<ResizingState>,
-    refs: Vec<NodeRef>,
-    styles: Vec<Option<String>>,
-    on_reset: Option<Callback<()>>,
-}
-
-impl SplitPanel {
-    fn is_resizing(&self, pointer_id: i32) -> bool {
-        self.resize_state
-            .as_ref()
-            .is_some_and(|state| state.pointer_id == pointer_id)
-    }
-}
-
-impl Component for SplitPanel {
-    type Message = SplitPanelMsg;
-    type Properties = SplitPanelProps;
-
-    fn create(ctx: &Context<Self>) -> Self {
-        assert!(ctx.props().validate());
-        let len = ctx.props().children.len();
-        let refs = Vec::from_iter(std::iter::repeat_with(Default::default).take(len));
-
-        let mut styles = vec![Default::default(); len];
-        if let Some(x) = ctx.props().size.or(ctx.props().initial_size) {
-            styles[0] = Some(size_style(ctx.props().orientation, x));
-        }
-
-        Self {
-            resize_state: None,
-            refs,
-            styles,
-            on_reset: None,
-        }
-    }
-
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
-        match msg {
-            SplitPanelMsg::Reset(index) => {
-                if ctx.props().deferred {
-                    if let Some(cb) = &ctx.props().on_reset {
-                        cb.emit(());
-                    }
-
-                    return false;
-                }
-
-                self.styles[index] = None;
-                self.on_reset.clone_from(&ctx.props().on_reset);
-                true
-            },
-            SplitPanelMsg::StartResizing(index, client_offset, pointer_id, pointer_elem) => {
-                self.resize_state = None;
-                let Some(elem) = self.refs[index].cast::<HtmlElement>() else {
-                    return false;
-                };
-
-                let state =
-                    ResizingState::new(index, client_offset, ctx, &elem, pointer_id, pointer_elem);
-
-                self.resize_state = state.ok();
-                true
-            },
-            SplitPanelMsg::StopResizing(pointer_id) => {
-                if !self.is_resizing(pointer_id) {
-                    return false;
-                }
-
-                self.resize_state = None;
-                if let Some(cb) = &ctx.props().on_resize_finished {
-                    cb.emit(());
-                }
-
-                true
-            },
-            SplitPanelMsg::MoveResizing(pointer_id, client_offset) => {
-                if !self.is_resizing(pointer_id) {
-                    return false;
-                }
-
-                if let Some(state) = self.resize_state.as_ref() {
-                    if let Some(ref cb) = ctx.props().on_resize {
-                        cb.emit(state.get_dimensions(client_offset));
-                    }
-
-                    if !ctx.props().deferred {
-                        self.styles[state.index] = state.get_style(client_offset);
-                    }
-                }
-
-                true
-            },
-        }
-    }
-
-    fn rendered(&mut self, _ctx: &Context<Self>, _first_render: bool) {
-        if let Some(on_reset) = self.on_reset.take() {
-            on_reset.emit(());
-        }
-    }
-
-    fn changed(&mut self, ctx: &Context<Self>, _old: &Self::Properties) -> bool {
-        assert!(ctx.props().validate());
-        let new_len = ctx.props().children.len();
-        self.refs.resize_with(new_len, Default::default);
-        self.styles.resize(new_len, Default::default());
-
-        if let Some(state) = self.resize_state.as_ref() {
-            let skip_empty = ctx.props().skip_empty;
-            let still_visible = ctx
-                .props()
-                .children
-                .iter()
-                .enumerate()
-                .any(|(i, x)| i == state.index && (!skip_empty || !is_empty_html(&x)));
-
-            if !still_visible {
-                self.resize_state = None;
-            }
-        }
-
-        if ctx.props().deferred {
-            self.styles[0] = ctx
-                .props()
-                .size
-                .map(|x| size_style(ctx.props().orientation, x));
-        }
-
-        true
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let skip_empty = ctx.props().skip_empty;
-        let orientation = ctx.props().orientation;
-
-        let panes = ctx
-            .props()
-            .children
-            .iter()
-            .enumerate()
-            .filter(|(_, x)| !skip_empty || !is_empty_html(x))
-            .collect::<Vec<_>>();
-
-        let last = panes.len().saturating_sub(1);
-        let mut nodes: Vec<Html> = Vec::with_capacity(panes.len() * 2);
-        let mut prev: Option<usize> = None;
-        for (pos, (i, x)) in panes.into_iter().enumerate() {
-            if let Some(p) = prev {
-                nodes.push(html! {
-                    <SplitPanelDivider
-                        key={format!("divider-{i}")}
-                        i={p}
-                        {orientation}
-                        link={ctx.link().clone()}
-                    />
-                });
-            }
-
-            nodes.push(if pos == last {
-                html! { <key={i}>{ x }</> }
-            } else {
-                html! {
-                    <SplitPanelChild
-                        key={i}
-                        style={self.styles[i].clone()}
-                        ref_={self.refs[i].clone()}
-                    >
-                        { x }
-                    </SplitPanelChild>
-                }
-            });
-
-            prev = Some(i);
-        }
-
-        let mut classes = classes!("split-panel");
-        classes.extend(ctx.props().class.clone());
-        if orientation == Orientation::Vertical {
-            classes.push("orient-vertical");
-        }
-
-        if ctx.props().reverse {
-            classes.push("orient-reverse");
-        }
-
-        let contents = html! { <>{ for nodes.into_iter() }</> };
-        if ctx.props().no_wrap {
-            html! { { contents } }
-        } else {
-            html! { <div id={ctx.props().id.clone()} class={classes}>{ contents }</div> }
-        }
     }
 }
 
@@ -307,7 +40,7 @@ pub enum Orientation {
 }
 
 impl Orientation {
-    fn client_offset(self, event: &PointerEvent) -> i32 {
+    pub(crate) fn client_offset(self, event: &PointerEvent) -> i32 {
         match self {
             Self::Horizontal => event.client_x() as i32,
             Self::Vertical => event.client_y() as i32,
@@ -315,85 +48,229 @@ impl Orientation {
     }
 }
 
-#[derive(Properties)]
-struct SplitPanelDividerProps {
-    i: usize,
-    orientation: Orientation,
-    link: Scope<SplitPanel>,
+pub enum SplitPanelMsg {
+    StartResizing(i32, i32, HtmlElement),
+    MoveResizing(i32, i32),
+    StopResizing(i32),
+    Reset,
+
+    /// The size given by the owner of a deferred panel changed.
+    Sized(Option<i32>),
 }
 
-impl PartialEq for SplitPanelDividerProps {
-    fn eq(&self, rhs: &Self) -> bool {
-        self.i == rhs.i && self.orientation == rhs.orientation
+/// The contents of a split panel, whose element is the caller's.
+#[component]
+pub fn SplitPanes(
+    orientation: Option<Orientation>,
+    reverse: Option<bool>,
+    deferred: Option<Dyn<bool>>,
+    size: Option<Dyn<Option<i32>>>,
+    on_reset: Option<Rc<dyn Fn()>>,
+    on_resize: Option<Rc<dyn Fn(i32, i32)>>,
+    on_resize_finished: Option<Rc<dyn Fn()>>,
+    keep: Option<Rc<RefCell<Option<String>>>>,
+    first: Rc<dyn Fn() -> View>,
+    second: Option<Rc<dyn Fn() -> View>>,
+) -> View {
+    let orientation = orientation.unwrap_or_default();
+    let reverse = reverse.unwrap_or_default();
+    let deferred = deferred.unwrap_or_default();
+    let size = size.unwrap_or_default();
+
+    let scope = Scope::current();
+    let pane = NodeRef::default();
+    let resize: RefCell<Option<ResizingState>> = RefCell::default();
+    let start = keep
+        .as_ref()
+        .and_then(|keep| keep.borrow().clone())
+        .or_else(|| untracked(|| size.get()).map(|x| size_style(orientation, x)));
+
+    let (style, link) = scope.reducer(Value(start), {
+        let pane = pane.clone();
+        let deferred = deferred.clone();
+        move |style: &Value<Option<String>>, msg, _| match msg {
+            SplitPanelMsg::Sized(size) => Value(size.map(|x| size_style(orientation, x))),
+            SplitPanelMsg::Reset => {
+                if untracked(|| deferred.get()) {
+                    if let Some(on_reset) = &on_reset {
+                        on_reset();
+                    }
+
+                    return style.clone();
+                }
+
+                if let Some(on_reset) = on_reset.clone() {
+                    after_commit(move || on_reset());
+                }
+
+                Value(None)
+            },
+            SplitPanelMsg::StartResizing(client_offset, pointer_id, pointer_elem) => {
+                let released = resize.borrow_mut().take();
+                drop(released);
+                if let Some(elem) = pane.cast::<HtmlElement>() {
+                    *resize.borrow_mut() = ResizingState::new(
+                        client_offset,
+                        orientation,
+                        reverse,
+                        &elem,
+                        pointer_id,
+                        pointer_elem,
+                    )
+                    .ok();
+                }
+
+                style.clone()
+            },
+            SplitPanelMsg::StopResizing(pointer_id) => {
+                let is_resizing = resize
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|state| state.pointer_id() == pointer_id);
+
+                if is_resizing {
+                    let released = resize.borrow_mut().take();
+                    drop(released);
+                    if let Some(on_resize_finished) = &on_resize_finished {
+                        on_resize_finished();
+                    }
+                }
+
+                style.clone()
+            },
+            SplitPanelMsg::MoveResizing(pointer_id, client_offset) => {
+                let next = resize
+                    .borrow()
+                    .as_ref()
+                    .filter(|state| state.pointer_id() == pointer_id)
+                    .map(|state| {
+                        (
+                            state.get_dimensions(client_offset),
+                            state.get_style(client_offset),
+                        )
+                    });
+
+                match next {
+                    Some(((width, height), next)) => {
+                        if let Some(on_resize) = &on_resize {
+                            on_resize(width, height);
+                        }
+
+                        if untracked(|| deferred.get()) {
+                            style.clone()
+                        } else {
+                            Value(next)
+                        }
+                    },
+                    None => style.clone(),
+                }
+            },
+        }
+    });
+
+    if let Some(keep) = keep {
+        scope.effect({
+            let style = style.clone();
+            move || *keep.borrow_mut() = style.value()
+        });
     }
-}
 
-#[function_component(SplitPanelDivider)]
-fn split_panel_divider(props: &SplitPanelDividerProps) -> Html {
-    let orientation = props.orientation;
-    let i = props.i;
-    let link = props.link.clone();
-    let onpointerdown = link.callback(move |event: PointerEvent| {
-        let target = event.target().unwrap().unchecked_into::<HtmlElement>();
-        let size = orientation.client_offset(&event);
-        SplitPanelMsg::StartResizing(i, size, event.pointer_id(), target)
+    let shown = Dyn::new({
+        let deferred = deferred.clone();
+        let size = size.clone();
+        move || {
+            if deferred.get() {
+                size.get().map(|x| size_style(orientation, x))
+            } else {
+                style.value()
+            }
+        }
     });
 
-    let onpointermove = link.callback(move |event: PointerEvent| {
-        SplitPanelMsg::MoveResizing(event.pointer_id(), orientation.client_offset(&event))
+    scope.effect({
+        let link = link.clone();
+        move || {
+            let size = size.get();
+            if deferred.get() {
+                let link = link.clone();
+                after_commit(move || link.send(SplitPanelMsg::Sized(size)));
+            }
+        }
     });
 
-    let onpointerup =
-        link.callback(|event: PointerEvent| SplitPanelMsg::StopResizing(event.pointer_id()));
+    let start = {
+        let link = link.clone();
+        move |event: PointerEvent| {
+            let target = event
+                .target()
+                .and_then(|x| x.dyn_into::<HtmlElement>().ok());
 
-    let ondblclick = props.link.callback(move |event: MouseEvent| {
+            if let Some(target) = target {
+                link.send(SplitPanelMsg::StartResizing(
+                    orientation.client_offset(&event),
+                    event.pointer_id(),
+                    target,
+                ));
+            }
+        }
+    };
+
+    let movement = {
+        let link = link.clone();
+        move |event: PointerEvent| {
+            link.send(SplitPanelMsg::MoveResizing(
+                event.pointer_id(),
+                orientation.client_offset(&event),
+            ))
+        }
+    };
+
+    let stop = Rc::new({
+        let link = link.clone();
+        move |event: PointerEvent| link.send(SplitPanelMsg::StopResizing(event.pointer_id()))
+    });
+
+    let reset = move |event: MouseEvent| {
         event.prevent_default();
         event.stop_propagation();
-        SplitPanelMsg::Reset(i)
-    });
-
-    let ondragstart = Callback::from(|event: DragEvent| event.prevent_default());
-
-    html! {
-        <>
-            <div
-                class="split-panel-divider"
-                {ondragstart}
-                {onpointerdown}
-                {onpointermove}
-                onpointerup={onpointerup.clone()}
-                onpointercancel={onpointerup.clone()}
-                onlostpointercapture={onpointerup}
-                {ondblclick}
-            />
-        </>
-    }
-}
-
-#[derive(Properties, PartialEq)]
-struct SplitPanelChildProps {
-    style: Option<String>,
-    ref_: NodeRef,
-    children: Children,
-}
-
-#[function_component(SplitPanelChild)]
-fn split_panel_child(props: &SplitPanelChildProps) -> Html {
-    let class = if props.style.is_some() {
-        classes!("split-panel-child", "is-width-override")
-    } else {
-        classes!("split-panel-child")
+        link.send(SplitPanelMsg::Reset);
     };
+
+    let second = second.map(|second| second()).unwrap_or_default();
     html! {
-        <div {class} ref={props.ref_.clone()} style={props.style.clone()}>
-            { props.children.iter().next().unwrap() }
+        <div
+            ref={pane}
+            style={shown.get()}
+            class={if shown.get().is_some() {
+                "split-panel-child is-width-override"
+            } else {
+                "split-panel-child"
+            }}
+        >
+            {..first()}
         </div>
+        <div
+            ondragstart={|event: DragEvent| event.prevent_default()}
+            onpointerdown={start}
+            onpointermove={movement}
+            onpointerup={
+                let stop = stop.clone();
+                move |event| stop(event)
+            }
+            onpointercancel={
+                let stop = stop.clone();
+                move |event| stop(event)
+            }
+            onlostpointercapture={move |event| stop(event)}
+            ondblclick={reset}
+            class="split-panel-divider"
+        />
+        {..second}
     }
 }
 
-struct ResizingState {
+pub(crate) struct ResizingState {
     cursor: String,
-    index: usize,
     start: i32,
     total: i32,
     alt: i32,
@@ -415,15 +292,13 @@ const MINIMUM_SIZE: i32 = 8;
 
 impl ResizingState {
     pub fn new(
-        index: usize,
         client_offset: i32,
-        ctx: &Context<SplitPanel>,
+        orientation: Orientation,
+        reverse: bool,
         first_elem: &HtmlElement,
         pointer_id: i32,
         pointer_elem: HtmlElement,
     ) -> ApiResult<Self> {
-        let orientation = ctx.props().orientation;
-        let reverse = ctx.props().reverse;
         let total = match orientation {
             Orientation::Horizontal => first_elem.offset_width(),
             Orientation::Vertical => first_elem.offset_height(),
@@ -443,7 +318,6 @@ impl ResizingState {
         })?;
 
         Ok(Self {
-            index,
             cursor,
             start: client_offset,
             orientation,
@@ -454,6 +328,10 @@ impl ResizingState {
             pointer_id,
             pointer_elem,
         })
+    }
+
+    pub(crate) fn pointer_id(&self) -> i32 {
+        self.pointer_id
     }
 
     fn get_offset(&self, client_offset: i32) -> i32 {

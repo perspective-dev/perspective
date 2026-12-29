@@ -68,7 +68,7 @@ pub enum NumberStat {
 }
 
 /// Discriminated union of widget kinds the viewer can render. Composite
-/// variants wrap an existing rich Yew component and carry only the
+/// variants wrap an existing rich component and carry only the
 /// component's `*DefaultConfig`. Primitive variants render generic scalar
 /// widgets and carry their own `key` inline; the visible label is
 /// resolved at CSS time via `--psp-label--<key>--content`.

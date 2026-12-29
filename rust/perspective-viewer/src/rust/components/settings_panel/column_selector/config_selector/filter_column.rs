@@ -10,58 +10,39 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use perspective_client::config::*;
+use perspective_ui::{Dyn, Memo, NodeRef, Scope, View, after_commit, component, html, untracked};
 use wasm_bindgen::JsCast;
 use web_sys::*;
-use yew::prelude::*;
 
-use crate::components::columns::dragdrop_list::*;
-use crate::components::columns::type_icon::TypeIcon;
-use crate::components::settings_panel::column_selector::config_selector::filter_dropdown::FilterDropDownElement;
+use super::filter_dropdown::FilterDropDownElement;
+use crate::components::columns::column_views::{TypeIcon, drag_end, drag_start, icon_name};
+use crate::components::settings_panel::Engines;
+use crate::components::settings_panel::column_selector::held;
 use crate::format::{date_input_value, parse_date_input_value};
 use crate::plugin_utils::{datetime_input_value, parse_datetime_input_value};
 use crate::presentation::Presentation;
 use crate::renderer::*;
 use crate::session::*;
 use crate::tasks::apply_and_render;
-use crate::ui::{Select, SelectItem};
+use crate::ui::form::{Select, SelectEntry};
 use crate::utils::*;
 
-#[derive(Clone, Properties)]
-pub struct FilterColumnProps {
-    pub filter: Filter,
-    pub idx: usize,
-    pub filter_dropdown: FilterDropDownElement,
-    pub on_keydown: Callback<String>,
+/// The filter a message acts on.
+struct FilterColumnProps {
+    filter: Filter,
+    idx: usize,
+    filter_dropdown: FilterDropDownElement,
+    on_keydown: Callback<String>,
 
     /// The time zone the active plugin shows this filter's column in.
-    pub time_zone: String,
-
-    // State
-    pub session: Session,
-    pub renderer: Renderer,
-    pub presentation: Presentation,
-}
-
-impl PartialEq for FilterColumnProps {
-    fn eq(&self, rhs: &Self) -> bool {
-        self.idx == rhs.idx
-            && self.filter == rhs.filter
-            && self.on_keydown == rhs.on_keydown
-            && self.session == rhs.session
-            && self.time_zone == rhs.time_zone
-    }
-}
-
-impl DragDropListItemProps for FilterColumnProps {
-    type Item = Filter;
-
-    fn get_item(&self) -> Filter {
-        self.filter.clone()
-    }
+    time_zone: String,
+    session: Session,
+    renderer: Renderer,
 }
 
 #[derive(Debug)]
@@ -70,335 +51,404 @@ pub enum FilterColumnMsg {
     Close,
     FilterOpSelect(String),
     FilterKeyDown(u32),
+}
 
-    /// A store field the view read has changed.
-    StoreChanged,
+fn update(props: &FilterColumnProps, input_ref: &NodeRef, msg: FilterColumnMsg) {
+    match msg {
+        FilterColumnMsg::FilterInput(column, input) => {
+            let Some(target) = input_ref.cast::<HtmlInputElement>() else {
+                return;
+            };
+
+            let input = if props.get_current_filter_type() == Some(ColumnType::Boolean) {
+                if target.checked() {
+                    "true".to_owned()
+                } else {
+                    "false".to_owned()
+                }
+            } else {
+                input
+            };
+
+            if props.is_suggestable() {
+                props.filter_dropdown.autocomplete(
+                    column,
+                    if props.filter.op() == "in" || props.filter.op() == "not in" {
+                        input.split(',').next_back().unwrap().to_owned()
+                    } else {
+                        input.clone()
+                    },
+                    HashSet::new(),
+                    target.unchecked_into(),
+                    props.on_keydown.clone(),
+                );
+            }
+
+            props.update_filter_input(input);
+        },
+        FilterColumnMsg::FilterKeyDown(40) => {
+            if props.is_suggestable() {
+                props.filter_dropdown.item_down();
+                props.filter_dropdown.item_select();
+            }
+        },
+        FilterColumnMsg::FilterKeyDown(38) => {
+            if props.is_suggestable() {
+                props.filter_dropdown.item_up();
+                props.filter_dropdown.item_select();
+            }
+        },
+        FilterColumnMsg::Close => props.filter_dropdown.reset(),
+        FilterColumnMsg::FilterKeyDown(13) => {
+            if props.is_suggestable() {
+                props.filter_dropdown.item_select();
+                props.filter_dropdown.dismiss();
+            }
+        },
+        FilterColumnMsg::FilterKeyDown(_) => {},
+        FilterColumnMsg::FilterOpSelect(op) => props.update_filter_op(props.idx, op),
+    }
+}
+
+/// What a filter's controls share.
+#[derive(Clone)]
+struct Control {
+    idx: usize,
+    column: String,
+    engines: Dyn<Engines>,
+    filter: Memo<Filter>,
+    props: Rc<dyn Fn() -> FilterColumnProps>,
+    input: Memo<String>,
+    input_ref: NodeRef,
+}
+
+impl Control {
+    fn send(&self, msg: FilterColumnMsg) {
+        update(&untracked(|| (self.props)()), &self.input_ref, msg)
+    }
+
+    /// The text the filter's value is shown as, read again whenever the view
+    /// config or the table's columns change.
+    fn shown_input(&self) -> String {
+        let store = self.engines.get().session.store().clone();
+        store.config();
+        store.metadata();
+        self.input.get()
+    }
 }
 
 /// A control for a single filter condition.
-pub struct FilterColumn {
-    input: String,
-    input_ref: NodeRef,
-    filter_ops: Rc<Vec<SelectItem<String>>>,
+#[component]
+pub fn FilterColumn(
+    idx: usize,
+    column: String,
+    engines: Dyn<Engines>,
+    presentation: Presentation,
+    filter_dropdown: FilterDropDownElement,
+    on_keydown: Rc<dyn Fn(String)>,
+) -> View {
+    let scope = Scope::current();
+    let found = held(&scope, {
+        let engines = engines.clone();
+        move || {
+            let config = engines.get().session.store().config();
+            config.filter.get(idx).cloned()
+        }
+    });
 
-    /// Re-renders this component when a store field its view read changes.
-    tracker: Tracker,
+    let Some(filter) = found else {
+        return View::default();
+    };
+
+    let col_type = scope.memo({
+        let engines = engines.clone();
+        let column = column.clone();
+        move || {
+            let metadata = engines.get().session.store().metadata();
+            metadata.get_column_table_type(&column)
+        }
+    });
+
+    let time_zone = scope.memo({
+        let engines = engines.clone();
+        let column = column.clone();
+        let col_type = col_type.clone();
+        move || {
+            let Engines { session, renderer } = engines.get();
+            let config = session.store().config();
+            let columns_config = renderer.store().columns_config();
+            renderer.store().config();
+            if col_type.get() == Some(ColumnType::Datetime) {
+                let stored = columns_config.get(&column);
+                renderer.column_time_zone(&config, &session, &column, stored)
+            } else {
+                String::new()
+            }
+        }
+    });
+
+    let props: Rc<dyn Fn() -> FilterColumnProps> = Rc::new({
+        let engines = engines.clone();
+        let filter = filter.clone();
+        let on_keydown = Callback::from(move |x| on_keydown(x));
+        move || {
+            let Engines { session, renderer } = engines.get();
+            FilterColumnProps {
+                filter: filter.get(),
+                idx,
+                filter_dropdown: filter_dropdown.clone(),
+                on_keydown: on_keydown.clone(),
+                time_zone: time_zone.get(),
+                session,
+                renderer,
+            }
+        }
+    });
+
+    let input = scope.memo({
+        let last = RefCell::new(String::new());
+        let props = props.clone();
+        let col_type = col_type.clone();
+        move || {
+            col_type.get();
+            if let Some(input) = props().get_filter_input() {
+                *last.borrow_mut() = input;
+            }
+
+            last.borrow().clone()
+        }
+    });
+
+    let control = Control {
+        idx,
+        column: column.clone(),
+        engines: engines.clone(),
+        filter: filter.clone(),
+        props,
+        input,
+        input_ref: NodeRef::default(),
+    };
+
+    if untracked(|| col_type.get()) == Some(ColumnType::Boolean) {
+        let control = control.clone();
+        after_commit(move || {
+            let props = untracked(|| (control.props)());
+            props.update_filter_input(untracked(|| control.input.get()));
+        });
+    }
+
+    let filter_ops = scope.memo({
+        let col_type = col_type.clone();
+        move || {
+            let metadata = engines.get().session.store().metadata();
+            let ops: Option<Vec<SelectEntry>> = try {
+                get_filter_ops(&metadata, col_type.get()?)?
+                    .into_iter()
+                    .map(SelectEntry::Option)
+                    .collect::<Vec<_>>()
+            };
+
+            Rc::new(ops.unwrap_or_default())
+        }
+    });
+
+    let select: Rc<dyn Fn(usize)> = Rc::new({
+        let control = control.clone();
+        let filter_ops = filter_ops.clone();
+        move |index| {
+            let op = untracked(|| match filter_ops.get().get(index) {
+                Some(SelectEntry::Option(op)) => Some(op.clone()),
+                _ => None,
+            });
+
+            if let Some(op) = op {
+                control.send(FilterColumnMsg::FilterOpSelect(op));
+            }
+        }
+    });
+
+    let icon = {
+        let col_type = col_type.clone();
+        move || icon_name(col_type.get().unwrap_or(ColumnType::Integer))
+    };
+
+    let selected = {
+        let filter = filter.clone();
+        move || filter.get().op().to_string()
+    };
+
+    let has_term = move || {
+        let filter = filter.get();
+        filter.op() != "is not null" && filter.op() != "is null"
+    };
+
+    let term_type = col_type;
+    html! {
+        <div
+            draggable="true"
+            ondragstart={drag_start(&presentation, column.clone(), DragTarget::Filter)}
+            ondragend={drag_end(&presentation)}
+            class="pivot-column-draggable"
+        >
+            <div class="pivot-column-border">
+                <span class="drag-handle icon" />
+                <TypeIcon ty={icon} />
+                <span class="column_name">{ column.clone() }</span>
+                <Select
+                    class="filterop-selector"
+                    is_autosize={true}
+                    entries={move || filter_ops.get()}
+                    selected={selected}
+                    on_select={select.clone()}
+                />
+                if has_term() {
+                    for col_type in Some(term_type.get()) {
+                        {..term_view(col_type, &control)}
+                    }
+                }
+            </div>
+        </div>
+    }
 }
 
-impl Component for FilterColumn {
-    type Message = FilterColumnMsg;
-    type Properties = FilterColumnProps;
+/// The input of a filter's value, by the type of its column.
+fn term_view(col_type: Option<ColumnType>, control: &Control) -> View {
+    let noderef = control.input_ref.clone();
+    let idx = control.idx;
+    let input = {
+        let control = control.clone();
+        move |event: Event| {
+            let value = event
+                .target()
+                .unwrap()
+                .unchecked_into::<HtmlInputElement>()
+                .value();
 
-    fn create(ctx: &Context<Self>) -> Self {
-        let input_ref = NodeRef::default();
-        let mut this = Self {
-            input: "".to_string(),
-            input_ref,
-            filter_ops: Rc::default(),
-            tracker: Tracker::new(ctx.link().callback(|()| FilterColumnMsg::StoreChanged)),
-        };
-
-        let col_type = ctx.props().get_current_filter_type();
-        this.input = ctx
-            .props()
-            .get_filter_input()
-            .unwrap_or_else(|| "".to_owned());
-
-        this.filter_ops = Rc::new(
-            try {
-                get_filter_ops(&ctx.props().session.store().peek().metadata, col_type?)?
-                    .into_iter()
-                    .map(SelectItem::Option)
-                    .collect::<Vec<_>>()
-            }
-            .unwrap_or_default(),
-        );
-
-        if col_type == Some(ColumnType::Boolean) {
-            ctx.props().update_filter_input(this.input.clone());
+            control.send(FilterColumnMsg::FilterInput(
+                (idx, control.column.clone()),
+                value,
+            ))
         }
+    };
 
-        this
-    }
+    let keydown = {
+        let control = control.clone();
+        move |event: KeyboardEvent| control.send(FilterColumnMsg::FilterKeyDown(event.key_code()))
+    };
 
-    fn update(&mut self, ctx: &Context<Self>, msg: FilterColumnMsg) -> bool {
-        match msg {
-            FilterColumnMsg::StoreChanged => {
-                if let Some(input) = ctx.props().get_filter_input() {
-                    self.input = input;
+    let value = {
+        let control = control.clone();
+        move || control.shown_input()
+    };
+
+    let type_class = match col_type {
+        Some(ColumnType::Float) | Some(ColumnType::Integer) => "num-filter",
+        Some(ColumnType::String) => "string-filter",
+        _ => "",
+    };
+
+    let input_elem = match col_type {
+        Some(ColumnType::Integer) => html! {
+            <input
+                type="number"
+                placeholder="Value"
+                step="1"
+                ref={noderef}
+                onkeydown={keydown}
+                prop:value={value()}
+                on:input={input}
+                class="num-filter"
+            />
+        },
+        Some(ColumnType::Float) => html! {
+            <input
+                type="number"
+                placeholder="Value"
+                ref={noderef}
+                onkeydown={keydown}
+                prop:value={value()}
+                on:input={input}
+                class="num-filter"
+            />
+        },
+        Some(ColumnType::String) => {
+            let focus = {
+                let control = control.clone();
+                move |_: FocusEvent| {
+                    control.send(FilterColumnMsg::FilterInput(
+                        (idx, control.column.clone()),
+                        untracked(|| control.input.get()),
+                    ))
                 }
+            };
 
-                true
-            },
-            FilterColumnMsg::FilterInput(column, input) => {
-                let Some(target) = self.input_ref.cast::<HtmlInputElement>() else {
-                    return false;
-                };
+            let blur = {
+                let control = control.clone();
+                move |_: FocusEvent| control.send(FilterColumnMsg::Close)
+            };
 
-                let input = if ctx.props().get_current_filter_type() == Some(ColumnType::Boolean) {
-                    if target.checked() {
-                        "true".to_owned()
-                    } else {
-                        "false".to_owned()
-                    }
-                } else {
-                    input
-                };
-
-                // TODO This belongs in the Features API.
-                if ctx.props().is_suggestable() {
-                    ctx.props().filter_dropdown.autocomplete(
-                        column,
-                        if ctx.props().filter.op() == "in" || ctx.props().filter.op() == "not in" {
-                            input.split(',').next_back().unwrap().to_owned()
-                        } else {
-                            input.clone()
-                        },
-                        HashSet::new(),
-                        target.unchecked_into(),
-                        ctx.props().on_keydown.clone(),
-                    );
-                }
-
-                ctx.props().update_filter_input(input);
-                false
-            },
-            FilterColumnMsg::FilterKeyDown(40) => {
-                if ctx.props().is_suggestable() {
-                    ctx.props().filter_dropdown.item_down();
-                    ctx.props().filter_dropdown.item_select();
-                }
-                false
-            },
-            FilterColumnMsg::FilterKeyDown(38) => {
-                if ctx.props().is_suggestable() {
-                    ctx.props().filter_dropdown.item_up();
-                    ctx.props().filter_dropdown.item_select();
-                }
-                false
-            },
-            FilterColumnMsg::Close => {
-                ctx.props().filter_dropdown.reset();
-                false
-            },
-            FilterColumnMsg::FilterKeyDown(13) => {
-                if ctx.props().is_suggestable() {
-                    ctx.props().filter_dropdown.item_select();
-                    ctx.props().filter_dropdown.dismiss();
-                }
-                false
-            },
-            FilterColumnMsg::FilterKeyDown(_) => false,
-            FilterColumnMsg::FilterOpSelect(op) => {
-                ctx.props().update_filter_op(ctx.props().idx, op);
-                true
-            },
-        }
-    }
-
-    fn changed(&mut self, ctx: &Context<Self>, old: &Self::Properties) -> bool {
-        let col_type = ctx.props().get_current_filter_type();
-        let old_col_type = ctx.props().get_filter_type(&old.filter);
-        let mut changed = ctx.props().session != old.session;
-        if col_type != old_col_type {
-            changed = true;
-            self.filter_ops = Rc::new(
-                try {
-                    get_filter_ops(&ctx.props().session.store().peek().metadata, col_type?)?
-                        .into_iter()
-                        .map(SelectItem::Option)
-                        .collect::<Vec<_>>()
-                }
-                .unwrap_or_default(),
-            );
-        };
-
-        if let Some(input) = ctx.props().get_filter_input() {
-            self.input = input;
-            changed = true
-        }
-
-        changed
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let idx = ctx.props().idx;
-        let filter = ctx.props().filter.clone();
-        let column = filter.column().to_owned();
-        let metadata = self.tracker.track(|| {
-            let store = ctx.props().session.store();
-            store.config();
-            store.metadata()
-        });
-
-        let col_type = metadata.get_column_table_type(&column);
-        let select = ctx.link().callback(FilterColumnMsg::FilterOpSelect);
-        let noderef = &self.input_ref;
-        let input = ctx.link().callback({
-            let column = column.clone();
-            move |input: InputEvent| {
-                FilterColumnMsg::FilterInput(
-                    (idx, column.clone()),
-                    input
-                        .target()
-                        .unwrap()
-                        .unchecked_into::<HtmlInputElement>()
-                        .value(),
-                )
-            }
-        });
-
-        let focus = ctx.link().callback({
-            let input = self.input.clone();
-            move |_: FocusEvent| FilterColumnMsg::FilterInput((idx, column.clone()), input.clone())
-        });
-
-        let blur = ctx.link().callback(|_| FilterColumnMsg::Close);
-        let keydown = ctx
-            .link()
-            .callback(move |event: KeyboardEvent| FilterColumnMsg::FilterKeyDown(event.key_code()));
-
-        let dragstart = Callback::from({
-            let event_name = ctx.props().filter.column().to_owned();
-            let presentation = ctx.props().presentation.clone();
-            move |event: DragEvent| {
-                if presentation.set_drag_image(&event) {
-                    presentation.notify_drag_start(
-                        event_name.to_string(),
-                        DragEffect::from_drag(&event, DragTarget::Filter),
-                    )
-                }
-            }
-        });
-
-        let dragend = Callback::from({
-            let presentation = ctx.props().presentation.clone();
-            move |_event| presentation.notify_drag_end()
-        });
-
-        let type_class = match col_type {
-            Some(ColumnType::Float) | Some(ColumnType::Integer) => "num-filter",
-            Some(ColumnType::String) => "string-filter",
-            _ => "",
-        };
-
-        let input_elem = match col_type {
-            Some(ColumnType::Integer) => html! {
-                <input
-                    type="number"
-                    placeholder="Value"
-                    class="num-filter"
-                    step="1"
-                    ref={noderef.clone()}
-                    onkeydown={keydown}
-                    value={self.input.clone()}
-                    oninput={input}
-                />
-            },
-            Some(ColumnType::Float) => html! {
-                <input
-                    type="number"
-                    placeholder="Value"
-                    class="num-filter"
-                    ref={noderef.clone()}
-                    onkeydown={keydown}
-                    value={self.input.clone()}
-                    oninput={input}
-                />
-            },
-            Some(ColumnType::String) => html! {
+            html! {
                 <input
                     type="search"
                     size="4"
                     placeholder="Value"
-                    class="string-filter"
                     spellcheck="false"
-                    // TODO This is dirty and it may not work in the future.
-                    onInput="this.parentNode.dataset.value=this.value"
-                    ref={noderef.clone()}
+                    oninput="this.parentNode.dataset.value=this.value"
+                    ref={noderef}
                     onkeydown={keydown}
                     onfocus={focus}
                     onblur={blur}
-                    value={self.input.clone()}
-                    oninput={input}
+                    prop:value={value()}
+                    on:input={input}
+                    class="string-filter"
                 />
-            },
-            Some(ColumnType::Date) => html! {
+            }
+        },
+        Some(ColumnType::Date) => html! {
+            <input
+                type="date"
+                placeholder="Value"
+                ref={noderef}
+                onkeydown={keydown}
+                prop:value={value()}
+                on:input={input}
+                class="date-filter"
+            />
+        },
+        Some(ColumnType::Datetime) => html! {
+            <input
+                type="datetime-local"
+                placeholder="Value"
+                step="0.001"
+                ref={noderef}
+                onkeydown={keydown}
+                prop:value={value()}
+                on:input={input}
+                class="datetime-filter"
+            />
+        },
+        Some(ColumnType::Boolean) => {
+            return html! {
                 <input
-                    type="date"
-                    placeholder="Value"
-                    class="date-filter"
-                    ref={noderef.clone()}
-                    onkeydown={keydown}
-                    value={self.input.clone()}
-                    oninput={input}
+                    type="checkbox"
+                    ref={noderef}
+                    prop:checked={value() == "true"}
+                    on:input={input}
+                    class="alternate"
                 />
-            },
-            Some(ColumnType::Datetime) => html! {
-                <input
-                    type="datetime-local"
-                    placeholder="Value"
-                    class="datetime-filter"
-                    step="0.001"
-                    ref={noderef.clone()}
-                    onkeydown={keydown}
-                    value={self.input.clone()}
-                    oninput={input}
-                />
-            },
-            Some(ColumnType::Boolean) => {
-                html! {
-                    <input
-                        type="checkbox"
-                        class="alternate"
-                        ref={noderef.clone()}
-                        checked={self.input == "true"}
-                        oninput={input}
-                    />
-                }
-            },
-            None => {
-                html! {}
-            },
-        };
+            };
+        },
+        None => View::default(),
+    };
 
-        let final_col_type = col_type.unwrap_or(ColumnType::Integer);
-
-        html! {
-            <div
-                class="pivot-column-draggable"
-                draggable="true"
-                ondragstart={dragstart}
-                ondragend={dragend}
-            >
-                <div class="pivot-column-border">
-                    <span class="drag-handle icon" />
-                    // <TypeIcon ty={ColumnType::String} />
-                    <TypeIcon ty={final_col_type} />
-                    <span class="column_name">{ filter.column().to_owned() }</span>
-                    <Select<String>
-                        class="filterop-selector"
-                        is_autosize=true
-                        values={self.filter_ops.clone()}
-                        selected={filter.op().to_string()}
-                        on_select={select}
-                    />
-                    // TODO: Move this to the Features API.
-                    if filter.op() != "is not null" && filter.op() != "is null" {
-                        if col_type == Some(ColumnType::Boolean) {
-                            { input_elem }
-                        } else {
-                            <label
-                                class={format!("input-sizer {}", type_class)}
-                                data-value={format!("{}", filter.term())}
-                            >
-                                { input_elem }
-                            </label>
-                        }
-                    }
-                </div>
-            </div>
-        }
+    let filter = control.filter.clone();
+    html! {
+        <label
+            data-value={format!("{}", filter.get().term())}
+            class={format!("input-sizer {}", type_class)}
+        >
+            {..input_elem}
+        </label>
     }
 }
 
@@ -414,8 +464,6 @@ fn get_filter_ops(metadata: &SessionMetadata, col_type: ColumnType) -> Option<Ve
 impl FilterColumnProps {
     /// Does this filter item get a "suggestions" auto-complete modal?
     fn is_suggestable(&self) -> bool {
-        // TODO This needs to be moved to Features API. Or ... we just do this
-        // all string column type filters, or otherwise "fix" this in the UI?
         (self.filter.op() == "=="
             || self.filter.op() == "!="
             || self.filter.op() == "in"
@@ -473,8 +521,6 @@ impl FilterColumnProps {
     fn update_filter_input(&self, val: String) {
         let mut filters = self.session.store().peek().config.filter.clone();
         let filter_column = &mut filters.get_mut(self.idx).expect("Filter on no column");
-
-        // TODO This belongs in the Features API.
         let filter_input = if filter_column.op() == "in" || filter_column.op() == "not in" {
             Some(FilterTerm::Array(
                 val.split(',')
@@ -511,8 +557,6 @@ impl FilterColumnProps {
                     "true" => Scalar::Bool(true),
                     _ => Scalar::Bool(false),
                 })),
-
-                // shouldn't be reachable ..
                 _ => None,
             }
         };

@@ -14,69 +14,58 @@
 //! close) and active-panel targeting. INVARIANT: app-initiated layout changes
 //! mutate the `Workspace` FIRST, synchronously — `regular-layout` is
 //! reconciled as a downstream consequence of the re-render, never the source
-//! of truth (see `ClosePanel`).
+//! of truth (see `on_close_panel`).
 //!
 //! [`Workspace`]: crate::workspace::Workspace
 
 use perspective_js::utils::*;
 use wasm_bindgen::JsValue;
-use yew::prelude::*;
 
-use super::PerspectiveViewer;
-use super::msg::PerspectiveViewerMsg::*;
-use super::wiring::{
-    clear_active_callbacks, create_active_subscriptions, inject_active_callbacks,
-    subscribe_panel_status, subscribe_panel_titles,
-};
+use super::{Context, PerspectiveViewer};
 use crate::config::{DecodeConfig, SettingsUpdate, ViewerConfigInitial};
 use crate::derived::suggest_name;
 use crate::queries::*;
-use crate::renderer::Renderer;
 use crate::session::*;
 use crate::tasks::*;
 use crate::utils::{Completion, PtrEqRc, spawn_owned};
 use crate::workspace::{Panel, PanelId};
 
 impl PerspectiveViewer {
-    fn resubscribe_panels(&mut self, ctx: &Context<Self>) {
-        self._title_subscriptions = subscribe_panel_titles(ctx);
-        self._status_subscriptions = subscribe_panel_status(ctx);
-        self.workspace_status = workspace_status(&ctx.props().workspace);
-    }
-
-    pub(super) fn on_layout_changed(&mut self, ctx: &Context<Self>) -> bool {
-        self.resubscribe_panels(ctx);
+    pub(super) fn on_layout_changed(&mut self, ctx: &Context) -> bool {
         self.resync_active(ctx);
         true
     }
 
-    /// Level-triggered binding sync: re-point the root's engine bindings at
-    /// the model's *current* active panel (or the detached empty engines at
-    /// zero panels) when they differ, by `Rc` identity. Catches model-side
-    /// activations that never dispatch `SetActivePanel`.
-    fn resync_active(&mut self, ctx: &Context<Self>) -> bool {
+    /// Bind the settings panel and the status bar to the workspace's active
+    /// panel, or to the detached empty engines where there is none, with its
+    /// stores written first, and say whether that changed them.
+    fn resync_active(&mut self, ctx: &Context) -> bool {
         let session = ctx
             .props()
             .workspace
             .active_session()
             .unwrap_or_else(|| self.empty_session.clone());
+
         let renderer = ctx
             .props()
             .workspace
             .active_renderer()
             .unwrap_or_else(|| self.empty_renderer.clone());
 
-        if session == self.active_session && renderer == self.active_renderer {
+        if session == self.shown_session && renderer == self.shown_renderer {
             false
         } else {
-            self.retarget_active(ctx, session, renderer);
+            session.publish();
+            renderer.publish();
+            self.shown_session = session;
+            self.shown_renderer = renderer;
             true
         }
     }
 
     pub(super) fn on_set_active_panel(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         id: String,
         completion: Option<Completion>,
     ) -> bool {
@@ -94,28 +83,13 @@ impl PerspectiveViewer {
 
             resynced
         } else {
-            let new_session = ctx
-                .props()
-                .workspace
-                .active_session()
-                .unwrap_or_else(|| self.empty_session.clone());
-
-            let new_renderer = ctx
-                .props()
-                .workspace
-                .active_renderer()
-                .unwrap_or_else(|| self.empty_renderer.clone());
-
-            self.retarget_active(ctx, new_session, new_renderer);
+            self.resync_active(ctx);
             let mut nudges = Vec::new();
             for pid in prev.iter().chain(std::iter::once(&id)) {
                 if let Some(panel) = ctx.props().workspace.panel(pid)
                     && panel.renderer.is_plugin_activated().unwrap_or(false)
                 {
-                    nudges.push(activation_render(
-                        panel.session.clone(),
-                        panel.renderer.clone(),
-                    ));
+                    nudges.push(activation_render(panel.session.clone(), panel.renderer));
                 }
             }
 
@@ -142,15 +116,14 @@ impl PerspectiveViewer {
     /// wholesale), activate the restored panel, and re-render — `MainPanel`'s
     /// `rendered` pass applies the staged layout and mounts every cell in
     /// this one commit.
-    pub(super) fn on_commit_workspace_restore(&mut self, ctx: &Context<Self>, id: String) -> bool {
-        self.resubscribe_panels(ctx);
+    pub(super) fn on_commit_workspace_restore(&mut self, ctx: &Context, id: String) -> bool {
         self.on_set_active_panel(ctx, id, None);
         true
     }
 
     /// Remove `id` from the workspace and return the detached [`Panel`] with
     /// its engines still alive, or `None` for an unknown id.
-    fn detach_panel(&mut self, ctx: &Context<Self>, id: &PanelId) -> Option<Panel> {
+    fn detach_panel(&mut self, ctx: &Context, id: &PanelId) -> Option<Panel> {
         let was_active = ctx.props().workspace.active_id().as_ref() == Some(id);
         if was_active {
             ctx.props().presentation.set_open_column_settings(None);
@@ -162,27 +135,16 @@ impl PerspectiveViewer {
                 ctx.props().workspace.set_active(next);
             }
 
-            let new_session = ctx
-                .props()
-                .workspace
-                .active_session()
-                .unwrap_or_else(|| self.empty_session.clone());
-            let new_renderer = ctx
-                .props()
-                .workspace
-                .active_renderer()
-                .unwrap_or_else(|| self.empty_renderer.clone());
-            self.retarget_active(ctx, new_session, new_renderer);
+            self.resync_active(ctx);
         }
 
         apply_global_filters(&ctx.props().workspace);
-        self.resubscribe_panels(ctx);
         Some(removed)
     }
 
     pub(super) fn on_close_panel(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         id: String,
         completion: Option<Completion>,
     ) -> bool {
@@ -203,7 +165,7 @@ impl PerspectiveViewer {
         true
     }
 
-    pub(super) fn on_panel_closed(&mut self, ctx: &Context<Self>, id: String) -> bool {
+    pub(super) fn on_panel_closed(&mut self, ctx: &Context, id: String) -> bool {
         let id = PanelId::from(id);
         if let Some(panel) = ctx.props().workspace.take_closing(&id) {
             let eject = eject_panel(panel, Disposal::Reject);
@@ -227,23 +189,22 @@ impl PerspectiveViewer {
     }
 
     /// Close the settings sidebar once the last panel's close has committed.
-    fn close_settings_if_empty(&self, ctx: &Context<Self>) {
+    fn close_settings_if_empty(&self, ctx: &Context) {
         if ctx.props().workspace.is_empty_stage() && ctx.props().presentation.is_settings_open() {
-            ctx.link().send_message(ToggleSettingsInit(
-                Some(SettingsUpdate::Update(false)),
-                true,
-                None,
-            ));
+            ctx.link()
+                .toggle_settings(Some(SettingsUpdate::Update(false)), true, None);
         }
     }
 
-    pub(super) fn on_duplicate_panel(&mut self, ctx: &Context<Self>, id: String) -> bool {
+    pub(super) fn on_duplicate_panel(&mut self, ctx: &Context, id: String) -> bool {
         if let Some(panel) = ctx.props().workspace.panel(&PanelId::from(id)) {
             let elem = ctx.props().elem.clone();
             let presentation = ctx.props().presentation.clone();
             let workspace = ctx.props().workspace.clone();
-            let notify = ctx.link().callback(|_: ()| LayoutChanged);
-            let activate = ctx.link().callback(|id| SetActivePanel(id, None));
+            let notify = ctx.link().callback(|link, ()| link.layout_changed());
+            let activate = ctx
+                .link()
+                .callback(|link, id| link.set_active_panel(id, None));
             let effect = workspace.effects().guard();
             ApiFuture::spawn(async move {
                 let _effect = effect;
@@ -284,7 +245,7 @@ impl PerspectiveViewer {
         false
     }
 
-    pub(super) fn on_derive_panel(&mut self, ctx: &Context<Self>, id: String) -> bool {
+    pub(super) fn on_derive_panel(&mut self, ctx: &Context, id: String) -> bool {
         if let Some(panel) = ctx.props().workspace.panel(&PanelId::from(id)) {
             let presentation = ctx.props().presentation.clone();
             let workspace = ctx.props().workspace.clone();
@@ -309,7 +270,7 @@ impl PerspectiveViewer {
         false
     }
 
-    pub(super) fn on_new_panel(&mut self, ctx: &Context<Self>, id: String) -> bool {
+    pub(super) fn on_new_panel(&mut self, ctx: &Context, id: String) -> bool {
         if let Some(panel) = ctx.props().workspace.panel(&PanelId::from(id)) {
             let Some(table_name) = panel.session.get_table().map(|t| t.get_name().to_owned())
             else {
@@ -320,8 +281,10 @@ impl PerspectiveViewer {
             let elem = ctx.props().elem.clone();
             let presentation = ctx.props().presentation.clone();
             let workspace = ctx.props().workspace.clone();
-            let notify = ctx.link().callback(|_: ()| LayoutChanged);
-            let activate = ctx.link().callback(|id| SetActivePanel(id, None));
+            let notify = ctx.link().callback(|link, ()| link.layout_changed());
+            let activate = ctx
+                .link()
+                .callback(|link, id| link.set_active_panel(id, None));
             let effect = workspace.effects().guard();
             ApiFuture::spawn(async move {
                 let _effect = effect;
@@ -345,12 +308,12 @@ impl PerspectiveViewer {
         false
     }
 
-    /// `NewPanelFrom` — the context menu's "New" sub-menu: a fresh
+    /// The context menu's "New" sub-menu: a fresh
     /// (default-config) panel bound to the named `Table` on the named
     /// `Client`, resolved from the `Workspace` loaded-clients registry.
     pub(super) fn on_new_panel_from(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         client_name: String,
         table: String,
     ) -> bool {
@@ -368,8 +331,10 @@ impl PerspectiveViewer {
         let elem = ctx.props().elem.clone();
         let presentation = ctx.props().presentation.clone();
         let workspace = ctx.props().workspace.clone();
-        let notify = ctx.link().callback(|_: ()| LayoutChanged);
-        let activate = ctx.link().callback(|id| SetActivePanel(id, None));
+        let notify = ctx.link().callback(|link, ()| link.layout_changed());
+        let activate = ctx
+            .link()
+            .callback(|link, id| link.set_active_panel(id, None));
         let effect = workspace.effects().guard();
         ApiFuture::spawn(async move {
             let _effect = effect;
@@ -393,19 +358,5 @@ impl PerspectiveViewer {
         });
 
         false
-    }
-
-    /// Re-point the root's per-active engine wiring + snapshots from the
-    /// current active panel to a new one: clear the old panel's direct
-    /// callbacks, set up the new panel's callbacks + subscriptions, and
-    /// refresh the snapshots.
-    fn retarget_active(&mut self, ctx: &Context<Self>, session: Session, renderer: Renderer) {
-        clear_active_callbacks(&self.active_session, &self.active_renderer);
-        inject_active_callbacks(ctx, &session, &renderer);
-        self._active_subscriptions = create_active_subscriptions(ctx, &session, &renderer);
-        session.store().swap(session.to_props());
-        renderer.store().swap(renderer.to_props());
-        self.active_session = session;
-        self.active_renderer = renderer;
     }
 }

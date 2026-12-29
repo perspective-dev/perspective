@@ -13,42 +13,45 @@
 use std::cell::{Ref, RefCell, RefMut};
 use std::rc::Rc;
 
-use yew::{AppHandle, Component};
+use crate::components::viewer::{Link, PerspectiveViewer, PerspectiveViewerProps};
 
-#[derive(Default)]
-pub struct Root<T: Component>(Rc<RefCell<Option<AppHandle<T>>>>);
+/// The mounted view of a `<perspective-viewer>`, which is unmounted when
+/// dropped.
+pub struct Mounted {
+    _root: perspective_ui::Root,
+    link: Link,
+}
 
-impl<T: Component> Clone for Root<T> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
+impl Mounted {
+    /// What runs the root's handlers.
+    pub fn link(&self) -> &Link {
+        &self.link
     }
 }
 
-impl<T: Component> PartialEq for Root<T> {
-    fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
-    }
-}
+/// The view of a `<perspective-viewer>`, which is `None` once the element is
+/// deleted.
+#[derive(Clone)]
+pub struct Root(Rc<RefCell<Option<Mounted>>>);
 
 // We want to use libraries that are designed to require thread-safety, in the
 // JavaScript environment that (currently) does not allow threads. If we were
 // to implement a threaded build, we'd need to replace with true
 // synchronization.
-unsafe impl<T: Component> Send for Root<T> {}
-unsafe impl<T: Component> Sync for Root<T> {}
+unsafe impl Send for Root {}
+unsafe impl Sync for Root {}
 
-impl<T: Component> Root<T> {
-    pub fn new(shadow_root: web_sys::Element, props: T::Properties) -> Self {
-        Self(Rc::new(RefCell::new(Some(
-            yew::Renderer::with_root_and_props(shadow_root, props).render(),
-        ))))
+impl Root {
+    pub fn new(shadow_root: web_sys::Element, props: PerspectiveViewerProps) -> Self {
+        let (root, link) = PerspectiveViewer::mount(&shadow_root, props);
+        Self(Rc::new(RefCell::new(Some(Mounted { _root: root, link }))))
     }
 
-    pub fn borrow(&self) -> Ref<'_, Option<AppHandle<T>>> {
+    pub fn borrow(&self) -> Ref<'_, Option<Mounted>> {
         self.0.borrow()
     }
 
-    pub fn borrow_mut(&self) -> RefMut<'_, Option<AppHandle<T>>> {
+    pub fn borrow_mut(&self) -> RefMut<'_, Option<Mounted>> {
         self.0.borrow_mut()
     }
 }

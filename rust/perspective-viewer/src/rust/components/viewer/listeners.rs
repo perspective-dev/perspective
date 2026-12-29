@@ -20,10 +20,9 @@ use perspective_js::utils::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{FocusEvent, KeyboardEvent};
-use yew::prelude::*;
 
-use super::PerspectiveViewer;
-use super::msg::{MasterSelection, PerspectiveViewerMsg};
+use super::Context;
+use super::msg::MasterSelection;
 
 /// Window listeners that toggle the `.shift-active` class on the host element
 /// while the Shift key is held, making Shift-modified affordances (e.g.
@@ -93,15 +92,13 @@ pub(super) fn install_shift_listeners(elem: web_sys::HtmlElement) -> ShiftListen
 
 /// The `perspective-global-filter` host listener (master/detail): routes a
 /// master panel's selection state to
-/// [`PerspectiveViewerMsg::MasterContribution`] — `selected: true` REPLACES
+/// `on_master_contribution` call — `selected: true` REPLACES
 /// the panel's contribution with the event's filters, `selected: false`
 /// clears it. Kept alive on the root; attached once in `rendered`.
-pub(super) fn global_filter_listener(
-    ctx: &Context<PerspectiveViewer>,
-) -> Closure<dyn FnMut(web_sys::Event)> {
+pub(super) fn global_filter_listener(ctx: &Context) -> Closure<dyn FnMut(web_sys::Event)> {
     let cb = ctx
         .link()
-        .callback(|(panel, selection)| PerspectiveViewerMsg::MasterContribution(panel, selection));
+        .callback(|link, (panel, selection)| link.master_contribution(panel, selection));
 
     Closure::wrap(Box::new(move |event: web_sys::Event| {
         // `PerspectiveSelectDetail` exposes `selected`/`insertFilters` as
@@ -156,17 +153,15 @@ pub(super) fn global_filter_listener(
 /// The `perspective-click` host listener: a click on a MASTER panel is a
 /// selection too (chart bars, flat datagrids — plugins whose click carries
 /// the clicked datum but which have no select mode), routed as an
-/// always-`Some` [`PerspectiveViewerMsg::MasterContribution`]. Clicks have no
+/// always-`Some` `on_master_contribution` call. Clicks have no
 /// deselect arm — deselection arrives via the `perspective-global-filter`
 /// listener or the bar's chip ×. Non-master panels' clicks are dropped by the
 /// handler's `is_master` guard, and the datagrid suppresses clicks entirely
 /// in its row-select mode so a select/deselect never races a click echo.
-pub(super) fn master_click_listener(
-    ctx: &Context<PerspectiveViewer>,
-) -> Closure<dyn FnMut(web_sys::Event)> {
+pub(super) fn master_click_listener(ctx: &Context) -> Closure<dyn FnMut(web_sys::Event)> {
     let cb = ctx
         .link()
-        .callback(|(panel, selection)| PerspectiveViewerMsg::MasterContribution(panel, selection));
+        .callback(|link, (panel, selection)| link.master_contribution(panel, selection));
 
     Closure::wrap(Box::new(move |event: web_sys::Event| {
         #[derive(serde::Deserialize)]

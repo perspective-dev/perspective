@@ -10,29 +10,33 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+//! The command-item list of a context menu.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use perspective_ui::{ListenOptions, NodeRef, Scope, Value, View, after_commit, component, html};
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::*;
 use web_sys::{Element, Event, HtmlElement, MouseEvent, Node, ShadowRoot};
-use yew::prelude::*;
 
 use crate::utils::{Bounds, ModalSide, apply_placement};
 
 /// A single command row in a `ContextMenu`.
-#[derive(Clone, PartialEq)]
-pub struct ContextMenuItem {
+#[derive(Clone)]
+pub struct MenuItem {
     pub label: String,
-    pub on_select: Callback<()>,
+    pub on_select: Rc<dyn Fn()>,
     pub disabled: bool,
 
     /// Tooltip text, when the command declares one.
     pub title: Option<String>,
 }
 
-/// A row in a `ContextMenu`: a plain command `ContextMenuItem`, a
-/// non-interactive group label, or a row with a hover-opened sub-menu flyout.
-#[derive(Clone, PartialEq)]
-pub enum ContextMenuEntry {
-    Item(ContextMenuItem),
+/// A row in a `ContextMenu`: a plain command, a non-interactive group label, or
+/// a row with a hover-opened sub-menu flyout.
+#[derive(Clone)]
+pub enum MenuEntry {
+    Item(MenuItem),
     Header(String),
 
     /// A rule dividing two sections of the menu.
@@ -40,127 +44,86 @@ pub enum ContextMenuEntry {
 
     /// Arbitrary content rendered in place, whose own handlers must close
     /// the menu.
-    Custom(Html),
+    Custom(Rc<dyn Fn() -> View>),
     Submenu {
         label: String,
-
-        on_select: Option<Callback<()>>,
-        entries: Vec<ContextMenuEntry>,
+        on_select: Option<Rc<dyn Fn()>>,
+        entries: Rc<Vec<MenuEntry>>,
     },
 }
 
-#[derive(Properties, PartialEq)]
-pub struct ContextMenuProps {
-    pub entries: Vec<ContextMenuEntry>,
-
-    #[prop_or_default]
-    pub on_close: Callback<()>,
-}
-
-/// The command-item list of a panel context menu.
-pub struct ContextMenu;
-
-impl Component for ContextMenu {
-    type Message = ();
-    type Properties = ContextMenuProps;
-
-    fn create(_ctx: &Context<Self>) -> Self {
-        Self
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let props = ctx.props();
-        let entries = props
-            .entries
-            .iter()
-            .map(|entry| render_entry(entry, &props.on_close));
-
-        html! { <div class="context-menu">{ for entries }</div> }
+#[component]
+pub fn ContextMenu(entries: Rc<Vec<MenuEntry>>, on_close: Rc<dyn Fn()>) -> View {
+    html! {
+        <div class="context-menu">
+            for i in 0..entries.len() {
+                {..render_entry(&entries[i], &on_close)}
+            }
+        </div>
     }
 }
 
-fn render_entry(entry: &ContextMenuEntry, on_close: &Callback<()>) -> Html {
+fn render_entry(entry: &MenuEntry, on_close: &Rc<dyn Fn()>) -> View {
     match entry {
-        ContextMenuEntry::Item(item) => {
-            let disabled = item.disabled;
-            let onclick = {
-                let on_select = item.on_select.clone();
-                let on_close = on_close.clone();
-                Callback::from(move |e: MouseEvent| {
-                    e.stop_propagation();
-                    if !disabled {
-                        on_select.emit(());
-                        on_close.emit(());
-                    }
-                })
+        MenuEntry::Item(item) => {
+            let MenuItem {
+                label,
+                on_select,
+                disabled,
+                title,
+            } = item.clone();
+
+            let on_close = on_close.clone();
+            let label_title = title.is_none().then(|| label.clone());
+            let class = if disabled {
+                "context-menu-item disabled"
+            } else {
+                "context-menu-item"
             };
 
-            let mut class = classes!("context-menu-item");
-            if disabled {
-                class.push("disabled");
-            }
-
-            let title = item.title.clone();
-            let label_title = title.is_none().then(|| item.label.clone());
             html! {
-                <span {class} {onclick} {title}>
-                    <span class="context-menu-label" title={label_title}>
-                        { item.label.clone() }
+                <span
+                    onclick={move |event: MouseEvent| {
+                        event.stop_propagation();
+                        if !disabled {
+                            on_select();
+                            on_close();
+                        }
+                    }}
+                    title={title.clone()}
+                    class={class}
+                >
+                    <span title={label_title.clone()} class={"context-menu-label"}>
+                        { label.clone() }
                     </span>
                 </span>
             }
         },
-        ContextMenuEntry::Header(label) => {
+        MenuEntry::Header(label) => {
+            let label = label.clone();
             html! { <span class="context-menu-header">{ label.clone() }</span> }
         },
-        ContextMenuEntry::Separator => {
-            html! { <span class="context-menu-separator" /> }
-        },
-        ContextMenuEntry::Custom(content) => content.clone(),
-        ContextMenuEntry::Submenu {
+        MenuEntry::Separator => html! { <span class="context-menu-separator" /> },
+        MenuEntry::Custom(content) => content(),
+        MenuEntry::Submenu {
             label,
             on_select,
             entries,
         } => {
+            let label = label.clone();
+            let on_select = on_select.clone();
+            let entries = entries.clone();
+            let on_close = on_close.clone();
             html! {
                 <Submenu
-                    label={label.clone()}
-                    on_select={on_select.clone()}
-                    entries={entries.clone()}
+                    label={label}
+                    on_select?={on_select.clone()}
+                    entries={entries}
                     on_close={on_close.clone()}
                 />
             }
         },
     }
-}
-
-#[derive(Properties, PartialEq)]
-pub struct SubmenuProps {
-    pub label: String,
-    pub on_select: Option<Callback<()>>,
-    pub entries: Vec<ContextMenuEntry>,
-    pub on_close: Callback<()>,
-}
-
-pub enum SubmenuMsg {
-    Enter,
-    Leave,
-}
-
-/// A hover-opened flyout row placed beside its row inside the viewport,
-/// tracked through the bubbling `mouseover`/`mouseout` pair because Chrome
-/// withholds `mouseenter` from listeners on a shadow root.
-pub struct Submenu {
-    flyout: NodeRef,
-    open: bool,
-
-    /// Re-places the open flyout when the menu its row belongs to scrolls.
-    scroll: Option<ScrollWatch>,
-}
-
-struct ScrollWatch {
-    menu: Element,
-    listener: Closure<dyn FnMut(Event)>,
 }
 
 fn place_flyout(flyout: &NodeRef) -> Option<()> {
@@ -179,114 +142,109 @@ fn scrolling_menu(flyout: &NodeRef) -> Option<Element> {
     }
 }
 
-impl Submenu {
-    fn watch_scroll(&mut self) {
-        if self.scroll.is_none()
-            && let Some(menu) = scrolling_menu(&self.flyout)
-        {
-            let flyout = self.flyout.clone();
-            let listener = Closure::wrap(Box::new(move |_: Event| {
-                place_flyout(&flyout);
-            }) as Box<dyn FnMut(Event)>);
-
-            let _ =
-                menu.add_event_listener_with_callback("scroll", listener.as_ref().unchecked_ref());
-
-            self.scroll = Some(ScrollWatch { menu, listener });
-        }
-    }
-
-    fn unwatch_scroll(&mut self) {
-        if let Some(ScrollWatch { menu, listener }) = self.scroll.take() {
-            let _ = menu
-                .remove_event_listener_with_callback("scroll", listener.as_ref().unchecked_ref());
-        }
-    }
+pub enum SubmenuMsg {
+    Enter,
+    Leave,
 }
 
-impl Component for Submenu {
-    type Message = SubmenuMsg;
-    type Properties = SubmenuProps;
-
-    fn create(_ctx: &Context<Self>) -> Self {
-        Self {
-            flyout: NodeRef::default(),
-            open: false,
-            scroll: None,
-        }
-    }
-
-    fn update(&mut self, _ctx: &Context<Self>, msg: Self::Message) -> bool {
-        match msg {
+/// A hover-opened flyout row placed beside its row inside the viewport,
+/// tracked through the bubbling `mouseover`/`mouseout` pair because Chrome
+/// withholds `mouseenter` from listeners on a shadow root.
+#[component]
+fn Submenu(
+    label: String,
+    on_select: Option<Rc<dyn Fn()>>,
+    entries: Rc<Vec<MenuEntry>>,
+    on_close: Rc<dyn Fn()>,
+) -> View {
+    let scope = Scope::current();
+    let flyout = NodeRef::default();
+    let (open, link) = scope.reducer(Value(false), {
+        let flyout = flyout.clone();
+        let watch: RefCell<Option<Scope>> = RefCell::default();
+        let scope = scope.child();
+        move |open: &Value<bool>, msg, _| match msg {
             SubmenuMsg::Enter => {
-                let changed = !self.open;
-                self.open = true;
-                changed
+                if !open.0 {
+                    if watch.borrow().is_none()
+                        && let Some(menu) = scrolling_menu(&flyout)
+                    {
+                        let child = scope.child();
+                        child.listen_on(&menu, "scroll", ListenOptions::default(), {
+                            let flyout = flyout.clone();
+                            move |_: Event| {
+                                place_flyout(&flyout);
+                            }
+                        });
+
+                        *watch.borrow_mut() = Some(child);
+                    }
+
+                    let flyout = flyout.clone();
+                    after_commit(move || {
+                        place_flyout(&flyout);
+                    });
+                }
+
+                Value(true)
             },
             SubmenuMsg::Leave => {
-                let changed = self.open;
-                self.open = false;
-                self.unwatch_scroll();
-                changed
+                let released = watch.borrow_mut().take();
+                drop(released);
+                Value(false)
             },
         }
-    }
+    });
 
-    fn rendered(&mut self, _ctx: &Context<Self>, _first_render: bool) {
-        if self.open {
-            place_flyout(&self.flyout);
-            self.watch_scroll();
-        }
-    }
-
-    fn destroy(&mut self, _ctx: &Context<Self>) {
-        self.unwatch_scroll();
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let props = ctx.props();
-        let onclick = {
-            let on_select = props.on_select.clone();
-            let on_close = props.on_close.clone();
-            Callback::from(move |e: MouseEvent| {
-                e.stop_propagation();
-                if let Some(on_select) = &on_select {
-                    on_select.emit(());
-                    on_close.emit(());
-                }
-            })
-        };
-
-        let onmouseover = ctx.link().callback(|_: MouseEvent| SubmenuMsg::Enter);
-        let onmouseout = ctx.link().batch_callback({
-            let flyout = self.flyout.clone();
-            move |event: MouseEvent| {
-                let item = flyout.cast::<HtmlElement>()?.parent_element()?;
-                let related = event
-                    .related_target()
-                    .and_then(|target| target.dyn_into::<Node>().ok());
-
-                let stays = related.is_some_and(|node| item.contains(Some(&node)));
-                (!stays).then_some(SubmenuMsg::Leave)
+    let onclick = {
+        let on_close = on_close.clone();
+        move |event: MouseEvent| {
+            event.stop_propagation();
+            if let Some(on_select) = &on_select {
+                on_select();
+                on_close();
             }
-        });
-        let mut class = classes!("context-menu", "context-menu-submenu");
-        if self.open {
-            class.push("open");
         }
+    };
 
-        let children = props
-            .entries
-            .iter()
-            .map(|entry| render_entry(entry, &props.on_close));
+    let onmouseover = {
+        let link = link.clone();
+        move |_: MouseEvent| link.send(SubmenuMsg::Enter)
+    };
 
-        html! {
-            <span class="context-menu-item has-submenu" {onclick} {onmouseover} {onmouseout}>
-                <span class="context-menu-label" title={props.label.clone()}>
-                    { props.label.clone() }
-                </span>
-                <div {class} ref={self.flyout.clone()}>{ for children }</div>
-            </span>
+    let onmouseout = {
+        let flyout = flyout.clone();
+        move |event: MouseEvent| {
+            let Some(item) = flyout
+                .cast::<HtmlElement>()
+                .and_then(|x| x.parent_element())
+            else {
+                return;
+            };
+
+            let related = event
+                .related_target()
+                .and_then(|target| target.dyn_into::<Node>().ok());
+
+            if !related.is_some_and(|node| item.contains(Some(&node))) {
+                link.send(SubmenuMsg::Leave);
+            }
         }
+    };
+
+    html! {
+        <span
+            onclick={onclick}
+            onmouseover={onmouseover}
+            onmouseout={onmouseout}
+            class="context-menu-item has-submenu"
+        >
+            <span title={label.clone()} class={"context-menu-label"}>{ label.clone() }</span>
+            <div ref={flyout} class="context-menu context-menu-submenu" class:open={open.value()}>
+                for i in 0..entries.len() {
+                    {..render_entry(&entries[i], &on_close)}
+                }
+            </div>
+        </span>
     }
 }

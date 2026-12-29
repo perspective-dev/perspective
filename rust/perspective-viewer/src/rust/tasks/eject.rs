@@ -13,7 +13,6 @@
 use futures::future::join_all;
 use perspective_client::clone;
 use perspective_js::utils::{ApiError, ApiResult};
-use yew::Component;
 
 use crate::ApiFuture;
 use crate::root::Root;
@@ -22,10 +21,10 @@ use crate::workspace::Workspace;
 
 /// Tear down the entire viewer: dispose EVERY panel's engines (emit
 /// `table_unloaded`, destroy the renderer under its own draw lock, eject the
-/// session), then drop the Yew root once. Fans out over all panels — not just
+/// session), then drop the root once. Fans out over all panels — not just
 /// the seed — so panels added via `addPanel` or `restoreWorkspace` don't
 /// leak their `View`/`Table` + plugin when the element is deleted or ejected.
-pub fn delete_all<T: Component>(workspace: &Workspace, root: &Root<T>) -> ApiFuture<()> {
+pub fn delete_all(workspace: &Workspace, root: &Root) -> ApiFuture<()> {
     clone!(workspace, root);
     let turn = workspace.turn(true);
     ApiFuture::new(async move {
@@ -49,12 +48,12 @@ pub fn delete_all<T: Component>(workspace: &Workspace, root: &Root<T>) -> ApiFut
         // concurrently. `renderer.delete()` must hold the draw lock (it runs
         // `plugin.delete()` synchronously), hence the per-panel `with_lock`.
         // BEST-EFFORT teardown: attempt EVERY panel and ALWAYS destroy the
-        // Yew root, then report the first error. Aborting on the first
+        // root, then report the first error. Aborting on the first
         // failed panel (the previous behavior) leaked the root and every
         // remaining panel's `View`/plugin.
         let results = join_all(panels.iter().map(|panel| {
             clone!(panel.session, panel.renderer);
-            session.table_unloaded.emit(false);
+            session.published(|| session.table_unloaded.emit(false));
             let was_errored = session.is_errored();
             renderer.clone().with_lock(async move {
                 renderer.delete()?;
@@ -75,14 +74,14 @@ pub fn delete_all<T: Component>(workspace: &Workspace, root: &Root<T>) -> ApiFut
         }))
         .await;
 
-        // Drop the Yew root once, after every panel's teardown was
+        // Drop the root once, after every panel's teardown was
         // attempted — UNCONDITIONALLY, before error propagation, so a failed
         // panel can't leak it.
         let root_result = root
             .borrow_mut()
             .take()
             .ok_or_else(|| ApiError::from("Already deleted"))
-            .map(|x| x.destroy());
+            .map(drop);
 
         results.into_iter().collect::<ApiResult<Vec<_>>>()?;
         root_result?;

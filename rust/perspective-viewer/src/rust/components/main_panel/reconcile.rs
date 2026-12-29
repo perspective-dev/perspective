@@ -18,9 +18,8 @@
 
 use perspective_js::utils::JsValueSerdeExt;
 use wasm_bindgen::prelude::*;
-use yew::prelude::*;
 
-use super::MainPanel;
+use super::{Context, MainPanel};
 use crate::js::{Layout, LayoutExt, Orientation, RegularLayout};
 use crate::workspace::PanelId;
 
@@ -41,7 +40,7 @@ const LAYOUT_PHYSICS: LayoutPhysics = LayoutPhysics {
 };
 
 impl MainPanel {
-    pub(super) fn size_staging_wrappers(&self, ctx: &Context<Self>) {
+    pub(super) fn size_staging_wrappers(&self, ctx: &Context) {
         let Some(root) = self.main_panel_ref.cast::<web_sys::Element>() else {
             return;
         };
@@ -99,7 +98,7 @@ impl MainPanel {
 
     /// The frame chrome around a placed, visible plugin, measured from the
     /// first such panel.
-    fn placed_chrome(&self, ctx: &Context<Self>, layout: &RegularLayout) -> Option<(f64, f64)> {
+    fn placed_chrome(&self, ctx: &Context, layout: &RegularLayout) -> Option<(f64, f64)> {
         let layout_el: &web_sys::Element = layout.unchecked_ref();
         self.inserted.iter().find_map(|name| {
             let panel = ctx.props().workspace.panel(&PanelId::from(name.as_str()))?;
@@ -122,18 +121,14 @@ impl MainPanel {
     }
 
     /// Reconcile the `<regular-layout>` grid against the live `Workspace`
-    /// panel set, never the `panel_ids` props snapshot, because Yew's
-    /// scheduler yield can run this hook after a `restoreWorkspace` staged a
-    /// layout the snapshot predates: `insertPanel` newly-rendered cells
-    /// (flipping each from `display:none` to a visible grid cell) and
-    /// `removePanel` cells whose panels are gone.
-    pub(super) fn reconcile(&mut self, ctx: &Context<Self>) {
+    /// panel set, never the `panel_ids` props snapshot, because this can run
+    /// after a `restoreWorkspace` staged a layout the snapshot predates:
+    /// `insertPanel` newly-rendered cells (flipping each from `display:none`
+    /// to a visible grid cell) and `removePanel` cells whose panels are gone.
+    pub(super) fn reconcile(&mut self, ctx: &Context) {
         let el = self.layout.clone();
-        if self.listener_target.as_ref() != Some(&el) {
-            if self.listener_target.is_some() {
-                self.inserted.clear();
-            }
-
+        if !self.is_listening {
+            self.is_listening = true;
             let _ = el.add_event_listener_with_callback(
                 RegularLayout::UPDATE_EVENT,
                 self._layout_update_listener.as_ref().unchecked_ref(),
@@ -158,8 +153,6 @@ impl MainPanel {
                 el.unchecked_ref::<RegularLayout>()
                     .restore_physics(&physics);
             }
-
-            self.listener_target = Some(el.clone());
         }
 
         let layout: RegularLayout = el.unchecked_into();

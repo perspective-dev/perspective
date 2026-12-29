@@ -48,7 +48,7 @@ pub(crate) fn redeliver_plugin_config(session: &Session, renderer: &Renderer) {
                             deliver_config_defaults(&session, &renderer).await?;
                         }
 
-                        renderer.config_defaults_changed.emit(());
+                        renderer.published(|| renderer.config_defaults_changed.emit(()));
                         Ok(())
                     }
                     .boxed_local(),

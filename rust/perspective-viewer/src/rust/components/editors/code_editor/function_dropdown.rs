@@ -10,65 +10,65 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use std::cell::RefCell;
+//! The function-name completion list of the code editor.
+
 use std::rc::Rc;
 
 use perspective_client::config::{COMPLETIONS, CompletionItemSuggestion};
-use perspective_js::utils::ApiResult;
-use web_sys::*;
-use yew::html::ImplicitClone;
-use yew::prelude::*;
+use perspective_ui::{Scope, State, Store, Value, View, component, html, untracked};
+use web_sys::{HtmlElement, MouseEvent};
 
 use crate::components::style::StyleSurface;
-use crate::ui::PortalModal;
-use crate::utils::*;
+use crate::ui::modal::Modal;
 
-#[derive(Default)]
-struct FunctionDropDownState {
-    values: Vec<CompletionItemSuggestion>,
-    selected: usize,
-    target: Option<HtmlElement>,
+/// The list's state, shared by the editor which drives it and the modal which
+/// shows it.
+#[derive(Clone)]
+pub struct FunctionDropDown {
+    values: State<Rc<Vec<CompletionItemSuggestion>>>,
+    selected: State<usize>,
+    target: State<Option<HtmlElement>>,
+
+    /// Where the target was when the list was last asked for.
+    at: State<(i32, i32)>,
 }
 
-#[derive(Clone, Default)]
-pub struct FunctionDropDownElement {
-    state: Rc<RefCell<FunctionDropDownState>>,
-    notify: Rc<PubSub<()>>,
-}
-
-impl PartialEq for FunctionDropDownElement {
-    fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.state, &other.state)
+impl Default for FunctionDropDown {
+    fn default() -> Self {
+        Self {
+            values: Store::new(Value(Rc::default())),
+            selected: Store::new(Value(0)),
+            target: Store::new(Value(None)),
+            at: Store::new(Value((0, 0))),
+        }
     }
 }
 
-impl ImplicitClone for FunctionDropDownElement {}
+impl FunctionDropDown {
+    pub fn autocomplete(&self, input: &str, target: HtmlElement) {
+        let values = filter_values(input);
+        untracked(|| {
+            if values.is_empty() {
+                self.hide();
+            } else {
+                if self.target.value().is_none() || *self.values.value() != values {
+                    self.selected.set(0);
+                }
 
-impl FunctionDropDownElement {
-    pub fn autocomplete(&self, input: String, target: HtmlElement) -> ApiResult<()> {
-        let values = filter_values(&input);
-        if values.is_empty() {
-            self.hide()?;
-        } else {
-            let mut s = self.state.borrow_mut();
-            if s.target.is_none() || s.values != values {
-                s.selected = 0;
+                let rect = target.get_bounding_client_rect();
+                self.at.set((rect.left() as i32, rect.top() as i32));
+                self.values.set(Rc::new(values));
+                self.target.set(Some(target));
             }
-
-            s.values = values;
-            s.target = Some(target);
-            drop(s);
-            self.notify.emit(());
-        }
-
-        Ok(())
+        });
     }
 
     /// The highlighted suggestion, if the list is open.
     pub fn selected(&self) -> Option<CompletionItemSuggestion> {
-        let state = self.state.borrow();
-        state.target.as_ref()?;
-        state.values.get(state.selected).copied()
+        untracked(|| {
+            self.target.value()?;
+            self.values.value().get(self.selected.value()).copied()
+        })
     }
 
     pub fn item_down(&self) {
@@ -80,127 +80,98 @@ impl FunctionDropDownElement {
     }
 
     fn step(&self, delta: isize) {
-        let mut state = self.state.borrow_mut();
-        let len = state.values.len() as isize;
-        if len > 0 {
-            state.selected = (state.selected as isize + delta).rem_euclid(len) as usize;
-        }
-
-        drop(state);
-        self.notify.emit(());
-    }
-
-    pub fn hide(&self) -> ApiResult<()> {
-        self.state.borrow_mut().target = None;
-        self.notify.emit(());
-        Ok(())
-    }
-}
-
-#[derive(Properties, PartialEq)]
-pub struct FunctionDropDownPortalProps {
-    pub element: FunctionDropDownElement,
-    pub on_select: Callback<CompletionItemSuggestion>,
-}
-
-pub struct FunctionDropDownPortal {
-    _sub: Subscription,
-}
-
-impl Component for FunctionDropDownPortal {
-    type Message = ();
-    type Properties = FunctionDropDownPortalProps;
-
-    fn create(ctx: &Context<Self>) -> Self {
-        let link = ctx.link().clone();
-        let sub = ctx
-            .props()
-            .element
-            .notify
-            .add_listener(move |()| link.send_message(()));
-        Self { _sub: sub }
-    }
-
-    fn update(&mut self, _ctx: &Context<Self>, _msg: ()) -> bool {
-        true
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let state = ctx.props().element.state.borrow();
-        let target = state.target.clone();
-        let on_close = {
-            let element = ctx.props().element.clone();
-            Callback::from(move |()| {
-                let _ = element.hide();
-            })
-        };
-
-        if target.is_some() {
-            let values = state.values.clone();
-            let selected = state.selected;
-            let on_select = ctx.props().on_select.clone();
-            drop(state);
-
-            html! {
-                <PortalModal
-                    tag_name="perspective-dropdown"
-                    sheet={StyleSurface::FunctionDropdown.sheet()}
-                    {target}
-                    own_focus=false
-                    {on_close}
-                >
-                    <FunctionDropDownView {values} {selected} {on_select} />
-                </PortalModal>
+        untracked(|| {
+            let len = self.values.value().len() as isize;
+            if len > 0 {
+                let next = (self.selected.value() as isize + delta).rem_euclid(len);
+                self.selected.set(next as usize);
             }
-        } else {
-            html! {}
-        }
+        });
+    }
+
+    pub fn hide(&self) {
+        self.target.set(None);
     }
 }
 
-#[derive(Properties, PartialEq)]
-struct FunctionDropDownViewProps {
-    values: Vec<CompletionItemSuggestion>,
-    selected: usize,
-    on_select: Callback<CompletionItemSuggestion>,
+#[component]
+pub fn FunctionDropDownModal(
+    element: FunctionDropDown,
+    on_select: Rc<dyn Fn(CompletionItemSuggestion)>,
+) -> View {
+    let scope = Scope::current();
+    scope.on_cleanup({
+        let element = element.clone();
+        move || element.hide()
+    });
+
+    let close: Rc<dyn Fn()> = Rc::new({
+        let element = element.clone();
+        move || element.hide()
+    });
+
+    let target = element.target.clone();
+    let values = element.values.clone();
+    let selected = element.selected.clone();
+    let at = element.at;
+    html! {
+        <Modal
+            tag="perspective-dropdown"
+            sheet={StyleSurface::FunctionDropdown.static_sheet()}
+            target={move || target.value()}
+            follow={
+                let values = values.clone();
+                let selected = selected.clone();
+                move || {
+                    values.value();
+                    selected.value();
+                    at.value();
+                }
+            }
+            own_focus={false}
+            on_close={close.clone()}
+        >
+            <FunctionDropDownList
+                values={values.clone()}
+                selected={selected.clone()}
+                on_select={on_select.clone()}
+            />
+        </Modal>
+    }
 }
 
-#[function_component]
-fn FunctionDropDownView(props: &FunctionDropDownViewProps) -> Html {
-    let body = html! {
-        if !props.values.is_empty() {
-            { for props.values
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, value)| {
-                        let click = props.on_select.reform({
-                            let value = *value;
-                            move |event: MouseEvent| {
-                                event.prevent_default();
-                                value
-                            }
-                        });
-
-                        html! {
-                            if idx == props.selected {
-                                <div onmousedown={click} class="selected">
-                                    <span style="font-weight:500">{ value.label }</span>
-                                    <br/>
-                                    <span style="padding-left:12px">{ value.documentation }</span>
-                                </div>
-                            } else {
-                                <div onmousedown={click}>
-                                    <span style="font-weight:500">{ value.label }</span>
-                                    <br/>
-                                    <span style="padding-left:12px">{ value.documentation }</span>
-                                </div>
-                            }
+#[component]
+fn FunctionDropDownList(
+    values: State<Rc<Vec<CompletionItemSuggestion>>>,
+    selected: State<usize>,
+    on_select: Rc<dyn Fn(CompletionItemSuggestion)>,
+) -> View {
+    html! {
+        for index in 0..values.value().len() {
+            <div
+                onmousedown={
+                    let values = values.clone();
+                    let on_select = on_select.clone();
+                    move |event: MouseEvent| {
+                        event.prevent_default();
+                        let value = untracked(|| values.value().get(index).copied());
+                        if let Some(value) = value {
+                            on_select(value);
                         }
-                    }) }
+                    }
+                }
+                class={(selected.value() == index).then_some("selected")}
+            >
+                <span style="font-weight:500">
+                    { values.value().get(index).map(|x| x.label) }
+                </span>
+                <br />
+                <span style="padding-left:12px">
+                    { values.value().get(index).map(|x| x.documentation) }
+                </span>
+            </div>
         }
-    };
-
-    html! { <>{ body }</> }
+    }
 }
 
 fn filter_values(input: &str) -> Vec<CompletionItemSuggestion> {

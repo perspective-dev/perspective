@@ -73,7 +73,7 @@ impl Renderer {
     fn capture_theme(&self, plugin: &JsPerspectiveViewerPlugin, theme: Option<String>) {
         *self.0.captured_theme.borrow_mut() = Some(PtrEqRc::new(theme));
         self.mirror_frame_background(plugin);
-        self.style_changed.emit(());
+        self.published(|| self.style_changed.emit(()));
     }
 
     /// Mirror the active plugin's background onto a `<regular-layout-frame>`
@@ -567,8 +567,8 @@ impl Renderer {
                 .await?;
 
         self.set_render_limits(Some(limits));
-        if !is_update && let Some(cb) = self.0.on_draw.borrow().as_ref() {
-            cb.emit(());
+        if !is_update {
+            self.published(|| self.0.drawn.emit(()));
         }
 
         let viewer_elem = self.0.borrow().viewer_elem.clone();

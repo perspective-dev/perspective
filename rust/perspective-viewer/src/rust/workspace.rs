@@ -24,6 +24,7 @@ use perspective_js::utils::{ApiError, ApiResult};
 
 use crate::config::{DerivedTableConfig, TableRef, UnknownKeys, ViewerConfig};
 use crate::derived::{DerivedRegistry, DerivedTable};
+use crate::queries::{WorkspaceStatus, workspace_status};
 use crate::renderer::Renderer;
 use crate::session::{OverlayClause, Session};
 use crate::tasks::WaitingRestore;
@@ -176,6 +177,38 @@ impl GlobalFilterSet {
         self.restored = filters;
         (true, owners)
     }
+}
+
+/// What components read of a [`Workspace`], which it writes whenever one of
+/// these changes.
+#[derive(Clone, Debug, Default, PartialEq, perspective_ui::Store)]
+pub struct WorkspaceProps {
+    /// The status of every panel and `Client`.
+    pub status: WorkspaceStatus,
+
+    /// The element-level global filters.
+    pub global_filters: Vec<Filter>,
+
+    /// Each panel's title, where it has one.
+    pub titles: Vec<(PanelId, Option<String>)>,
+
+    /// Every panel, placed or staged, in order.
+    pub panel_ids: Vec<PanelId>,
+
+    /// The active panel.
+    pub active: Option<PanelId>,
+
+    /// The panels which are masters.
+    pub masters: Vec<PanelId>,
+
+    /// How many panels are placed in the layout.
+    pub placed_count: usize,
+
+    /// Whether there is no panel and no `load()` in flight.
+    pub is_empty_stage: bool,
+
+    /// Whether a `Client` is loaded.
+    pub has_clients: bool,
 }
 
 /// A single, fully-independent viewer-like unit within a [`Workspace`].
@@ -458,6 +491,9 @@ struct WorkspaceData {
     /// Coalesced `layout_changed`/`active_changed`/`workspace_changed`
     /// delivery (see [`WorkspaceEmitter`]).
     emitter: WorkspaceEmitter,
+
+    /// The snapshot components read.
+    store: perspective_ui::Store<WorkspaceProps>,
 }
 
 impl Default for Workspace {
@@ -491,7 +527,46 @@ impl Workspace {
             emitter: WorkspaceEmitter::default(),
             stage_error: None,
             stage_error_changed: Rc::new(PubSub::default()),
+            store: Default::default(),
         })))
+    }
+
+    /// The snapshot of this workspace which components read.
+    pub fn store(&self) -> perspective_ui::Store<WorkspaceProps> {
+        self.0.borrow().store.clone()
+    }
+
+    /// Write this workspace's state to its store.
+    pub fn publish(&self) {
+        let titles = self
+            .panels()
+            .into_iter()
+            .map(|panel| {
+                let title = panel.session.get_title().filter(|x| !x.is_empty());
+                (panel.id, title)
+            })
+            .collect();
+
+        self.store().swap(WorkspaceProps {
+            status: workspace_status(self),
+            global_filters: self.global_filters(),
+            titles,
+            panel_ids: self.panel_ids(),
+            active: self.active_id(),
+            masters: self.masters(),
+            placed_count: self.placed_count(),
+            is_empty_stage: self.is_empty_stage(),
+            has_clients: !self.clients().is_empty(),
+        });
+    }
+
+    /// Write this workspace's state to its store and run `announce`, drawn
+    /// as one change.
+    pub fn published(&self, announce: impl FnOnce()) {
+        perspective_ui::batch(|| {
+            self.publish();
+            announce();
+        })
     }
 
     /// Whether the element is an EMPTY STAGE: zero panels (placed or
@@ -529,7 +604,7 @@ impl Workspace {
         };
 
         if let Some(pubsub) = pubsub {
-            pubsub.emit(());
+            self.published(|| pubsub.emit(()));
         }
     }
 
@@ -705,6 +780,12 @@ impl Workspace {
     /// to promote, and only the winner proceeds. Emits `staged_changed` —
     /// outside the borrow — iff the phase changed.
     pub fn promote(&self, id: &PanelId) -> bool {
+        let out = self.promote_unpublished(id);
+        self.publish();
+        out
+    }
+
+    fn promote_unpublished(&self, id: &PanelId) -> bool {
         let (promoted, pubsub) = {
             let mut data = self.0.borrow_mut();
             let promoted = data
@@ -776,7 +857,7 @@ impl Workspace {
         };
 
         if changed {
-            pubsub.emit(());
+            self.published(|| pubsub.emit(()));
             self.mark_workspace();
         }
 
@@ -830,6 +911,11 @@ impl Workspace {
     /// (ids already remapped to the fresh panel ids). Ids naming no panel are
     /// dropped (the caller has already warned on them).
     pub fn set_masters(&self, ids: Vec<PanelId>) {
+        self.set_masters_unpublished(ids);
+        self.publish();
+    }
+
+    fn set_masters_unpublished(&self, ids: Vec<PanelId>) {
         let changed = {
             let mut data = self.0.borrow_mut();
             let mut changed = false;
@@ -860,6 +946,12 @@ impl Workspace {
     /// Toggle `id`'s master/detail role, returning the new state (`true` =
     /// master). `false` (no role) if `id` names no panel.
     pub fn toggle_master(&self, id: &PanelId) -> bool {
+        let out = self.toggle_master_unpublished(id);
+        self.publish();
+        out
+    }
+
+    fn toggle_master_unpublished(&self, id: &PanelId) -> bool {
         let toggled = {
             let mut data = self.0.borrow_mut();
             data.panels
@@ -1022,18 +1114,25 @@ impl Workspace {
             (phase == PanelPhase::Staging).then(|| data.staged_changed.clone())
         };
 
-        if let Some(pubsub) = staged_pubsub {
-            pubsub.emit(());
-        }
+        self.published(|| {
+            if let Some(pubsub) = staged_pubsub {
+                pubsub.emit(());
+            }
 
-        // A panel now exists to carry its own errors.
-        self.set_stage_error(None);
-        self.bindings_changed().emit(());
+            // A panel now exists to carry its own errors.
+            self.set_stage_error(None);
+            self.bindings_changed().emit(());
+        });
     }
 
     /// Hold `panel`, the first of a `load()` which has the current
     /// [`Self::turn`], out of the placed set until its payload is known.
     pub fn reserve_panel(&self, panel: Panel) {
+        self.reserve_panel_unpublished(panel);
+        self.publish();
+    }
+
+    fn reserve_panel_unpublished(&self, panel: Panel) {
         self.0.borrow_mut().reservation = Some(panel);
     }
 
@@ -1044,6 +1143,12 @@ impl Workspace {
 
     /// Take the reserved panel WITHOUT placing it.
     pub fn take_reserved(&self) -> Option<Panel> {
+        let out = self.take_reserved_unpublished();
+        self.publish();
+        out
+    }
+
+    fn take_reserved_unpublished(&self) -> Option<Panel> {
         self.0.borrow_mut().reservation.take()
     }
 
@@ -1094,17 +1199,19 @@ impl Workspace {
             )
         };
 
-        if changed {
-            filters_pubsub.emit(());
-        }
+        self.published(|| {
+            if changed {
+                filters_pubsub.emit(());
+            }
 
-        if was_staged {
-            staged_pubsub.emit(());
-        }
+            if was_staged {
+                staged_pubsub.emit(());
+            }
 
-        if removed.is_some() {
-            self.bindings_changed().emit(());
-        }
+            if removed.is_some() {
+                self.bindings_changed().emit(());
+            }
+        });
 
         removed
     }
@@ -1141,6 +1248,12 @@ impl Workspace {
     /// Set the active panel. Returns `false` (no-op) if `id` is not a known
     /// panel.
     pub fn set_active(&self, id: PanelId) -> bool {
+        let out = self.set_active_unpublished(id);
+        self.publish();
+        out
+    }
+
+    fn set_active_unpublished(&self, id: PanelId) -> bool {
         let mut data = self.0.borrow_mut();
         if data.panels.iter().any(|p| p.panel.id == id) {
             let changed = data.active.as_ref() != Some(&id);
@@ -1193,6 +1306,11 @@ impl Workspace {
     /// [`Workspace::panels_for_client`]) — `clients()` unions in live panel
     /// sessions, so a lingering panel would resurrect it.
     pub fn remove_client(&self, name: &str) {
+        self.remove_client_unpublished(name);
+        self.publish();
+    }
+
+    fn remove_client_unpublished(&self, name: &str) {
         self.0.borrow_mut().clients.remove(name);
     }
 
@@ -1214,7 +1332,7 @@ impl Workspace {
         };
 
         if let Some(pubsub) = pubsub {
-            pubsub.emit(client);
+            self.published(|| pubsub.emit(client));
         }
 
         Ok(())
@@ -1226,7 +1344,7 @@ impl Workspace {
     pub fn register_client(&self, client: Client) -> ApiResult<()> {
         let pubsub = self.0.borrow_mut().clients.register(client.clone())?;
         if let Some(pubsub) = pubsub {
-            pubsub.emit(client);
+            self.published(|| pubsub.emit(client));
         }
 
         Ok(())
@@ -1299,7 +1417,7 @@ impl Workspace {
             data.clients.client_state_changed.clone()
         };
 
-        pubsub.emit(());
+        self.published(|| pubsub.emit(()));
     }
 
     /// Record that the viewer recovered from `client`'s connection loss.

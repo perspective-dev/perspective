@@ -17,7 +17,6 @@ use perspective_client::config::ViewConfigUpdate;
 use perspective_client::{View, clone};
 use perspective_js::utils::*;
 use wasm_bindgen::JsValue;
-use yew::prelude::*;
 
 use super::transactional_restore::{commit_edit, prepare_edit};
 use crate::presentation::Presentation;
@@ -25,7 +24,7 @@ use crate::renderer::{RenderContext, Renderer};
 use crate::session::{
     BindDisposition, BindingEffects, Disposal, EditDelta, OpKind, Session, SessionEdit,
 };
-use crate::utils::RenderGuard;
+use crate::utils::{Callback, RenderGuard};
 
 /// Snapshot → validate → bind → cache + pin the [`RenderContext`]. The core
 /// of every config-driven run. Returns HOW the bind reconciled (the
@@ -332,13 +331,15 @@ pub(crate) async fn run_locked(
                 plugin.restore(&plugin_update, Some(&columns_config))?;
                 if let Some(committed) = &committed {
                     if committed.columns_config_changed {
-                        renderer
-                            .columns_config_changed
-                            .emit(renderer.committed_columns_configs());
+                        renderer.published(|| {
+                            renderer
+                                .columns_config_changed
+                                .emit(renderer.committed_columns_configs())
+                        });
                     }
 
                     if committed.plugin_config_changed {
-                        renderer.plugin_config_changed.emit(plugin_config);
+                        renderer.published(|| renderer.plugin_config_changed.emit(plugin_config));
                     }
                 }
             }

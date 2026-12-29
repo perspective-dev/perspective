@@ -12,7 +12,8 @@
 
 use std::rc::Rc;
 
-use yew::prelude::*;
+use perspective_ui::{Dyn, View, component, html};
+use web_sys::MouseEvent;
 
 /// A pick in the "New" menu: a fresh panel on a hosted `Table`, or a copy of
 /// an existing panel (the same operation as the context menu's "Duplicate").
@@ -33,132 +34,165 @@ pub type PanelLabels = Rc<Vec<(String, Option<String>)>>;
 /// their delete affordance.
 pub type DerivedCounts = Rc<std::collections::BTreeMap<String, usize>>;
 
-#[derive(Properties, PartialEq)]
-pub struct NewPanelMenuProps {
-    /// `None` while the hosted-table fetch is in flight.
-    pub tables: Option<HostedTables>,
-    pub panels: PanelLabels,
-    pub callback: Callback<NewPanelPick>,
-
-    #[prop_or_default]
-    pub derived: DerivedCounts,
-
-    /// Delete a derived `Table`, offered only where nothing reads it.
-    #[prop_or_default]
-    pub on_delete: Option<Callback<String>>,
+/// One row of the tables list.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Row {
+    Loading,
+    Empty,
+    Client(String),
+    Table {
+        client: String,
+        table: String,
+        consumers: Option<usize>,
+    },
 }
 
-/// The "New" menu body shared by the status bar dropdown and the context
-/// menu's "New" flyout.
-#[function_component]
-pub fn NewPanelMenu(props: &NewPanelMenuProps) -> Html {
-    let pick = |value: NewPanelPick| props.callback.reform(move |_: MouseEvent| value.clone());
-
-    let tables = match &props.tables {
-        None => html! { <span class="no-results">{ "Loading..." }</span> },
-        Some(clients) if clients.iter().all(|(_, tables)| tables.is_empty()) => {
-            html! { <span class="no-results">{ "No tables" }</span> }
-        },
+fn rows(tables: &Option<HostedTables>, derived: &DerivedCounts) -> Vec<Row> {
+    match tables {
+        None => vec![Row::Loading],
+        Some(clients) if clients.iter().all(|(_, tables)| tables.is_empty()) => vec![Row::Empty],
         Some(clients) => {
             let multi = clients.len() > 1;
             clients
                 .iter()
-                .map(|(client, tables)| {
-                    let rows = tables.iter().map(|table| {
-                        let onmousedown = pick(NewPanelPick::FromTable {
+                .flat_map(|(client, tables)| {
+                    multi
+                        .then(|| Row::Client(client.clone()))
+                        .into_iter()
+                        .chain(tables.iter().map(|table| Row::Table {
                             client: client.clone(),
                             table: table.clone(),
-                        });
+                            consumers: derived.get(table).copied(),
+                        }))
+                })
+                .collect()
+        },
+    }
+}
 
-                        let consumers = props.derived.get(table).copied();
-                        let mut class = classes!("dropdown-menu-item");
-                        if consumers.is_some() {
-                            class.push("is-derived");
-                        }
+fn pick(f: impl Fn() + 'static) -> impl Fn(MouseEvent) {
+    move |_: MouseEvent| f()
+}
 
-                        let on_delete = props
-                            .on_delete
-                            .clone()
-                            .filter(|_| consumers == Some(0))
-                            .map(|cb| {
-                                let table = table.clone();
-                                Callback::from(move |event: MouseEvent| {
-                                    event.prevent_default();
-                                    event.stop_propagation();
-                                    cb.emit(table.clone());
-                                })
-                            });
+/// The "New" menu body shared by the status bar dropdown and the context
+/// menu's "New" flyout.
+#[component]
+pub fn NewPanelMenu(
+    tables: Dyn<Option<HostedTables>>,
+    panels: PanelLabels,
+    callback: Rc<dyn Fn(NewPanelPick)>,
+    derived: Option<DerivedCounts>,
+    on_delete: Option<Rc<dyn Fn(String)>>,
+) -> View {
+    let derived = derived.unwrap_or_default();
+
+    let table_rows = move || rows(&tables.get(), &derived);
+    let row_view = {
+        let callback = callback.clone();
+        move |row: Row| match row {
+            Row::Loading => html! { <span class="no-results">"Loading..."</span> },
+            Row::Empty => html! { <span class="no-results">"No tables"</span> },
+            Row::Client(client) => {
+                html! { <span class="dropdown-group-sublabel">{ client.clone() }</span> }
+            },
+            Row::Table {
+                client,
+                table,
+                consumers,
+            } => {
+                let onmousedown = {
+                    let callback = callback.clone();
+                    let table = table.clone();
+                    pick(move || {
+                        callback(NewPanelPick::FromTable {
+                            client: client.clone(),
+                            table: table.clone(),
+                        })
+                    })
+                };
+
+                let class = if consumers.is_some() {
+                    "dropdown-menu-item is-derived"
+                } else {
+                    "dropdown-menu-item"
+                };
+
+                let count = consumers.filter(|x| *x > 0);
+                let delete = on_delete
+                    .clone()
+                    .filter(|_| consumers == Some(0))
+                    .map(|cb| {
+                        let table = table.clone();
+                        let on_delete = move |event: MouseEvent| {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            cb(table.clone());
+                        };
 
                         html! {
-                            <span {class} {onmousedown}>
-                                <span class="dropdown-menu-label" title={table.clone()}>
-                                    { table }
-                                </span>
-                                if let Some(count) = consumers.filter(|x| *x > 0) {
-                                    <span class="derived_consumers">{ count }</span>
-                                }
-                                if let Some(on_delete) = on_delete {
-                                    <span
-                                        class="derived_delete"
-                                        title="Delete this derived table"
-                                        onmousedown={on_delete}
-                                        // The menu stays OPEN after a delete, so the
-                                        // CLICK half of the gesture must not bubble to
-                                        // the context-menu flyout's Submenu row, whose
-                                        // own `onclick` would fire "New" AND close the
-                                        // session.
-                                        onclick={Callback::from(|event: MouseEvent| {
-                                            event.stop_propagation();
-                                        })}
-                                    />
-                                }
-                            </span>
+                            <span
+                                title="Delete this derived table"
+                                onmousedown={on_delete}
+                                onclick={|event: MouseEvent| event.stop_propagation()}
+                                class="derived_delete"
+                            />
                         }
                     });
 
-                    html! {
-                        <>
-                            if multi { <span class="dropdown-group-sublabel">{ client }</span> }
-                            { for rows }
-                        </>
-                    }
-                })
-                .collect::<Html>()
-        },
-    };
-
-    let panels = if props.panels.is_empty() {
-        html! { <span class="no-results">{ "No panels" }</span> }
-    } else {
-        props
-            .panels
-            .iter()
-            .map(|(id, title)| {
-                let onmousedown = pick(NewPanelPick::FromPanel(id.clone()));
-                let label = title.clone().unwrap_or_else(|| id.clone());
                 html! {
-                    <span class="dropdown-menu-item" {onmousedown}>
-                        <span class="dropdown-menu-label" title={label.clone()}>{ label }</span>
+                    <span onmousedown={onmousedown} class={class}>
+                        <span title={table.clone()} class={"dropdown-menu-label"}>
+                            { table.clone() }
+                        </span>
+                        if let Some(count) = count {
+                            <span class="derived_consumers">{ count.to_string() }</span>
+                        }
+                        {..delete}
                     </span>
                 }
-            })
-            .collect::<Html>()
+            },
+        }
     };
 
+    let panel_view = move |id: String, title: Option<String>| {
+        let label = title.unwrap_or_else(|| id.clone());
+        let onmousedown = {
+            let callback = callback.clone();
+            pick(move || callback(NewPanelPick::FromPanel(id.clone())))
+        };
+
+        html! {
+            <span onmousedown={onmousedown} class="dropdown-menu-item">
+                <span title={label.clone()} class={"dropdown-menu-label"}>{ label.clone() }</span>
+            </span>
+        }
+    };
+
+    let no_panels = panels.is_empty();
     html! {
         <div class="new-panel-menu">
-            <span class="dropdown-group-label" data-label="new-from-table" />
-            <div class="dropdown-group-container">{ tables }</div>
-            <span class="dropdown-group-label" data-label="new-from-panel" />
-            <div class="dropdown-group-container">{ panels }</div>
+            <span data-label="new-from-table" class="dropdown-group-label" />
+            <div class="dropdown-group-container">
+                for row in table_rows() {
+                    {..row_view(row)}
+                }
+            </div>
+            <span data-label="new-from-panel" class="dropdown-group-label" />
+            <div class="dropdown-group-container">
+                if no_panels {
+                    <span class="no-results">"No panels"</span>
+                } else {
+                    for (id, title) in (*panels).clone() {
+                        {..panel_view(id, title)}
+                    }
+                }
+            </div>
         </div>
     }
 }
 
 /// Consumer counts for every derived `Table` the workspace owns.
-pub fn derived_counts(
-    workspace: &crate::workspace::Workspace,
-) -> crate::components::main_panel::panel_menu::new_panel_menu::DerivedCounts {
+pub fn derived_counts(workspace: &crate::workspace::Workspace) -> DerivedCounts {
     std::rc::Rc::new(
         workspace
             .derived_names()

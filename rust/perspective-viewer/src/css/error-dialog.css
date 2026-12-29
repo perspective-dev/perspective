@@ -21,6 +21,7 @@
         contain: inline-size;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
+        overflow: auto;
         color: var(--psp--background-color);
         background: var(--psp--color);
         border-radius: var(--psp-status-bar--border-radius, 3px);

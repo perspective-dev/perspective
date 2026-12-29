@@ -21,9 +21,8 @@ use std::rc::Rc;
 use perspective_js::utils::global;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use yew::Callback;
 
-use super::{PubSub, Subscription};
+use super::{Callback, PubSub, Subscription};
 
 /// CSS generic families always offered first, in this order.
 pub const GENERIC_FONT_FAMILIES: [&str; 5] =

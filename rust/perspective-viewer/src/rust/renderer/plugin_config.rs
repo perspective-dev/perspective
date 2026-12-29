@@ -524,7 +524,7 @@ impl Renderer {
                 .map_err(|e| ValidationError(format!("`plugin_config` schema failed: {e}")))
         })?;
 
-        let mut ends_with = current.clone();
+        let mut ends_with = current;
         apply_plugin_config_to(&mut ends_with, plugin.clone());
         let columns = validate_columns_config(
             columns_config,

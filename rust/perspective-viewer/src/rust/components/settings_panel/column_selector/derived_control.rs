@@ -11,230 +11,221 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use perspective_js::utils::ApiFuture;
-use yew::prelude::*;
+use perspective_ui::{Dyn, Scope, State, Value, View, after_commit, component, html, untracked};
+use web_sys::MouseEvent;
 
-// use crate::derived::suggest_name;
+use crate::components::settings_panel::Engines;
 use crate::presentation::Presentation;
-// use crate::queries::fetch_hosted_tables;
-use crate::renderer::Renderer;
-use crate::session::{Session, SessionPropsStore};
+use crate::session::SessionPropsStore;
 use crate::tasks::release_derived;
-// use crate::tasks::{can_derive, create_derived, release_derived};
-use crate::utils::{AddListener, Subscription, Tracker, left_click, read_intl_string};
+use crate::utils::{AddListener, read_intl_string};
 use crate::workspace::Workspace;
-
-#[derive(Clone, Properties)]
-pub struct DerivedControlProps {
-    pub session: Session,
-    pub renderer: Renderer,
-    pub presentation: Presentation,
-    pub workspace: Workspace,
-
-    /// The `Table` this panel is bound to, threaded as a value prop so the
-    /// chain re-renders when the binding changes.
-    pub table: Option<String>,
-}
-
-impl PartialEq for DerivedControlProps {
-    fn eq(&self, other: &Self) -> bool {
-        self.table == other.table && self.session == other.session
-    }
-}
 
 pub enum DerivedControlMsg {
     /// A store field the view read has changed.
     StoreChanged,
 
-    // Create,
     Release(bool),
 
-    /// Some panel's table binding changed — re-render so the consumer
-    /// count ([`Workspace::derived_consumers`]) gating refreshes.
+    /// Some panel's table binding changed, which the consumer count
+    /// ([`Workspace::derived_consumers`]) follows.
     Refresh,
 }
 
-pub struct DerivedControl {
-    /// Keeps the [`Workspace::bindings_changed`] listener attached for this
-    /// component's lifetime.
-    _bindings_sub: Subscription,
-
-    /// Re-renders this component when a store field its view read changes.
-    tracker: Tracker,
+/// The derived tables a panel's table descends from, ending in its own.
+#[derive(Clone, PartialEq)]
+struct Stack {
+    chain: Vec<String>,
+    is_snapshot: bool,
+    sole_consumer: bool,
 }
 
-impl Component for DerivedControl {
-    type Message = DerivedControlMsg;
-    type Properties = DerivedControlProps;
+fn read(engines: &Engines, workspace: &Workspace) -> Option<Stack> {
+    let store = engines.session.store();
+    store.config();
+    let metadata = store.metadata();
+    let bound = engines
+        .session
+        .get_table()
+        .map(|x| x.get_name().to_owned())
+        .unwrap_or_default();
 
-    fn create(ctx: &Context<Self>) -> Self {
-        let link = ctx.link().clone();
-        let _bindings_sub = ctx
-            .props()
-            .workspace
-            .bindings_changed()
-            .add_listener(move |_| link.send_message(DerivedControlMsg::Refresh));
-
-        Self {
-            _bindings_sub,
-            tracker: Tracker::new(ctx.link().callback(|()| DerivedControlMsg::StoreChanged)),
-        }
+    if !workspace.is_derived(&bound) {
+        return None;
     }
 
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
-        match msg {
-            DerivedControlMsg::StoreChanged => true,
-            // DerivedControlMsg::Create => {
-            //     let props = ctx.props().clone();
-            //     ApiFuture::spawn(async move {
-            //         let name = suggest_name(
-            //             &fetch_hosted_tables(&props.workspace)
-            //                 .await
-            //                 .into_iter()
-            //                 .flat_map(|(_, tables)| tables)
-            //                 .collect(),
-            //             &props.view_config,
-            //             &props.table,
-            //         );
+    let is_snapshot = !metadata.get_features().is_some_and(|x| x.on_update);
+    let mut chain = workspace.derived_ancestors(&bound);
+    chain.reverse();
+    chain.push(bound.clone());
+    chain.remove(0);
+    Some(Stack {
+        chain,
+        is_snapshot,
+        sole_consumer: workspace.derived_consumers(&bound) == 1,
+    })
+}
 
-            //         create_derived(
-            //             &props.session,
-            //             &props.renderer,
-            //             &props.presentation,
-            //             &props.workspace,
-            //             name,
-            //         )
-            //         .await
-            //     });
-
-            //     false
-            // },
+/// The chain of derived tables above the columns, with a button to go back to
+/// the parent table.
+#[component]
+pub fn DerivedControl(
+    engines: Dyn<Engines>,
+    presentation: Presentation,
+    workspace: Workspace,
+) -> View {
+    let scope = Scope::current();
+    let start = untracked(|| read(&engines.get(), &workspace));
+    let (stack, link) = scope.reducer(Value(start), {
+        let engines = engines.clone();
+        let presentation = presentation.clone();
+        let workspace = workspace.clone();
+        move |stack: &Value<Option<Stack>>, msg, _| match msg {
+            DerivedControlMsg::StoreChanged | DerivedControlMsg::Refresh => {
+                Value(untracked(|| read(&engines.get(), &workspace)))
+            },
             DerivedControlMsg::Release(delete) => {
-                let props = ctx.props().clone();
-                let effect = props.workspace.effects().guard();
+                let Engines { session, renderer } = untracked(|| engines.get());
+                let presentation = presentation.clone();
+                let workspace = workspace.clone();
+                let effect = workspace.effects().guard();
                 ApiFuture::spawn(async move {
                     let _effect = effect;
-                    release_derived(
-                        &props.session,
-                        &props.renderer,
-                        &props.presentation,
-                        &props.workspace,
-                        delete,
-                    )
-                    .await
+                    release_derived(&session, &renderer, &presentation, &workspace, delete).await
                 });
 
-                false
+                stack.clone()
             },
-            DerivedControlMsg::Refresh => true,
         }
-    }
+    });
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let props = ctx.props();
-        let metadata = self.tracker.track(|| {
-            let store = props.session.store();
+    let bindings_sub = workspace.bindings_changed().add_listener({
+        let link = link.clone();
+        move |_| link.send(DerivedControlMsg::Refresh)
+    });
+
+    scope.on_cleanup(move || drop(bindings_sub));
+    scope.effect({
+        let link = link.clone();
+        move || {
+            let store = engines.get().session.store().clone();
+            store.has_table();
             store.config();
-            store.metadata()
-        });
-
-        let workspace = &props.workspace;
-        let bound = props.table.clone().unwrap_or_default();
-        let is_derived = workspace.is_derived(&bound);
-        // let is_pivoted =
-        //     !props.view_config.group_by.is_empty() ||
-        // !props.view_config.split_by.is_empty();
-
-        // let _can_create = is_pivoted && can_derive(&props.session);
-        // if !is_derived && !can_create {
-        //     return html! {};
-        // }
-
-        if !is_derived {
-            return html! {};
+            store.metadata();
+            let link = link.clone();
+            after_commit(move || link.send(DerivedControlMsg::StoreChanged));
         }
+    });
 
-        let is_snapshot = !metadata.get_features().is_some_and(|x| x.on_update);
-        let mut chain = workspace.derived_ancestors(&bound);
-        chain.reverse();
-        if is_derived {
-            chain.push(bound.clone());
-            chain.remove(0);
+    let release = move |event: MouseEvent| {
+        if event.button() == 0 {
+            link.send(DerivedControlMsg::Release(event.shift_key()));
         }
+    };
 
-        let sole_consumer = workspace.derived_consumers(&bound) == 1;
-        let release = left_click(
-            ctx.link()
-                .callback(|event: MouseEvent| DerivedControlMsg::Release(event.shift_key())),
-        );
+    let levels = {
+        let stack = stack.clone();
+        move || {
+            let chain = stack.value().map(|x| x.chain).unwrap_or_default();
+            let last = chain.len().saturating_sub(1);
+            chain
+                .into_iter()
+                .enumerate()
+                .map(|(idx, name)| (idx == last, name))
+                .collect::<Vec<_>>()
+        }
+    };
 
-        // let create = ctx.link().callback(|_| DerivedControlMsg::Create);
-        // let last = chain.len().saturating_sub(1);
-        let viewer = props.presentation.viewer_elem();
-        let intl = |slug: &str, fallback: &str| {
-            read_intl_string(viewer, slug).unwrap_or_else(|| fallback.to_owned())
-        };
-
-        // let _create_title = intl("derive-table-title", "Derive a new table
-        // from this view");
-        let snapshot_title = intl(
-            "derived-snapshot-title",
-            "This data source does not stream - this table's data is fixed at the point it was \
-             derived.",
-        );
-
-        let release_title = if sole_consumer {
-            intl(
-                "derived-release-delete-title",
-                "Back to the parent table - shift-click to delete this one",
-            )
-        } else {
-            intl("derived-release-title", "Back to the parent table")
-        };
-
-        let last = chain.len().saturating_sub(1);
-        let derived_tables = chain.iter().enumerate().map(|(idx, name)| {
-            let is_own = is_derived && idx == last;
-            // let consumers = workspace.derived_consumers(name);
-            let mut close_class = classes!("derived_release");
-            if sole_consumer {
-                close_class.push("shift-alt-icon");
-            }
-
-            let mut level_class = classes!("derived_level");
-            if is_own {
-                level_class.push("is-own");
-            }
-
-            html! {
-                <div class={level_class}>
-                    <div class="derived_label_wrapper">
-                        <span class="derived_icon" />
-                        <span class="derived_label">{ name }</span>
-                    </div>
-                    // if consumers > 1 { <span class="derived_consumers">{ consumers }</span> }
-                    if is_snapshot {
-                        <span class="derived_snapshot" title={snapshot_title.clone()} />
-                    }
-                    if is_own {
-                        <span
-                            class={close_class}
-                            title={release_title.clone()}
-                            onmousedown={release.clone()}
-                        />
-                    } else {
-                        <span class="derived_release disabled" />
-                    }
-                </div>
-            }
-        });
-
-        html! {
+    let shown = stack.clone();
+    html! {
+        if shown.value().is_some() {
             <div id="derived_stack">
-                // if can_create {
-                //     <div class="derived_create" title={create_title} onmousedown={create} />
-                // }
-                { for derived_tables }
+                for (is_own, name) in levels() {
+                    {..level_view(is_own, name, &stack, &presentation, release.clone())}
+                }
             </div>
         }
+    }
+}
+
+fn level_view(
+    is_own: bool,
+    name: String,
+    stack: &State<Option<Stack>>,
+    presentation: &Presentation,
+    release: impl Fn(MouseEvent) + Clone + 'static,
+) -> View {
+    let intl = {
+        let presentation = presentation.clone();
+        move |slug: &str, fallback: &str| {
+            read_intl_string(presentation.viewer_elem(), slug)
+                .unwrap_or_else(|| fallback.to_owned())
+        }
+    };
+
+    let is_snapshot = {
+        let stack = stack.clone();
+        move || stack.value().is_some_and(|x| x.is_snapshot)
+    };
+
+    let sole_consumer = {
+        let stack = stack.clone();
+        Dyn::new(move || stack.value().is_some_and(|x| x.sole_consumer))
+    };
+
+    let snapshot_title = {
+        let intl = intl.clone();
+        move || {
+            intl(
+                "derived-snapshot-title",
+                "This data source does not stream - this table's data is fixed at the point it \
+                 was derived.",
+            )
+        }
+    };
+
+    let release_title = {
+        let sole_consumer = sole_consumer.clone();
+        move || {
+            if sole_consumer.get() {
+                intl(
+                    "derived-release-delete-title",
+                    "Back to the parent table - shift-click to delete this one",
+                )
+            } else {
+                intl("derived-release-title", "Back to the parent table")
+            }
+        }
+    };
+
+    let close_class = move || {
+        if sole_consumer.get() {
+            "derived_release shift-alt-icon"
+        } else {
+            "derived_release"
+        }
+    };
+
+    let level_class = if is_own {
+        "derived_level is-own"
+    } else {
+        "derived_level"
+    };
+
+    html! {
+        <div class={level_class}>
+            <div class="derived_label_wrapper">
+                <span class="derived_icon" />
+                <span class="derived_label">{ name.clone() }</span>
+            </div>
+            if is_snapshot() {
+                <span title={snapshot_title()} class={"derived_snapshot"} />
+            }
+            if is_own {
+                <span title={release_title()} onmousedown={release.clone()} class={close_class()} />
+            } else {
+                <span class="derived_release disabled" />
+            }
+        </div>
     }
 }

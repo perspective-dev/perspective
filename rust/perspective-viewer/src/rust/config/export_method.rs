@@ -13,7 +13,6 @@
 use std::rc::Rc;
 
 use serde::Deserialize;
-use yew::prelude::*;
 
 use crate::js::*;
 
@@ -146,10 +145,6 @@ impl ExportMethod {
             _ => MimeType::TextPlain,
         }
     }
-
-    pub fn to_html(&self, is_chart: bool) -> Html {
-        html! { <code>{ self.as_filename(is_chart) }</code> }
-    }
 }
 
 impl ExportMethod {
@@ -172,22 +167,5 @@ pub struct ExportFile {
 impl ExportFile {
     pub fn as_filename(&self, is_chart: bool) -> String {
         format!("{}{}", self.name, self.method.as_filename(is_chart))
-    }
-}
-
-impl From<ExportFile> for Html {
-    fn from(x: ExportFile) -> Self {
-        let class = if x.name.is_empty() {
-            Some("invalid")
-        } else {
-            None
-        };
-
-        html! {
-            <code {class}>
-                <span class="export-name">{ x.name }</span>
-                { x.method.as_filename(x.is_chart) }
-            </code>
-        }
     }
 }

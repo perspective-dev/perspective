@@ -15,161 +15,58 @@
 //! config map. The schema comes from `plugin.plugin_config_schema()`;
 //! field updates are dispatched through `tasks::send_plugin_config`.
 
-use yew::prelude::*;
+use std::rc::Rc;
 
-use crate::components::style_fields::alignment_field::AlignmentField;
-use crate::components::style_fields::bool_field::BoolField;
-use crate::components::style_fields::color_field::ColorField;
-use crate::components::style_fields::enum_field::EnumField;
-use crate::components::style_fields::font_field::FontField;
-use crate::components::style_fields::number_field::NumberFieldPrimitive;
+use perspective_ui::{Dyn, Scope, View, component, html, untracked};
+
+use super::Engines;
+use crate::components::column_settings_sidebar::style_tab::{Control, Env, Node, Nodes};
+use crate::components::style_fields::CssValue;
 use crate::config::{Alignment, ControlSpec, FontToggle};
 use crate::presentation::Presentation;
 use crate::queries::get_plugin_config_schema;
-use crate::renderer::{Renderer, RendererPropsStore};
-use crate::session::{Session, SessionPropsStore};
+use crate::renderer::RendererPropsStore;
+use crate::session::SessionPropsStore;
 use crate::tasks::send_plugin_config;
-use crate::ui::ControlGroup;
-use crate::utils::use_tracker;
 
-#[derive(Clone, PartialEq, Properties)]
-pub struct PluginTabProps {
-    // State
-    pub presentation: Presentation,
-    pub renderer: Renderer,
-    pub session: Session,
-}
-
-#[function_component]
-pub fn PluginTab(props: &PluginTabProps) -> Html {
-    // Memoize the JS-side `plugin_config_schema` call. The schema is a
-    // function of (active plugin, current plugin_config values,
-    // view_config); each of those is read from the engine stores so the
-    // deps tuple uses cheap pointer-equality / value-equality. Yew
-    // re-runs the closure only when one of them actually changed, so the
-    // JS round-trip doesn't fire on unrelated re-renders.
-    //
-    // The closure captures `renderer` to dispatch `_plugin_config_schema`
-    // through the active plugin handle, but resolves it via the stores
-    // at call time so the schema query is bound to the same atomic
-    // snapshot the rendered controls read from. No race window between
-    // a plugin swap and the schema fetch — both observe the same
-    // `RendererProps` value.
-    let tracker = use_tracker();
-    let (view_config, plugin_config, config_defaults, theme_capture, is_broadcast) =
-        tracker.track(|| {
-            (
-                props.session.store().config(),
-                props.renderer.store().plugin_config(),
-                props.renderer.store().config_defaults(),
-                props.renderer.store().theme_capture(),
-                props.renderer.store().is_broadcast(),
-            )
-        });
-
-    let schema = {
-        let renderer = props.renderer.clone();
-        let view_config = view_config.clone();
-        let plugin_config = plugin_config.clone();
-        use_memo(
-            (
-                plugin_config.clone(),
-                view_config.clone(),
-                config_defaults,
-                theme_capture,
-            ),
-            move |_| match get_plugin_config_schema(&renderer, &view_config, Some(&plugin_config)) {
-                Ok(schema) => schema.fields,
-                Err(error) => {
-                    tracing::error!("{}", error);
-                    vec![]
-                },
-            },
-        )
-    };
-
-    let on_change = {
-        let session = props.session.clone();
-        let renderer = props.renderer.clone();
-        yew::Callback::from(move |update: crate::config::ColumnConfigFieldUpdate| {
-            // `send_plugin_config` emits `plugin_config_changed`,
-            // which the root component's subscription
-            // (`create_active_subscriptions`) turns into an `UpdateRenderer`
-            // dispatch carrying a fresh `RendererProps`. The renderer
-            // store propagates the new `plugin_config` into this
-            // component automatically — no manual revision bump.
-            send_plugin_config(&session, &renderer, update);
-        })
-    };
-
-    let on_group_toggle = {
-        let presentation = props.presentation.clone();
-        yew::Callback::from(move |(key, open): (String, bool)| {
-            presentation.set_control_group_collapsed(&key, !open);
-        })
-    };
-
-    let raw_config = if is_broadcast {
-        props.renderer.plugin_config_materialized(&view_config)
-    } else {
-        (*plugin_config).clone()
-    };
-
-    let components = render_specs(
-        &schema,
-        &raw_config,
-        &on_change,
-        &props.presentation,
-        &on_group_toggle,
-    );
-    html! {
-        <div id="plugin-tab" class="sidebar_column scrollable">
-            <div id="plugin-config-container" class="tab-section">{ components }</div>
-        </div>
-    }
-}
-
-fn render_specs(
+/// The controls of the plugin's schema and what `raw_config` holds for them.
+fn nodes(
     specs: &[ControlSpec],
     raw_config: &serde_json::Map<String, serde_json::Value>,
-    on_change: &Callback<crate::config::ColumnConfigFieldUpdate>,
-    presentation: &Presentation,
-    on_group_toggle: &Callback<(String, bool)>,
-) -> Vec<Html> {
+) -> Vec<Node> {
     specs
         .iter()
         .filter_map(|spec| match spec {
             ControlSpec::Group { key, fields } => {
-                let children =
-                    render_specs(fields, raw_config, on_change, presentation, on_group_toggle);
-
-                (!children.is_empty()).then(|| {
-                    html! {
-                        <ControlGroup
-                            key={format!("group::{key}")}
-                            group_key={key.clone()}
-                            open={!presentation.is_control_group_collapsed(key)}
-                            on_toggle={on_group_toggle.clone()}
-                        >
-                            { children }
-                        </ControlGroup>
-                    }
+                let children = nodes(fields, raw_config);
+                (!children.is_empty()).then(|| Node::Group {
+                    id: format!("group::{key}"),
+                    key: key.clone(),
+                    children,
                 })
             },
             leaf => {
-                let key = leaf.serialized_keys().join("+");
-                let component = render_leaf(leaf, raw_config, on_change)?;
-                Some(html! { <fieldset class="style-control" {key}>{ component }</fieldset> })
+                let keys: Vec<String> = leaf
+                    .serialized_keys()
+                    .into_iter()
+                    .map(|s| s.to_string())
+                    .collect();
+
+                let control = control(leaf, raw_config)?;
+                Some(Node::Field {
+                    id: format!("{}::{}", keys.join("+"), control.shape(None)),
+                    keys,
+                    control: Box::new(control),
+                })
             },
         })
         .collect::<Vec<_>>()
 }
 
-fn render_leaf(
+fn control(
     spec: &ControlSpec,
     raw_config: &serde_json::Map<String, serde_json::Value>,
-    on_change: &Callback<crate::config::ColumnConfigFieldUpdate>,
-) -> Option<Html> {
+) -> Option<Control> {
     match spec.clone() {
         ControlSpec::Enum {
             key,
@@ -179,16 +76,14 @@ fn render_leaf(
             let current = raw_config
                 .get(&key)
                 .and_then(|v| v.as_str().map(|s| s.to_string()));
+
             let disabled = key == "edit_mode" && raw_config.contains_key("edit_mode_locked");
-            Some(html! {
-                <EnumField
-                    field_key={key}
-                    {variants}
-                    {default}
-                    {current}
-                    {disabled}
-                    on_change={on_change.clone()}
-                />
+            Some(Control::Enum {
+                key,
+                variants,
+                default,
+                current,
+                disabled,
             })
         },
         ControlSpec::Font {
@@ -201,26 +96,25 @@ fn render_leaf(
             let current = raw_config
                 .get(&key)
                 .and_then(|v| v.as_str().map(|s| s.to_string()));
+
             let toggle = |t: &FontToggle| raw_config.get(&t.key).and_then(|v| v.as_bool());
             let size_current = size
                 .as_ref()
                 .and_then(|s| raw_config.get(&s.key))
                 .and_then(|v| v.as_f64());
+
             let bold_current = bold.as_ref().and_then(toggle);
             let italic_current = italic.as_ref().and_then(toggle);
-            Some(html! {
-                <FontField
-                    field_key={key}
-                    {default}
-                    {current}
-                    {size}
-                    {size_current}
-                    {bold}
-                    {bold_current}
-                    {italic}
-                    {italic_current}
-                    on_change={on_change.clone()}
-                />
+            Some(Control::Font {
+                key,
+                default,
+                current,
+                size,
+                size_current,
+                bold,
+                bold_current,
+                italic,
+                italic_current,
             })
         },
         ControlSpec::Alignment {
@@ -233,28 +127,34 @@ fn render_leaf(
                 .and_then(|v| v.as_str())
                 .and_then(Alignment::parse);
 
-            Some(html! {
-                <AlignmentField
-                    field_key={key}
-                    {default}
-                    {corners}
-                    {current}
-                    on_change={on_change.clone()}
-                />
+            Some(Control::Alignment {
+                key,
+                default,
+                corners,
+                current,
             })
         },
         ControlSpec::Bool { key, default } => {
             let current = raw_config.get(&key).and_then(|v| v.as_bool());
-            Some(html! {
-                <BoolField field_key={key} {default} {current} on_change={on_change.clone()} />
+            Some(Control::Bool {
+                key,
+                default,
+                current,
             })
         },
         ControlSpec::Color { key, default } => {
             let current = raw_config
                 .get(&key)
                 .and_then(|v| v.as_str().map(|s| s.to_string()));
-            Some(html! {
-                <ColorField field_key={key} {default} {current} on_change={on_change.clone()} />
+
+            Some(Control::Color {
+                key,
+                default,
+                value: CssValue {
+                    current,
+                    named: Rc::default(),
+                    restored: Rc::default(),
+                },
             })
         },
         ControlSpec::Number {
@@ -267,17 +167,14 @@ fn render_leaf(
             ..
         } => {
             let current = raw_config.get(&key).and_then(|v| v.as_f64());
-            Some(html! {
-                <NumberFieldPrimitive
-                    field_key={key}
-                    {default}
-                    {current}
-                    {min}
-                    {max}
-                    {step}
-                    {include}
-                    on_change={on_change.clone()}
-                />
+            Some(Control::Number {
+                key,
+                default,
+                current,
+                min,
+                max,
+                step,
+                include: include.unwrap_or_default(),
             })
         },
         ControlSpec::Group { .. }
@@ -288,5 +185,59 @@ fn render_leaf(
         | ControlSpec::String { .. }
         | ControlSpec::Palette { .. }
         | ControlSpec::GradientStops { .. } => None,
+    }
+}
+
+#[component]
+pub fn PluginTab(engines: Dyn<Engines>, presentation: Presentation) -> View {
+    let scope = Scope::current();
+    let model = scope.memo({
+        let engines = engines.clone();
+        move || {
+            let Engines { session, renderer } = engines.get();
+            let view_config = session.store().config();
+            let plugin_config = renderer.store().plugin_config();
+            renderer.store().config_defaults();
+            renderer.store().theme_capture();
+            let is_broadcast = renderer.store().is_broadcast();
+            let schema =
+                match get_plugin_config_schema(&renderer, &view_config, Some(&plugin_config)) {
+                    Ok(schema) => schema.fields,
+                    Err(error) => {
+                        tracing::error!("{}", error);
+                        vec![]
+                    },
+                };
+
+            let raw_config = if is_broadcast {
+                renderer.plugin_config_materialized(&view_config)
+            } else {
+                (*plugin_config).clone()
+            };
+
+            Rc::new(nodes(&schema, &raw_config))
+        }
+    });
+
+    let env = Env {
+        ty: Dyn::constant(None),
+        on_change: Rc::new(move |update| {
+            let Engines { session, renderer } = untracked(|| engines.get());
+            send_plugin_config(&session, &renderer, update);
+        }),
+        on_pin: Rc::new(|_, _| {}),
+        on_group_toggle: Rc::new({
+            let presentation = presentation.clone();
+            move |key: String, open| presentation.set_control_group_collapsed(&key, !open)
+        }),
+        presentation,
+    };
+
+    html! {
+        <div id="plugin-tab" class="sidebar_column scrollable">
+            <div id="plugin-config-container" class="tab-section">
+                <Nodes nodes={move || model.get()} env={env} />
+            </div>
+        </div>
     }
 }

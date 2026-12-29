@@ -10,51 +10,43 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use yew::html;
+//! A reducer whose handler can reach itself from a callback or a task.
 
-use super::types::NotationName;
-use super::{CustomNumberFormat, CustomNumberFormatMsg};
-use crate::config::*;
-use crate::ui::SelectEnumField;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-impl CustomNumberFormat {
-    pub fn misc_section(&self, ctx: &yew::prelude::Context<Self>) -> yew::prelude::Html {
-        let compact_display_checkbox = if let Some(Notation::Compact(val)) = self.config._notation {
-            let cb = ctx.link().callback(CustomNumberFormatMsg::CompactDisplay);
-            Some(html! {
-                <SelectEnumField<CompactDisplay>
-                    label="compact-display"
-                    on_change={cb}
-                    current_value={val}
-                />
-            })
-        } else {
-            None
-        };
+use perspective_ui::{Dispatch, Dyn, Fields, Scope, Store};
 
-        let defaults = &ctx.props().defaults;
-        html! {
-            <>
-                <SelectEnumField<NotationName>
-                    label="notation"
-                    on_change={ctx.link().callback(CustomNumberFormatMsg::NotationChanged)}
-                    current_value={self.notation.unwrap_or_default()}
-                    default_value={NotationName::from(&defaults.notation)}
-                />
-                { compact_display_checkbox }
-                <SelectEnumField<UseGrouping>
-                    label="use-grouping"
-                    on_change={ctx.link().callback(CustomNumberFormatMsg::UseGrouping)}
-                    current_value={self.config.use_grouping.unwrap_or(defaults.use_grouping)}
-                    default_value={defaults.use_grouping}
-                />
-                <SelectEnumField<SignDisplay>
-                    label="sign-display"
-                    on_change={ctx.link().callback(CustomNumberFormatMsg::SignDisplay)}
-                    current_value={self.config.sign_display.unwrap_or(defaults.sign_display)}
-                    default_value={defaults.sign_display}
-                />
-            </>
+/// A store of `model` which changes only by a message sent through the
+/// returned [`Dispatch`], which `update` is also given.
+pub fn reducer<M: Fields, A: 'static>(
+    scope: &Scope,
+    model: M,
+    update: impl Fn(&M, A, &Dispatch<A>) -> M + 'static,
+) -> (Store<M>, Dispatch<A>) {
+    let link: Rc<RefCell<Option<Dispatch<A>>>> = Rc::default();
+    let (store, dispatch) = scope.reducer(model, {
+        let link = link.clone();
+        move |model: &M, msg, _| {
+            let link = link.borrow().clone();
+            match link {
+                Some(link) => update(model, msg, &link),
+                None => unreachable!("a message was sent before its reducer was made"),
+            }
         }
-    }
+    });
+
+    *link.borrow_mut() = Some(dispatch.clone());
+    (store, dispatch)
+}
+
+/// The part of `props` which `f` picks, which changes only when its value
+/// does.
+pub fn field<P: 'static, T: PartialEq + Clone + 'static>(
+    props: &Dyn<P>,
+    f: impl Fn(P) -> T + 'static,
+) -> Dyn<T> {
+    let props = props.clone();
+    let memo = Scope::current().memo(move || f(props.get()));
+    Dyn::new(move || memo.get())
 }

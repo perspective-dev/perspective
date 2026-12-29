@@ -17,7 +17,6 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::*;
 
-use crate::components::viewer::{PerspectiveViewer, PerspectiveViewerMsg};
 use crate::js::{ResizeObserver, ResizeObserverEntry};
 use crate::presentation::Presentation;
 use crate::renderer::Renderer;
@@ -82,13 +81,14 @@ impl ResizeObserverHandle {
         elem: &HtmlElement,
         workspace: &Workspace,
         presentation: &Presentation,
-        root: &Root<PerspectiveViewer>,
+        root: &Root,
     ) -> Self {
         let on_resize = root
             .borrow()
             .as_ref()
             .unwrap()
-            .callback(|()| PerspectiveViewerMsg::Resize);
+            .link()
+            .callback(|link, ()| link.resize());
 
         clone!(workspace, presentation);
         Self(SizeObserver::new(elem, move || {

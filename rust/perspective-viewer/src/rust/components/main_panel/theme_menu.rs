@@ -10,12 +10,13 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use perspective_js::utils::ApiFuture;
+use perspective_ui::{Dyn, NodeRef, Scope, Value, View, after_commit, component, html, untracked};
 use wasm_bindgen::JsCast;
 use web_sys::*;
-use yew::prelude::*;
 
 use crate::global;
 use crate::utils::{PtrEqRc, set_timeout};
@@ -52,7 +53,8 @@ pub enum ThemeChoice {
     Clear,
 }
 
-#[derive(Properties, PartialEq)]
+/// The themes the menu offers and the ones in effect.
+#[derive(Clone, PartialEq)]
 pub struct ThemeMenuProps {
     pub themes: PtrEqRc<Vec<String>>,
 
@@ -68,12 +70,6 @@ pub struct ThemeMenuProps {
 
     /// The workspace theme in effect, which a panel with no theme shows.
     pub shown_workspace_theme: Option<String>,
-
-    /// Fired with the pick for a target.
-    pub on_select: Callback<(ThemeTarget, ThemeChoice)>,
-
-    /// Fired with the choice hovered for a target, or `None` when none is.
-    pub on_preview: Callback<(ThemeTarget, Option<ThemeChoice>)>,
 }
 
 pub enum ThemeMenuMsg {
@@ -86,220 +82,254 @@ pub enum ThemeMenuMsg {
     Dwelled(Rc<ThemeChoice>),
 }
 
-/// The status bar's theme menu: a target switch above the themes the target
-/// can take, with its own theme pinned first as the row that clears it.
-pub struct ThemeMenu {
-    target: ThemeTarget,
-    root_ref: NodeRef,
-    items_ref: NodeRef,
-
-    /// The widest this menu has rendered, which it never shrinks below.
-    width: f64,
-
+/// What the menu does not show: the preview and the hover waiting to be one.
+#[derive(Default)]
+struct Hovering {
     /// The choice this menu is previewing.
     previewed: Option<ThemeChoice>,
 
     /// The hovered choice waiting out its dwell.
     dwelling: Option<Rc<ThemeChoice>>,
-
-    /// Whether hovers preview at all.
-    previews: bool,
 }
 
-impl ThemeMenu {
-    /// Raise the menu's minimum width to its rendered width.
-    fn ratchet_width(&mut self) {
-        let Some(root) = self.root_ref.cast::<HtmlElement>() else {
-            return;
+/// The status bar's theme menu: a target switch above the themes the target
+/// can take, with its own theme pinned first as the row that clears it.
+#[component]
+pub fn ThemeMenu(
+    props: Dyn<ThemeMenuProps>,
+    on_select: Rc<dyn Fn(ThemeTarget, ThemeChoice)>,
+    on_preview: Rc<dyn Fn(ThemeTarget, Option<ThemeChoice>)>,
+) -> View {
+    let scope = Scope::current();
+    let root_ref = NodeRef::default();
+    let items_ref = NodeRef::default();
+    let width = Rc::new(Cell::new(0.0));
+    let ratchet_width: Rc<dyn Fn()> = Rc::new({
+        let root_ref = root_ref.clone();
+        move || {
+            let Some(root) = root_ref.cast::<HtmlElement>() else {
+                return;
+            };
+
+            let next = root.get_bounding_client_rect().width();
+            if next > width.get() {
+                width.set(next);
+                let _ = root.style().set_property("min-width", &format!("{next}px"));
+            }
+        }
+    });
+
+    let start = if untracked(|| props.get().has_panel) {
+        ThemeTarget::Panel
+    } else {
+        ThemeTarget::Workspace
+    };
+
+    let previews = !prefers_reduced_motion();
+    let hovering: RefCell<Hovering> = RefCell::default();
+    let (target, link) = crate::ui::reducer::reducer(&scope, Value(start), {
+        let ratchet_width = ratchet_width.clone();
+        move |target: &Value<ThemeTarget>, msg, link| {
+            let mut hovering = hovering.borrow_mut();
+            match msg {
+                ThemeMenuMsg::Target(next) => {
+                    ratchet_width();
+                    hovering.dwelling = None;
+                    hovering.previewed = None;
+                    on_preview(target.0, None);
+                    return Value(next);
+                },
+                ThemeMenuMsg::Hover(_) if !previews => {},
+                ThemeMenuMsg::Hover(None) => {
+                    hovering.dwelling = None;
+                    if hovering.previewed.take().is_some() {
+                        on_preview(target.0, None);
+                    }
+                },
+                ThemeMenuMsg::Hover(hover) if hover == hovering.previewed => {
+                    hovering.dwelling = None;
+                },
+                ThemeMenuMsg::Hover(Some(choice)) => {
+                    if hovering.dwelling.as_deref() != Some(&choice) {
+                        let dwelling = Rc::new(choice);
+                        hovering.dwelling = Some(dwelling.clone());
+                        let link = link.clone();
+                        ApiFuture::spawn(async move {
+                            set_timeout(PREVIEW_DWELL_MS).await?;
+                            link.send(ThemeMenuMsg::Dwelled(dwelling));
+                            Ok(())
+                        });
+                    }
+                },
+                ThemeMenuMsg::Dwelled(dwelled) => {
+                    if hovering
+                        .dwelling
+                        .take_if(|dwelling| Rc::ptr_eq(dwelling, &dwelled))
+                        .is_some()
+                    {
+                        hovering.previewed = Some((*dwelled).clone());
+                        on_preview(target.0, hovering.previewed.clone());
+                    }
+                },
+            }
+
+            target.clone()
+        }
+    });
+
+    scope.effect({
+        let props = props.clone();
+        let target = target.clone();
+        move || {
+            props.get();
+            target.value();
+            let ratchet_width = ratchet_width.clone();
+            after_commit(move || ratchet_width());
+        }
+    });
+
+    let switch = |to: ThemeTarget, label: &'static str| {
+        let onmousedown = {
+            let link = link.clone();
+            let props = props.clone();
+            move |event: MouseEvent| {
+                event.prevent_default();
+                let enabled = to == ThemeTarget::Workspace || untracked(|| props.get().has_panel);
+                if enabled {
+                    link.send(ThemeMenuMsg::Target(to));
+                }
+            }
         };
 
-        let width = root.get_bounding_client_rect().width();
-        if width > self.width {
-            self.width = width;
-            let _ = root
-                .style()
-                .set_property("min-width", &format!("{width}px"));
+        let class = {
+            let target = target.clone();
+            let props = props.clone();
+            move || {
+                let mut class = "theme-menu-target".to_owned();
+                if target.value() == to {
+                    class.push_str(" selected");
+                }
+
+                if to == ThemeTarget::Panel && !props.get().has_panel {
+                    class.push_str(" disabled");
+                }
+
+                class
+            }
+        };
+
+        html! { <span data-label={label} onmousedown={onmousedown} class={class()} /> }
+    };
+
+    let onmouseout = {
+        let items = items_ref.clone();
+        let link = link.clone();
+        move |event: MouseEvent| {
+            let related = event
+                .related_target()
+                .and_then(|target| target.dyn_into::<Node>().ok());
+
+            let stays = items
+                .cast::<Node>()
+                .zip(related)
+                .is_some_and(|(items, node)| items.contains(Some(&node)));
+
+            if !stays {
+                link.send(ThemeMenuMsg::Hover(None));
+            }
         }
-    }
-}
+    };
 
-impl Component for ThemeMenu {
-    type Message = ThemeMenuMsg;
-    type Properties = ThemeMenuProps;
+    let items = {
+        let props = props.clone();
+        let target = target.clone();
+        move || {
+            let props = props.get();
+            let target = target.value();
+            let (pinned, fallback) = match target {
+                ThemeTarget::Panel => (
+                    props.panel_theme.clone(),
+                    props.shown_workspace_theme.clone(),
+                ),
+                ThemeTarget::Workspace => {
+                    (props.workspace_theme.clone(), props.themes.first().cloned())
+                },
+            };
 
-    fn create(ctx: &Context<Self>) -> Self {
-        let target = if ctx.props().has_panel {
+            let rest = props.themes.iter().filter(|theme| {
+                pinned.as_ref() != Some(*theme) && fallback.as_ref() != Some(*theme)
+            });
+
+            pinned
+                .iter()
+                .chain(rest)
+                .map(|theme| {
+                    (
+                        target == ThemeTarget::Panel,
+                        theme.clone(),
+                        pinned.as_ref() == Some(theme),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+
+    let item_link = link.clone();
+    let item_view = move |is_panel: bool, theme: String, is_pinned: bool| {
+        let target = if is_panel {
             ThemeTarget::Panel
         } else {
             ThemeTarget::Workspace
         };
 
-        Self {
-            target,
-            root_ref: NodeRef::default(),
-            items_ref: NodeRef::default(),
-            width: 0.0,
-            previewed: None,
-            dwelling: None,
-            previews: !prefers_reduced_motion(),
-        }
-    }
-
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
-        match msg {
-            ThemeMenuMsg::Target(target) => {
-                self.ratchet_width();
-                self.dwelling = None;
-                self.previewed = None;
-                ctx.props().on_preview.emit((self.target, None));
-                self.target = target;
-                true
-            },
-            ThemeMenuMsg::Hover(_) if !self.previews => false,
-            ThemeMenuMsg::Hover(None) => {
-                self.dwelling = None;
-                if self.previewed.take().is_some() {
-                    ctx.props().on_preview.emit((self.target, None));
-                }
-
-                false
-            },
-            ThemeMenuMsg::Hover(hover) if hover == self.previewed => {
-                self.dwelling = None;
-                false
-            },
-            ThemeMenuMsg::Hover(Some(choice)) => {
-                if self.dwelling.as_deref() != Some(&choice) {
-                    let dwelling = Rc::new(choice);
-                    self.dwelling = Some(dwelling.clone());
-                    let link = ctx.link().clone();
-                    ApiFuture::spawn(async move {
-                        set_timeout(PREVIEW_DWELL_MS).await?;
-                        link.send_message(ThemeMenuMsg::Dwelled(dwelling));
-                        Ok(())
-                    });
-                }
-
-                false
-            },
-            ThemeMenuMsg::Dwelled(dwelled) => {
-                if self
-                    .dwelling
-                    .take_if(|dwelling| Rc::ptr_eq(dwelling, &dwelled))
-                    .is_some()
-                {
-                    self.previewed = Some((*dwelled).clone());
-                    ctx.props()
-                        .on_preview
-                        .emit((self.target, self.previewed.clone()));
-                }
-
-                false
-            },
-        }
-    }
-
-    fn rendered(&mut self, _ctx: &Context<Self>, _first_render: bool) {
-        self.ratchet_width();
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let has_panel = ctx.props().has_panel;
-        let target = self.target;
-        let (pinned, fallback) = match target {
-            ThemeTarget::Panel => (
-                ctx.props().panel_theme.clone(),
-                ctx.props().shown_workspace_theme.clone(),
-            ),
-            ThemeTarget::Workspace => (
-                ctx.props().workspace_theme.clone(),
-                ctx.props().themes.first().cloned(),
-            ),
+        let choice = if is_pinned {
+            ThemeChoice::Clear
+        } else {
+            ThemeChoice::Named(theme.clone())
         };
 
-        let switch = |to: ThemeTarget, label: &'static str, enabled: bool| {
-            let onmousedown = ctx.link().batch_callback(move |event: MouseEvent| {
+        let onmousedown = {
+            let on_select = on_select.clone();
+            let choice = choice.clone();
+            move |event: MouseEvent| {
                 event.prevent_default();
-                enabled.then_some(ThemeMenuMsg::Target(to))
-            });
-
-            let class = classes!(
-                "theme-menu-target",
-                (target == to).then_some("selected"),
-                (!enabled).then_some("disabled")
-            );
-
-            html! { <span {class} data-label={label} {onmousedown} /> }
-        };
-
-        let onmouseout = {
-            let items = self.items_ref.clone();
-            ctx.link().batch_callback(move |event: MouseEvent| {
-                let related = event
-                    .related_target()
-                    .and_then(|target| target.dyn_into::<Node>().ok());
-
-                let stays = items
-                    .cast::<Node>()
-                    .zip(related)
-                    .is_some_and(|(items, node)| items.contains(Some(&node)));
-
-                (!stays).then_some(ThemeMenuMsg::Hover(None))
-            })
-        };
-
-        let rest =
-            ctx.props().themes.iter().filter(|theme| {
-                pinned.as_ref() != Some(*theme) && fallback.as_ref() != Some(*theme)
-            });
-
-        let items = pinned.iter().chain(rest).map(|theme| {
-            let is_pinned = pinned.as_ref() == Some(theme);
-            let choice = if is_pinned {
-                ThemeChoice::Clear
-            } else {
-                ThemeChoice::Named(theme.clone())
-            };
-
-            let onmousedown = ctx.props().on_select.reform({
-                let choice = choice.clone();
-                move |event: MouseEvent| {
-                    event.prevent_default();
-                    (target, choice.clone())
-                }
-            });
-
-            let onmouseover = ctx
-                .link()
-                .callback(move |_: MouseEvent| ThemeMenuMsg::Hover(Some(choice.clone())));
-
-            let class = classes!(
-                "dropdown-menu-item",
-                "theme-menu-item",
-                is_pinned.then_some("pinned")
-            );
-
-            html! {
-                <span key={theme.clone()} {class} {onmousedown} {onmouseover}>
-                    <span class="dropdown-menu-label">{ theme.clone() }</span>
-                </span>
+                on_select(target, choice.clone());
             }
-        });
+        };
+
+        let onmouseover = {
+            let link = item_link.clone();
+            move |_: MouseEvent| link.send(ThemeMenuMsg::Hover(Some(choice.clone())))
+        };
+
+        let class = if is_pinned {
+            "dropdown-menu-item theme-menu-item pinned"
+        } else {
+            "dropdown-menu-item theme-menu-item"
+        };
 
         html! {
-            <div ref={&self.root_ref} class="theme-menu">
-                <div class="theme-menu-targets">
-                    { switch(ThemeTarget::Panel, "theme-panel", has_panel) }
-                    { switch(ThemeTarget::Workspace, "theme-interface", true) }
-                </div>
-                <div
-                    ref={&self.items_ref}
-                    class="dropdown-group-container theme-menu-items"
-                    {onmouseout}
-                >
-                    { for items }
-                </div>
-            </div>
+            <span onmousedown={onmousedown} onmouseover={onmouseover} class={class}>
+                <span class="dropdown-menu-label">{ theme.clone() }</span>
+            </span>
         }
+    };
+
+    html! {
+        <div ref={root_ref} class="theme-menu">
+            <div class="theme-menu-targets">
+                {..switch(ThemeTarget::Panel, "theme-panel")}
+                {..switch(ThemeTarget::Workspace, "theme-interface")}
+            </div>
+            <div
+                ref={items_ref}
+                onmouseout={onmouseout}
+                class="dropdown-group-container theme-menu-items"
+            >
+                for (is_panel, theme, is_pinned) in items() {
+                    {..item_view(is_panel, theme, is_pinned)}
+                }
+            </div>
+        </div>
     }
 }

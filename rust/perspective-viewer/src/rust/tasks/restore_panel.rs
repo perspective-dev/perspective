@@ -339,7 +339,7 @@ pub(crate) async fn restore_panel_step(
 
     result?;
     if rebound {
-        workspace.bindings_changed().emit(());
+        workspace.published(|| workspace.bindings_changed().emit(()));
     }
 
     if fresh {

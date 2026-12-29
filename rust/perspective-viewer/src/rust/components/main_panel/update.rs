@@ -19,9 +19,8 @@ use std::rc::Rc;
 
 use perspective_js::utils::{ApiFuture, JsValueSerdeExt};
 use wasm_bindgen::prelude::*;
-use yew::prelude::*;
 
-use super::{ChromeColumn, ChromeMenu, MainPanel, MainPanelMsg, MenuOrigin, MenuRequest};
+use super::{ChromeColumn, ChromeMenu, Context, MainPanel, MainPanelMsg, MenuOrigin, MenuRequest};
 use crate::components::panel_command::PanelCommand;
 use crate::config::CommandLocation;
 use crate::js::{Layout, LayoutExt, RegularLayout};
@@ -33,11 +32,7 @@ use crate::utils::{PtrEqRc, spawn_owned};
 use crate::workspace::PanelId;
 
 impl MainPanel {
-    pub(super) fn on_pointer_event(
-        &self,
-        ctx: &Context<Self>,
-        event: web_sys::PointerEvent,
-    ) -> bool {
+    pub(super) fn on_pointer_event(&self, ctx: &Context, event: web_sys::PointerEvent) -> bool {
         if event.target().map(JsValue::from)
             == self
                 .main_panel_ref
@@ -53,7 +48,7 @@ impl MainPanel {
     /// Report closed every panel gone from the `Workspace` whose cell this
     /// commit removed, and re-render so its frame leaves the DOM in the
     /// commit's paint.
-    pub(super) fn on_layout_updated(&mut self, ctx: &Context<Self>) -> bool {
+    pub(super) fn on_layout_updated(&mut self, ctx: &Context) -> bool {
         let el = self.layout.clone();
         self.drag = None;
         let layout: RegularLayout = el.unchecked_into();
@@ -116,7 +111,7 @@ impl MainPanel {
     }
 
     /// Draw the panels a drag has revealed in the stack it left.
-    pub(super) fn on_layout_previewed(&mut self, ctx: &Context<Self>, tree: Layout) -> bool {
+    pub(super) fn on_layout_previewed(&mut self, ctx: &Context, tree: Layout) -> bool {
         if self.drag.is_none() {
             return false;
         }
@@ -157,19 +152,19 @@ impl MainPanel {
         changed
     }
 
-    pub(super) fn on_tab_selected(&self, ctx: &Context<Self>, name: String) -> bool {
+    pub(super) fn on_tab_selected(&self, ctx: &Context, name: String) -> bool {
         ctx.props().on_activate_panel.emit(name);
         false
     }
 
-    pub(super) fn on_panel_pointer_down(&self, ctx: &Context<Self>, name: String) -> bool {
+    pub(super) fn on_panel_pointer_down(&self, ctx: &Context, name: String) -> bool {
         ctx.props().on_activate_panel.emit(name);
         false
     }
 
     pub(super) fn on_context_menu(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         id: Option<String>,
         x: f64,
         y: f64,
@@ -256,7 +251,7 @@ impl MainPanel {
     /// it or its panel has since closed.
     pub(super) fn on_context_menu_resolved(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         request: Rc<MenuRequest>,
         commands: ResolvedCommands,
     ) -> bool {
@@ -290,7 +285,7 @@ impl MainPanel {
     }
 
     /// Dispatch a picked custom command with the open menu's context.
-    pub(super) fn on_custom_command(&mut self, ctx: &Context<Self>, key: String) -> bool {
+    pub(super) fn on_custom_command(&mut self, ctx: &Context, key: String) -> bool {
         if self.context_menu.is_some() {
             let context = self.context_menu_commands.context.clone();
             ctx.props()
@@ -302,7 +297,7 @@ impl MainPanel {
         false
     }
 
-    pub(super) fn on_command(&mut self, ctx: &Context<Self>, cmd: PanelCommand) -> bool {
+    pub(super) fn on_command(&mut self, ctx: &Context, cmd: PanelCommand) -> bool {
         let Some(target) = self.context_menu.as_ref().map(|menu| menu.panel.clone()) else {
             return false;
         };

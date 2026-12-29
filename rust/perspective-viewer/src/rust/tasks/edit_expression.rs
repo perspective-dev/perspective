@@ -25,11 +25,24 @@ use crate::renderer::Renderer;
 use crate::session::Session;
 use crate::*;
 
-fn reopen(presentation: &Presentation, name: String) {
-    presentation.set_open_column_settings(Some(OpenColumnSettings {
-        target: Some(ColumnSettingsTarget::Column(name)),
-        tab: Some(ColumnSettingsTab::Attributes),
-    }));
+/// Applies `update` and moves the column-settings drawer onto `name`, drawn
+/// as one change.
+fn apply_and_reopen(
+    session: &Session,
+    renderer: &Renderer,
+    presentation: &Presentation,
+    update: ViewConfigUpdate,
+    name: String,
+) -> ApiResult<ApiFuture<()>> {
+    perspective_ui::batch(|| {
+        let run = apply_and_render(session, renderer, update)?;
+        presentation.set_open_column_settings(Some(OpenColumnSettings {
+            target: Some(ColumnSettingsTarget::Column(name)),
+            tab: Some(ColumnSettingsTab::Attributes),
+        }));
+
+        Ok(run)
+    })
 }
 
 /// Replace the expression at `old_name` with `new_expr` and re-render,
@@ -47,9 +60,8 @@ pub fn update_expr(
             .to_props()
             .create_replace_expression_update(&old_name, &new_expr);
 
-        let run = apply_and_render(&session, &renderer, update)?;
-        reopen(&presentation, new_expr.name.to_string());
-        run.await?;
+        let name = new_expr.name.to_string();
+        apply_and_reopen(&session, &renderer, &presentation, update, name)?.await?;
         Ok(())
     });
 }
@@ -63,16 +75,14 @@ pub fn save_expr(
     expr: Expression,
 ) -> ApiResult<()> {
     let expr_name: String = expr.name.clone().into();
-    let task = {
-        let mut serde_exprs = session.get_view_config().expressions.clone();
-        serde_exprs.insert(&expr);
-        apply_and_render(session, renderer, ViewConfigUpdate {
-            expressions: Some(serde_exprs),
-            ..Default::default()
-        })
-    }?;
+    let mut serde_exprs = session.get_view_config().expressions.clone();
+    serde_exprs.insert(&expr);
+    let update = ViewConfigUpdate {
+        expressions: Some(serde_exprs),
+        ..Default::default()
+    };
 
-    reopen(presentation, expr_name);
+    let task = apply_and_reopen(session, renderer, presentation, update, expr_name)?;
     ApiFuture::spawn(task);
     Ok(())
 }

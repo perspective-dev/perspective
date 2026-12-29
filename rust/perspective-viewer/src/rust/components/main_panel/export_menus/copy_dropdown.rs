@@ -12,46 +12,28 @@
 
 use std::rc::Rc;
 
-use yew::prelude::*;
+use perspective_ui::{Dyn, View, component, html};
 
+use super::DropDownMenu;
 use crate::config::*;
 use crate::renderer::*;
-use crate::ui::{DropDownMenu, DropDownMenuItem};
+use crate::ui::DropDownMenuItem;
 
 type CopyDropDownMenuItem = DropDownMenuItem<ExportFile>;
 
-#[derive(Properties, PartialEq)]
-pub struct CopyDropDownMenuProps {
-    pub callback: Callback<ExportFile>,
-    pub renderer: Renderer,
-}
+/// The formats a panel's view can be copied to the clipboard as.
+#[component]
+pub fn CopyDropDownMenu(renderer: Dyn<Renderer>, callback: Rc<dyn Fn(ExportFile)>) -> View {
+    let values = move || {
+        let renderer = renderer.get();
+        let is_chart = renderer.is_chart();
+        let has_selection = renderer.get_selection().is_some();
+        Rc::new(get_menu_items(is_chart, has_selection))
+    };
 
-pub struct CopyDropDownMenu {}
-
-impl Component for CopyDropDownMenu {
-    type Message = ();
-    type Properties = CopyDropDownMenuProps;
-
-    fn create(_ctx: &Context<Self>) -> Self {
-        Self {}
-    }
-
-    fn update(&mut self, _ctx: &Context<Self>, _msg: Self::Message) -> bool {
-        true
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> yew::virtual_dom::VNode {
-        let is_chart = ctx.props().renderer.is_chart();
-        let has_selection = ctx.props().renderer.get_selection().is_some();
-        html! {
-            <>
-                <div id="test" />
-                <DropDownMenu<ExportFile>
-                    values={Rc::new(get_menu_items(is_chart, has_selection))}
-                    callback={&ctx.props().callback}
-                />
-            </>
-        }
+    html! {
+        <div id="test" />
+        <DropDownMenu values={values} callback={callback} />
     }
 }
 

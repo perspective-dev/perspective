@@ -77,8 +77,24 @@ impl<'a> ColumnsIteratorSet<'a> {
         renderer: &'a Renderer,
         presentation: &Presentation,
     ) -> ColumnsIteratorSet<'a> {
-        let is_dragover_column = presentation.is_dragover(DragTarget::Active);
-        let is_dragover_copy = presentation.is_drag_copy_from(DragTarget::Active);
+        Self::with_drag(
+            config,
+            metadata,
+            renderer,
+            presentation.is_dragover(DragTarget::Active),
+            presentation.is_drag_copy_from(DragTarget::Active),
+        )
+    }
+
+    /// The columns as a drag over the active columns at `is_dragover_column`
+    /// shows them.
+    pub fn with_drag(
+        config: &'a ViewConfig,
+        metadata: &'a SessionMetadata,
+        renderer: &'a Renderer,
+        is_dragover_column: Option<(usize, String)>,
+        is_dragover_copy: bool,
+    ) -> ColumnsIteratorSet<'a> {
         let named_columns = renderer.metadata().config_column_names.clone();
         ColumnsIteratorSet {
             config,

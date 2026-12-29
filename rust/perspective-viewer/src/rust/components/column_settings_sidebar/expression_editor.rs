@@ -10,159 +10,150 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+//! The expression editor of the Attributes tab, which validates as it is
+//! typed.
+
+use std::cell::Cell;
 use std::rc::Rc;
 
-use perspective_client::{ExprValidationError, clone};
-use yew::prelude::*;
+use perspective_client::ExprValidationError;
+use perspective_ui::{Dyn, Scope, View, after_commit, component, html, untracked};
 
 use crate::components::editors::code_editor::CodeEditor;
 use crate::session::Session;
 use crate::tasks::{ExprValidation, validate_expression};
+use crate::ui::reducer::reducer;
+use crate::utils::Callback;
 
-#[derive(Properties, PartialEq, Clone)]
-pub struct ExpressionEditorProps {
-    pub on_save: Callback<()>,
-    pub on_validate: Callback<bool>,
-    pub on_input: Callback<Rc<String>>,
-    pub alias: Option<String>,
-    pub disabled: bool,
-
-    /// The saved expression text this editor edits against.
-    pub initial_expr: Rc<String>,
-
-    #[prop_or_default]
-    pub reset_count: u8,
-
-    // State
-    pub session: Session,
-}
-
-#[derive(Debug)]
 pub enum ExpressionEditorMsg {
     SetExpr(Rc<String>),
     ValidateComplete(ExprValidation),
 }
 
-/// Expression editor component `CodeEditor` and a button toolbar.
-pub struct ExpressionEditor {
+#[derive(Clone, perspective_ui::Store)]
+struct Model {
     expr: Rc<String>,
     error: Option<ExprValidationError>,
-    oninput: Callback<Rc<String>>,
-
-    /// Monotonically increasing request id used to drop stale
-    /// validation results when the user types faster than the engine
-    /// can validate.
-    validation_req_id: u64,
-
-    /// The id of the most recently dispatched validation; the result
-    /// is only applied when its echoed id matches.
-    last_dispatched_req_id: u64,
 }
 
-impl Component for ExpressionEditor {
-    type Message = ExpressionEditorMsg;
-    type Properties = ExpressionEditorProps;
+#[component]
+pub fn ExpressionEditor(
+    on_save: Rc<dyn Fn()>,
+    on_validate: Rc<dyn Fn(bool)>,
+    on_input: Rc<dyn Fn(Rc<String>)>,
+    alias: Dyn<Option<String>>,
+    disabled: Dyn<bool>,
 
-    fn create(ctx: &Context<Self>) -> Self {
-        let oninput = ctx.link().callback(ExpressionEditorMsg::SetExpr);
-        let expr = ctx.props().initial_expr.clone();
-        ctx.link()
-            .send_message(Self::Message::SetExpr(expr.clone()));
+    initial_expr: Dyn<Rc<String>>,
+    reset_count: Dyn<u8>,
+    session: Dyn<Session>,
+) -> View {
+    let scope = Scope::current();
 
-        Self {
-            error: None,
-            expr,
-            oninput,
-            validation_req_id: 0,
-            last_dispatched_req_id: 0,
-        }
-    }
+    let start = Model {
+        expr: untracked(|| initial_expr.get()),
+        error: None,
+    };
 
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
-        match msg {
+    let request = Cell::new(0u64);
+    let (model, link) = reducer(&scope, start, {
+        let alias = alias.clone();
+        move |model: &Model, msg, link| match msg {
             ExpressionEditorMsg::SetExpr(val) => {
-                ctx.props().on_input.emit(val.clone());
-                self.expr = val.clone();
-                self.validation_req_id += 1;
-                self.last_dispatched_req_id = self.validation_req_id;
-                let cb = ctx.link().callback(ExpressionEditorMsg::ValidateComplete);
+                on_input(val.clone());
+                request.set(request.get() + 1);
+                let callback = Callback::from({
+                    let link = link.clone();
+                    move |result| link.send(ExpressionEditorMsg::ValidateComplete(result))
+                });
+
                 validate_expression(
-                    &ctx.props().session,
-                    cb,
-                    self.validation_req_id,
+                    &untracked(|| session.get()),
+                    callback,
+                    request.get(),
                     (*val).clone(),
                 );
-                true
+
+                Model {
+                    expr: if *model.expr == *val {
+                        model.expr.clone()
+                    } else {
+                        val
+                    },
+                    error: model.error.clone(),
+                }
             },
             ExpressionEditorMsg::ValidateComplete(result) => {
-                if result.req_id != self.last_dispatched_req_id {
-                    // Stale result from a superseded request — ignore.
-                    return false;
+                if result.req_id != request.get() {
+                    return model.clone();
                 }
-                self.error = result.error;
-                if self.error.is_none() {
-                    let _: Option<bool> = try {
-                        let alias = ctx.props().alias.as_ref()?;
-                        let session = &ctx.props().session;
-                        let old = session
+
+                let is_valid = result.error.is_none();
+                if is_valid {
+                    let session = untracked(|| session.get());
+                    let _: Option<()> = try {
+                        let alias = untracked(|| alias.get())?;
+                        session
                             .store()
                             .peek()
                             .metadata
-                            .get_expression_by_alias(alias)?;
-                        let is_edited = *self.expr != old;
+                            .get_expression_by_alias(&alias)?;
+
                         session
                             .metadata_mut()
-                            .set_edit_by_alias(alias, self.expr.to_string());
-
-                        is_edited
+                            .set_edit_by_alias(&alias, model.expr.to_string());
                     };
-
-                    ctx.props().on_validate.emit(true);
-                } else {
-                    ctx.props().on_validate.emit(false);
                 }
-                true
+
+                on_validate(is_valid);
+                Model {
+                    expr: model.expr.clone(),
+                    error: result.error,
+                }
             },
         }
-    }
+    });
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let disabled_class = ctx.props().disabled.then_some("disabled");
-        clone!(ctx.props().disabled);
-        html! {
-            <>
-                <label class="item_title">{ "Expression" }</label>
-                <div id="editor-container" class={disabled_class}>
-                    <CodeEditor
-                        autofocus=true
-                        expr={&self.expr}
-                        autosuggest=true
-                        error={self.error.clone().map(|x| x.into())}
-                        {disabled}
-                        oninput={self.oninput.clone()}
-                        onsave={ctx.props().on_save.clone()}
-                    />
-                    <div id="psp-expression-editor-meta">
-                        <div class="error">
-                            { &self.error.clone().map(|e| e.error_message).unwrap_or_default() }
-                        </div>
-                    </div>
+    link.send(ExpressionEditorMsg::SetExpr(model.peek().expr.clone()));
+    scope.effect({
+        let link = link.clone();
+        let seen = std::cell::RefCell::new(None);
+        move || {
+            let next = (alias.get(), reset_count.get(), initial_expr.get());
+            if seen.borrow().as_ref() != Some(&next) {
+                let is_built = seen.replace(Some(next.clone())).is_some();
+                if is_built {
+                    let link = link.clone();
+                    after_commit(move || link.send(ExpressionEditorMsg::SetExpr(next.2)));
+                }
+            }
+        }
+    });
+
+    let set_expr: Rc<dyn Fn(Rc<String>)> =
+        Rc::new(move |value| link.send(ExpressionEditorMsg::SetExpr(value)));
+
+    let shown = disabled.clone();
+    let text = model.clone();
+    let message = model.clone();
+    let error = model;
+    html! {
+        <label class="item_title">"Expression"</label>
+        <div id="editor-container" class={shown.get().then_some("disabled")}>
+            <CodeEditor
+                autofocus={true}
+                expr={move || text.expr()}
+                autosuggest={true}
+                error={move || error.error()}
+                disabled={disabled}
+                oninput={set_expr.clone()}
+                onsave={on_save.clone()}
+            />
+            <div id="psp-expression-editor-meta">
+                <div class="error">
+                    { message.error().map(|x| x.error_message).unwrap_or_default() }
                 </div>
-            </>
-        }
-    }
-
-    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
-        if ctx.props().alias != old_props.alias
-            || ctx.props().reset_count != old_props.reset_count
-            || ctx.props().initial_expr != old_props.initial_expr
-        {
-            ctx.link().send_message(ExpressionEditorMsg::SetExpr(
-                ctx.props().initial_expr.clone(),
-            ));
-            false
-        } else {
-            true
-        }
+            </div>
+        </div>
     }
 }

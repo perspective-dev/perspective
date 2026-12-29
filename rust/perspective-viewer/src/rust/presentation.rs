@@ -23,8 +23,6 @@ use async_lock::Mutex;
 use perspective_js::utils::*;
 use wasm_bindgen::prelude::*;
 use web_sys::*;
-use yew::html::ImplicitClone;
-use yew::prelude::*;
 
 pub use self::column_locator::{
     ColumnLocator, ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings,
@@ -33,7 +31,7 @@ pub use self::props::{
     DragDropProps, DragDropPropsStore, PresentationProps, PresentationPropsStore,
 };
 use crate::config::CommandLocation;
-pub use crate::ui::{DragDropContainer, DragEndCallback};
+pub use crate::ui::DragEndCallback;
 use crate::ui::{
     DragTargetState, PointerDownCallback, clear_document_selection, closest_draggable,
 };
@@ -126,15 +124,6 @@ pub struct PresentationHandle {
     drag_state: RefCell<DragState>,
     pub drop_received: PubSub<(String, DragTarget, DragEffect, usize)>,
 
-    /// Injected callback from the root component fired after a drag begins
-    /// (one frame later, to let the drag image latch). Replaces the former
-    /// `dragstart_received: PubSub` field on `DragDrop`.
-    pub on_dragstart: RefCell<Option<Callback<DragEffect>>>,
-
-    /// Injected callback from the root component fired when the drag ends,
-    /// regardless of drop outcome.
-    pub on_dragend: RefCell<Option<Callback<()>>>,
-
     /// Host-level `dragend` listener closure, attached to `viewer_elem` to
     /// guarantee `dragend` fires even when virtual DOM updates remove the
     /// dragged element from the shadow tree.
@@ -151,7 +140,6 @@ pub struct PresentationHandle {
     drag_target: RefCell<Option<DragTargetState>>,
 
     pub settings_open_changed: PubSub<(bool, bool)>,
-    pub on_is_workspace_changed: RefCell<Option<Callback<bool>>>,
     pub settings_before_open_changed: PubSub<bool>,
 
     /// Fires with the workspace drawer's new open state.
@@ -207,8 +195,6 @@ impl Deref for Presentation {
     }
 }
 
-impl ImplicitClone for Presentation {}
-
 impl Presentation {
     pub fn new(elem: &HtmlElement) -> Self {
         let theme = Self(Rc::new(PresentationHandle {
@@ -230,7 +216,6 @@ impl Presentation {
             settings_before_open_changed: Default::default(),
             workspace_drawer_open_changed: Default::default(),
             column_settings_open_changed: Default::default(),
-            on_is_workspace_changed: Default::default(),
             is_settings_open: Default::default(),
             open_column_settings: Default::default(),
             collapsed_control_groups: Default::default(),
@@ -241,8 +226,6 @@ impl Presentation {
             statusbar_pointer_event: PubSub::default(),
             drag_state: Default::default(),
             drop_received: Default::default(),
-            on_dragstart: Default::default(),
-            on_dragend: Default::default(),
             host_dragend: Default::default(),
             host_pointerdown: Default::default(),
             source_dragend: Default::default(),
@@ -338,9 +321,7 @@ impl Presentation {
 
     pub fn reset_attached(&self) {
         *self.0.is_workspace.borrow_mut() = None;
-        if let Some(cb) = self.on_is_workspace_changed.borrow().as_ref() {
-            cb.emit(self.get_is_workspace());
-        }
+        self.store().set_is_workspace(self.get_is_workspace());
     }
 
     pub fn get_is_workspace(&self) -> bool {
@@ -383,7 +364,10 @@ impl Presentation {
 
     /// See [`PresentationHandle::settings_open_changed`] for `announce`.
     pub fn set_settings_open(&self, open: bool, announce: bool) {
-        self.settings_open_changed.emit((open, announce));
+        perspective_ui::batch(|| {
+            self.store().set_is_settings_open(open);
+            self.settings_open_changed.emit((open, announce));
+        })
     }
 
     /// Sets the currently opened column settings. Emits an internal event on
@@ -661,7 +645,11 @@ impl Presentation {
             .workspace_theme_name_sync()
             .and_then(|active| themes.iter().position(|x| *x == active));
 
-        self.theme_config_updated.emit((themes, index));
+        perspective_ui::batch(|| {
+            self.store().swap(self.to_props(themes.clone()));
+            self.theme_config_updated.emit((themes, index));
+        });
+
         Ok(())
     }
 
@@ -862,13 +850,10 @@ impl Presentation {
     pub fn notify_drag_start(&self, column: String, effect: DragEffect) {
         *self.drag_state.borrow_mut() = DragState::DragInProgress(DragFrom { column, effect });
         self.register_host_dragend();
-        let emit = self.on_dragstart.borrow().clone();
+        let this = self.clone();
         ApiFuture::spawn(async move {
             request_animation_frame().await;
-            if let Some(cb) = emit {
-                cb.emit(effect);
-            }
-
+            this.dragdrop().swap(this.drag_drop_props());
             Ok(())
         });
     }
@@ -890,21 +875,18 @@ impl Presentation {
         *self.drag_state.borrow_mut() = DragState::NoDrag;
     }
 
-    /// Notify the root one microtask late, so a drop's config edit (itself
-    /// notified through a microtask) lands in the same render batch.
+    /// Clear the drag which components read one microtask late, so a drop's
+    /// config edit (itself notified through a microtask) is drawn with it.
     fn emit_drag_end(&self) {
-        let emit = self.on_dragend.borrow().clone();
+        let this = self.clone();
         ApiFuture::spawn(async move {
-            if let Some(cb) = emit {
-                cb.emit(());
-            }
-
+            this.dragdrop().swap(DragDropProps::default());
             Ok(())
         });
     }
 
     /// Register a `dragend` listener on the host `<perspective-viewer>`
-    /// element so that drag-end cleanup fires even when Yew re-renders
+    /// element so that drag-end cleanup fires even when re-renders
     /// remove the original dragged element from the shadow DOM.  The host
     /// element is outside the virtual DOM and therefore stable.
     fn register_source_dragend(&self, event: &DragEvent) -> ApiResult<()> {
@@ -996,8 +978,7 @@ impl Presentation {
     }
 
     /// Snapshot the current presentation state as a [`PresentationProps`]
-    /// value suitable for passing as a Yew prop.  Called by the root component
-    /// whenever a presentation-related PubSub event fires.
+    /// value for the presentation's store.
     ///
     /// `available_themes` must be provided by the caller because theme
     /// detection is async and therefore not available synchronously here.

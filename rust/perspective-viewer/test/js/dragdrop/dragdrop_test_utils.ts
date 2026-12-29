@@ -50,7 +50,7 @@ export async function shadowDragOver(page: Page, src: Locator, tgt: Locator) {
     // Move to the target center, generating dragenter + dragover events.
     await page.mouse.move(tgtX, tgtY, { steps: 10 });
 
-    // Allow Yew to process events and re-render.
+    // Allow the viewer to process events and redraw.
     await page.waitForTimeout(100);
 }
 

@@ -937,6 +937,40 @@ test.describe("Window columns", () => {
         expect(saved.windows["w1"].rows).toBe(5);
     });
 
+    test("a frame size the editor rejects is not left on screen", async ({
+        page,
+    }) => {
+        await page.evaluate(async () => {
+            const viewer = document.querySelector("perspective-viewer");
+            await viewer.restore({
+                plugin: "Debug",
+                settings: true,
+                columns: ["Row ID", "w1"],
+                windows: {
+                    w1: {
+                        column: "Sales",
+                        aggregate: "sum",
+                        order_by: ["Row ID", "asc"],
+                        cumulative: true,
+                    },
+                },
+            });
+        });
+
+        await page.click(
+            ".column-selector-column .expression-edit-button:not(.disabled)",
+        );
+
+        await page.click("#Window");
+        await page.selectOption("#window-frame-type", "Rows");
+        const param = page.locator("#window-editor-container input.parameter");
+        await param.fill("1");
+        await param.fill("");
+        await expect(param).toHaveValue("1");
+        await param.fill("-3");
+        await expect(param).toHaveValue("1");
+    });
+
     test("restore merges windows; explicit empty object clears them", async ({
         page,
     }) => {
