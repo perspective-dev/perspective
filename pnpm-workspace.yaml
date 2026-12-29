@@ -46,6 +46,8 @@ overrides:
     "@perspective-dev/client@5.8.0>@perspective-dev/server": "5.8.0"
     "@perspective-dev/client@5.9.0>@perspective-dev/server": "5.9.0"
     "apache-arrow>@types/node": "catalog:"
+    "domutils": "^4.1.0"
+    "renderkid>css-select": "^7.0.0"
     "vite": "catalog:"
 
 catalog:
@@ -119,7 +121,7 @@ catalog:
     "pyright": ~1.1.414
     "style-loader": ">=4 < 5"
     "superstore-arrow": "3.2.0"
-    "tar": "^7.4.3"
+    "tar": "^8.0.2"
     "tsx": ^4.23.15
     "typedoc": "^0.28.7"
     "typescript-eslint": ^8.74.0

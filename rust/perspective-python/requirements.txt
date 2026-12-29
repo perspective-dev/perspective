@@ -22,7 +22,7 @@ python-dateutil==2.9.0.post0
 robyn==0.88.0
 ruff>=0.5.3
 starlette==1.6.0
-tornado==6.5.8
+tornado==6.5.9
 traitlets==5.14.3
 websocket-client==1.8.0
 wheel==0.46.3
