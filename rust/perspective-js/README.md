@@ -2,18 +2,18 @@
 
 [![npm](https://img.shields.io/npm/v/@perspective-dev/client.svg?style=for-the-badge)](https://www.npmjs.com/package/@perspective-dev/client)
 
-Perspective is an open-source data grid, pivot table and charting component for 
+Perspective is an open-source data grid, pivot table and charting component for
 large, real-time and streaming datasets.
 
-`@perspective-dev/client` is the JavaScript and TypeScript API for
-Perspective's streaming query engine. The same `Client` connects to an engine
-running in a Web Worker (WebAssembly), in-process in Node.js, or remotely over
-WebSocket to a Python, Node.js or Rust server. It provides:
+`@perspective-dev/client` is the JavaScript and TypeScript API for Perspective's
+streaming query engine. The same `Client` connects to an engine running in a Web
+Worker (WebAssembly), in-process in Node.js, or remotely over WebSocket to a
+Python, Node.js or Rust server. It provides:
 
 - `Table`, a columnar, optionally indexed store which accepts
   [Apache Arrow](https://arrow.apache.org/), CSV and JSON, and streams
-  `update()` and `remove()` calls in real time. With `page_to_disk`, a
-  `Table` pages its columns to disk (OPFS in the browser) to exceed memory.
+  `update()` and `remove()` calls in real time. With `page_to_disk`, a `Table`
+  pages its columns to disk (OPFS in the browser) to exceed memory.
 - `View`, an incrementally-maintained query over a `Table`: `group_by`,
   `split_by` pivots, aggregates, filters, sorts and columnar expressions.
 - Reactive joins across tables.
@@ -50,8 +50,7 @@ view.on_update(async () => console.log(await view.to_json()));
 await table.update([{ region: "West", sales: 12.5 }]);
 ```
 
-In Node.js the engine runs in-process, and the module exports the API
-directly:
+In Node.js the engine runs in-process, and the module exports the API directly:
 
 ```javascript
 const perspective = require("@perspective-dev/client");

@@ -36,7 +36,7 @@ const App: React.FC = () => (
 ```
 
 `client` is forwarded to the element's `load()` method and `config` to
-`restoreWorkspace()`, each when it changes.
+`restoreWorkspace()`.
 
 ## Saving the user's changes
 

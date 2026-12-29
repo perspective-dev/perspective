@@ -3,8 +3,8 @@
 [![npm](https://img.shields.io/npm/v/@perspective-dev/react.svg?style=for-the-badge)](https://www.npmjs.com/package/@perspective-dev/react)
 
 React bindings for [Perspective](https://perspective-dev.github.io/), an
-interactive analytics and data visualization component for large, real-time
-and streaming datasets. This package wraps the
+interactive analytics and data visualization component for large, real-time and
+streaming datasets. This package wraps the
 [`<perspective-viewer>`](https://perspective-dev.github.io/viewer/modules/perspective-viewer.html)
 Custom Element in an idiomatic, declarative React component,
 `<PerspectiveViewer>`, which manages the element's imperative
@@ -81,18 +81,18 @@ const App: React.FC = () => (
 
 ## Props
 
-| Prop                | Type                                                          | Description                                                     |
-| :------------------ | :------------------------------------------------------------ | :-------------------------------------------------------------- |
-| `client`            | `Client \| Promise<Client>`                                   | Data source. When `undefined`, the viewer `eject()`s.           |
-| `config`            | `WorkspaceConfigUpdate`                                       | Panels and layout, applied via `restoreWorkspace()`.            |
-| `onPanelUpdate`     | `(config: ViewerConfigUpdate) => void`                        | Called with a panel's config whenever it changes.               |
-| `onConfigUpdate`    | `(config: ViewerConfigUpdate) => void`                        | Deprecated alias of `onPanelUpdate`.                            |
-| `onWorkspaceUpdate` | `(viewer: HTMLPerspectiveViewerElement) => void`              | Called after any change `saveWorkspace()` reflects.             |
-| `onClick`           | `(detail: PerspectiveClickEventDetail) => void`               | Called when the user clicks a datapoint.                        |
-| `onSelect`          | `(detail: PerspectiveSelectEventDetail) => void`              | Called when the user selects (or deselects) a datapoint or row. |
-| `commandSchema`     | `PerspectiveCommandSchema`                                    | Declares custom commands, applied via `setCommandSchema()`.     |
-| `commandScopes`     | `CommandLocation[]`                                           | Where `commandSchema` is evaluated; `["context-menu"]` default. |
-| `onCommand`         | `(detail: PerspectiveCommandEventDetail) => void`             | Called when the user picks a custom command.                    |
+| Prop                | Type                                              | Description                                                     |
+| :------------------ | :------------------------------------------------ | :-------------------------------------------------------------- |
+| `client`            | `Client \| Promise<Client>`                       | Data source. When `undefined`, the viewer `eject()`s.           |
+| `config`            | `WorkspaceConfigUpdate`                           | Panels and layout, applied via `restoreWorkspace()`.            |
+| `onPanelUpdate`     | `(config: ViewerConfigUpdate) => void`            | Called with a panel's config whenever it changes.               |
+| `onConfigUpdate`    | `(config: ViewerConfigUpdate) => void`            | Deprecated alias of `onPanelUpdate`.                            |
+| `onWorkspaceUpdate` | `(viewer: HTMLPerspectiveViewerElement) => void`  | Called after any change `saveWorkspace()` reflects.             |
+| `onClick`           | `(detail: PerspectiveClickEventDetail) => void`   | Called when the user clicks a datapoint.                        |
+| `onSelect`          | `(detail: PerspectiveSelectEventDetail) => void`  | Called when the user selects (or deselects) a datapoint or row. |
+| `commandSchema`     | `PerspectiveCommandSchema`                        | Declares custom commands, applied via `setCommandSchema()`.     |
+| `commandScopes`     | `CommandLocation[]`                               | Where `commandSchema` is evaluated; `["context-menu"]` default. |
+| `onCommand`         | `(detail: PerspectiveCommandEventDetail) => void` | Called when the user picks a custom command.                    |
 
 A subset of standard HTML attributes — `className`, `id`, `style`, `hidden`,
 `slot`, `tabIndex` and `title` — is forwarded to the underlying element.
@@ -108,9 +108,8 @@ unloaded state without unmounting it.
 ### `config`
 
 The viewer's panels, layout and global filters, forwarded to
-`viewer.restoreWorkspace()` whenever it (or `client`) changes. Each panel names
-its `table`. Configs are compared structurally, so passing a fresh-but-equal
-object literal on each render does not re-apply.
+`viewer.restoreWorkspace()`, which does nothing for a config the viewer already
+shows. Each panel names its `table`.
 
 ### `onWorkspaceUpdate`
 
@@ -146,9 +145,9 @@ component and are yours to manage.
 
 ## See also
 
--   [`react-example`](https://github.com/perspective-dev/perspective/tree/master/examples/react-example)
-    — a complete bundler-configured project using this package, including a
-    multi-panel workspace config.
--   [Perspective User Guide](https://perspective-dev.github.io/guide/)
--   [`<perspective-viewer>` API documentation](https://perspective-dev.github.io/viewer/modules/perspective-viewer.html)
--   [`@perspective-dev/client` API documentation](https://perspective-dev.github.io/browser/modules/src_ts_perspective.browser.ts.html)
+- [`react-example`](https://github.com/perspective-dev/perspective/tree/master/examples/react-example)
+  — a complete bundler-configured project using this package, including a
+  multi-panel workspace config.
+- [Perspective User Guide](https://perspective-dev.github.io/guide/)
+- [`<perspective-viewer>` API documentation](https://perspective-dev.github.io/viewer/modules/perspective-viewer.html)
+- [`@perspective-dev/client` API documentation](https://perspective-dev.github.io/browser/modules/src_ts_perspective.browser.ts.html)

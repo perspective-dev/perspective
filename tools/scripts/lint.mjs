@@ -38,7 +38,7 @@ export async function lint_js(is_fix = false) {
         "docs/package.json" \
         `.verbose();
 
-    await $`prettier --prose-wrap=always ${prettier_flags} "rust/*/docs/**/*.md"`.verbose();
+    await $`prettier --prose-wrap=always ${prettier_flags} "rust/*/docs/**/*.md" "**/README.md"`.verbose();
     const check = is_fix ? [] : ["--check"];
     const dirty = is_fix ? ["--allow-dirty"] : [];
     const staged = is_fix ? ["--allow-staged"] : [];
