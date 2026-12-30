@@ -10,17 +10,17 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-import { glob } from "glob-gitignore";
+import { execFileSync } from "child_process";
 import { promises as fs } from "fs";
 import * as fs_sync from "fs";
 
-const IGNORE_PATHS = fs_sync
-    .readFileSync(".gitignore")
-    .toString()
-    .split("\n")
-    .map((x) => x.trim())
-    .filter((x) => x.length > 0 && !x.startsWith("#"))
-    .concat(["llvm/*", "cmake/*", "pnpm-lock.yaml", "pnpm-workspace.yaml"]);
+const IGNORE_PATHS = [
+    ".cargo/**",
+    "llvm/**",
+    "cmake/**",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+];
 
 const FIX_PATHS = [
     ["**/*.rs", ["//", "/*", " *", " */"]],
@@ -35,7 +35,6 @@ const FIX_PATHS = [
     ["**/*.tsx", ["//", "/*", " *", " */"]],
     ["**/*.cpp", ["//", "/*", " *", " */"]],
     ["**/*.h", ["//", "/*", " *", " */"]],
-    [".github/**/*.yaml", ["# ", "#"]],
 ];
 
 function header_text(c, ...args) {
@@ -56,11 +55,27 @@ ${c} ┗━━━━━━━━━━━━━━━━━━━━━━━━
     );
 }
 
-async function check(is_write, pattern, comment) {
-    const matches = await glob(pattern, {
-        ignore: IGNORE_PATHS,
-    });
+function list_files(pattern) {
+    return execFileSync(
+        "git",
+        [
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            `:(glob)${pattern}`,
+            ...IGNORE_PATHS.map((x) => `:(exclude,glob)${x}`),
+        ],
+        { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    )
+        .split("\0")
+        .filter((x) => x.length > 0 && fs_sync.existsSync(x));
+}
 
+async function check(is_write, pattern, comment) {
+    const matches = list_files(pattern);
     let exit_code = 0;
     for (const match of matches) {
         if (fs_sync.lstatSync(match).isDirectory()) {

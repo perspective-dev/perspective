@@ -42,7 +42,7 @@ trace-allocator = ["perspective-js/trace-allocator"]
 llm-agent = []
 
 [build-dependencies]
-lightningcss = "1.0.0-alpha.71"
+lightningcss = "1.0.0-alpha.72"
 glob = "0.3.0"
 anyhow = "1.0.66"
 

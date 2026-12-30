@@ -10,21 +10,19 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-const HtmlWebPackPlugin = require("html-webpack-plugin");
-
 module.exports = {
     mode: process.env.NODE_ENV || "production",
-    entry: "./src/index.js",
+    entry: ["./src/index.html", "./src/index.js"],
     output: {
         filename: "index.js",
     },
-    plugins: [
-        new HtmlWebPackPlugin({
-            title: "Perspective Webpack Example",
-        }),
-    ],
     module: {
         rules: [
+            {
+                test: /\.html$/,
+                type: "asset/resource",
+                generator: { filename: "[name][ext]" },
+            },
             {
                 test: /\.css$/,
                 exclude: /node_modules/,

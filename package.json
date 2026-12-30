@@ -54,14 +54,13 @@
         "dotenv": "catalog:",
         "eslint": "catalog:",
         "husky": "catalog:",
-        "npm-run-all": "catalog:",
         "prettier": "catalog:",
         "tsx": "catalog:",
         "typescript-eslint": "catalog:"
     },
     "scripts": {
         "preinstall": "npx only-allow pnpm",
-        "postinstall": "npm-run-all postinstall:*",
+        "postinstall": "pnpm run --sequential \"/^postinstall:/\"",
         "postinstall:binaryen": "node tools/scripts/install_binaryen.mjs",
         "postinstall:emsdk": "node tools/scripts/install_emsdk.mjs",
         "postinstall:playwright": "pnpm exec playwright install chromium firefox",
