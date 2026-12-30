@@ -202,6 +202,11 @@ async function focus_package() {
             name: "@perspective-dev/react",
             value: "react",
         },
+        {
+            key: "f",
+            name: "@perspective-dev/ui",
+            value: "ui",
+        },
     ];
     const new_config = await inquirer.prompt([
         {

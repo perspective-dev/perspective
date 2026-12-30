@@ -12,14 +12,16 @@
 
 use futures::channel::oneshot::{Sender, channel};
 use perspective_js::utils::*;
-use yew::prelude::*;
 
-use super::PerspectiveViewer;
-use super::msg::PerspectiveViewerMsg::*;
+use super::{Context, Link, PerspectiveViewer};
 use crate::components::settings_panel::SelectedTab;
-use crate::presentation::{ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings};
+use crate::presentation::{
+    ColumnSettingsTab, ColumnSettingsTarget, OpenColumnSettings, PresentationPropsStore,
+};
 use crate::queries::{column_settings_tabs, get_current_column_locator};
+use crate::session::SessionProps;
 use crate::tasks::*;
+use crate::utils::Callback;
 
 impl PerspectiveViewer {
     /// The open column settings of `target`, on the tab its column opens to.
@@ -33,7 +35,7 @@ impl PerspectiveViewer {
             (_, Some(tab)) => tab,
             (Some(ColumnSettingsTarget::NewExpression), None) => ColumnSettingsTab::Attributes,
             (Some(ColumnSettingsTarget::Column(name)), None) => {
-                if self.session_props.is_column_active(name) {
+                if self.active_session().store().peek().is_column_active(name) {
                     ColumnSettingsTab::Style
                 } else {
                     ColumnSettingsTab::Attributes
@@ -42,18 +44,19 @@ impl PerspectiveViewer {
         };
 
         let settings = OpenColumnSettings { target, tab: None };
+        let session = self.active_session().store().peek();
         let tabs = get_current_column_locator(
             &settings,
-            &self.active_renderer,
-            &self.session_props.config,
-            &self.session_props.metadata,
+            &self.active_renderer(),
+            &session.config,
+            &session.metadata,
         )
         .map(|locator| {
             column_settings_tabs(
                 &locator,
-                &self.session_props.config,
-                &self.session_props.metadata,
-                &self.active_renderer,
+                &session.config,
+                &session.metadata,
+                &self.active_renderer(),
             )
         })
         .unwrap_or_default();
@@ -72,7 +75,7 @@ impl PerspectiveViewer {
 
     pub(super) fn on_open_settings_with_column(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         target: ColumnSettingsTarget,
     ) -> bool {
         if self.settings_open {
@@ -85,7 +88,7 @@ impl PerspectiveViewer {
 
     pub(super) fn on_open_column_settings(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         target: Option<ColumnSettingsTarget>,
         tab: Option<ColumnSettingsTab>,
         sender: Option<Sender<()>>,
@@ -119,11 +122,7 @@ impl PerspectiveViewer {
         true
     }
 
-    pub(super) fn on_column_settings_panel_auto_width(
-        &mut self,
-        ctx: &Context<Self>,
-        w: f64,
-    ) -> bool {
+    pub(super) fn on_column_settings_panel_auto_width(&mut self, ctx: &Context, w: f64) -> bool {
         if w > self.settings_geometry.column_settings_auto_width {
             self.settings_geometry.column_settings_auto_width = w;
             if self.settings_geometry.column_settings_pinned {
@@ -136,7 +135,7 @@ impl PerspectiveViewer {
         }
     }
 
-    pub(super) fn on_toggle_column_settings_pin(&mut self, ctx: &Context<Self>) -> bool {
+    pub(super) fn on_toggle_column_settings_pin(&mut self, ctx: &Context) -> bool {
         let is_pinned = self.settings_geometry.column_settings_pinned;
         let delta_w = measure_column_settings_pin_delta(&ctx.props().elem, is_pinned);
         if let Some(delta_w) = delta_w {
@@ -146,7 +145,7 @@ impl PerspectiveViewer {
         self.presize_pane_shift(
             ctx,
             delta_w.map(|w| (w, 0.0)),
-            ToggleColumnSettingsPinComplete,
+            |link, resolve| link.toggle_column_settings_pin_complete(resolve),
             Callback::noop(),
         );
         false
@@ -166,14 +165,14 @@ impl PerspectiveViewer {
     /// finalize at the exact settled cells (I6) and emit `on_settled`.
     pub(super) fn presize_pane_shift(
         &self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         delta: Option<(f64, f64)>,
-        commit_msg: impl Fn(Sender<()>) -> super::msg::PerspectiveViewerMsg + 'static,
+        commit: impl Fn(&Link, Sender<()>) + 'static,
         on_settled: Callback<()>,
     ) {
         let workspace = ctx.props().workspace.clone();
         let elem = ctx.props().elem.clone();
-        let callback = ctx.link().callback(commit_msg);
+        let callback = ctx.link().callback(commit);
         ApiFuture::spawn(async move {
             let presents = match delta {
                 Some((delta_w, delta_h)) => {
@@ -194,18 +193,48 @@ impl PerspectiveViewer {
 
     /// Whether the drawer renders for this `open_column_settings` snapshot
     /// (the `render()` mount predicate). Sensitive to the session snapshot
-    /// too — `snapshots.rs` re-evaluates it across an `UpdateSession` apply,
+    /// too — the root re-evaluates it when the session's store changes,
     /// which can invalidate the open column's locator (e.g. a drag
     /// replacing it in `columns`) and unmount the drawer without any
-    /// `UpdateColumnSettings` traffic.
+    /// `on_update_column_settings` call.
     pub(super) fn is_column_settings_mounted(&self, ocs: &OpenColumnSettings) -> bool {
+        let session = self.active_session().store().peek();
         get_current_column_locator(
             ocs,
-            &self.active_renderer,
-            &self.session_props.config,
-            &self.session_props.metadata,
+            &self.active_renderer(),
+            &session.config,
+            &session.metadata,
         )
         .is_some()
+    }
+
+    /// Resize the panels once drawn when a change to the active session
+    /// mounts or unmounts the docked drawer, which moves the main panel
+    /// with no `before-resize` for it.
+    pub(super) fn on_session_changed(&mut self, ctx: &Context, previous: &SessionProps) {
+        let shown = ctx.props().presentation.store().peek();
+        let was_mounted = get_current_column_locator(
+            &shown.open_column_settings,
+            &self.active_renderer(),
+            &previous.config,
+            &previous.metadata,
+        )
+        .is_some();
+
+        let now_mounted = self.is_column_settings_mounted(&shown.open_column_settings);
+        if self.settings_geometry.column_settings_pinned
+            && was_mounted != now_mounted
+            && !self.settings_geometry.column_settings_commit_pending
+        {
+            let (notify, rendered) = channel::<()>();
+            self.on_rendered.push(notify);
+            let workspace = ctx.props().workspace.clone();
+            ApiFuture::spawn(async move {
+                rendered.await?;
+                resize_visible_panels(&workspace).await;
+                Ok(())
+            });
+        }
     }
 
     /// The `open_column_settings` snapshot handler: mount/unmount of the
@@ -217,26 +246,26 @@ impl PerspectiveViewer {
     /// latest-wins slot to preserve commit order).
     pub(super) fn on_update_column_settings(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         ocs: OpenColumnSettings,
     ) -> bool {
-        self.refresh_session_snapshot(ctx);
+        let store = ctx.props().presentation.store();
+        let shown = store.peek();
         let effective = self
             .settings_geometry
             .column_settings_target
             .as_ref()
-            .unwrap_or(&self.presentation_props.open_column_settings);
+            .unwrap_or(&shown.open_column_settings);
         if ocs == *effective {
             return false;
         }
 
-        let was_mounted =
-            self.is_column_settings_mounted(&self.presentation_props.open_column_settings);
+        let was_mounted = self.is_column_settings_mounted(&shown.open_column_settings);
         let will_mount = self.is_column_settings_mounted(&ocs);
         let needs_presize =
             self.settings_geometry.column_settings_pinned && was_mounted != will_mount;
         if !needs_presize && !self.settings_geometry.column_settings_commit_pending {
-            self.presentation_props.open_column_settings = ocs;
+            store.set_open_column_settings(ocs);
             return true;
         }
 
@@ -266,7 +295,7 @@ impl PerspectiveViewer {
         self.presize_pane_shift(
             ctx,
             delta_w.map(|w| (w, 0.0)),
-            UpdateColumnSettingsCommit,
+            |link, resolve| link.update_column_settings_commit(resolve),
             Callback::noop(),
         );
         false
@@ -276,7 +305,7 @@ impl PerspectiveViewer {
         self.settings_geometry.column_settings_commit_pending = false;
         self.on_rendered.push(resolve);
         if let Some(ocs) = self.settings_geometry.column_settings_target.take() {
-            self.presentation_props.open_column_settings = ocs;
+            self.host.presentation.store().set_open_column_settings(ocs);
         }
 
         true
@@ -284,7 +313,7 @@ impl PerspectiveViewer {
 
     pub(super) fn on_column_settings_tab_changed(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         tab: ColumnSettingsTab,
     ) -> bool {
         let mut open_column_settings = ctx.props().presentation.get_open_column_settings();

@@ -49,6 +49,7 @@ anyhow = "1.0.66"
 [dependencies]
 perspective-client = { version = "~5.13.1" }
 perspective-js = { version = "~5.13.1" }
+perspective-ui = { version = "~5.13.1", path = "../perspective-ui" }
 
 # Provides async `Mutex` for locked sections such as `render`
 async-lock = "2.5.0"
@@ -106,7 +107,6 @@ wasm-bindgen = { version = "=0.2.114", features = ["enable-interning"] }
 wasm-bindgen-futures = "0.4.41"
 
 # Web framework
-yew = { version = "0.23.0", features = ["csr"] }
 
 # Browser stdlib bindings
 web-sys.version = "0.3.85"
@@ -117,6 +117,7 @@ web-sys.features = [
   "AbortSignal",
   "AddEventListenerOptions",
   "Blob",
+  "BlobPropertyBag",
   "CanvasRenderingContext2d",
   "Clipboard",
   "CssStyleDeclaration",
@@ -133,6 +134,7 @@ web-sys.features = [
   "DomRect",
   "DomStringMap",
   "DomTokenList",
+  "DocumentFragment",
   "Element",
   "Event",
   "EventTarget",
@@ -147,6 +149,7 @@ web-sys.features = [
   "HtmlCanvasElement",
   "HtmlCollection",
   "HtmlElement",
+  "HtmlInputElement",
   "HtmlTextAreaElement",
   "HtmlStyleElement",
   "HtmlSelectElement",
@@ -170,6 +173,7 @@ web-sys.features = [
   "RequestCredentials",
   "RequestInit",
   "Response",
+  "Text",
   "TextDecoder",
   "TextDecodeOptions",
   "TextMetrics",

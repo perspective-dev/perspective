@@ -42,6 +42,8 @@ const INHERIT = {
     stderr: "inherit",
 };
 
+const LOG_OVERRIDE = { "duplicate-object-key": "silent" };
+
 export async function build_all() {
     if (!process.env.PSP_SKIP_WASM) {
         const release_flag = IS_DEBUG ? "" : IS_FAST ? "--fast" : "--release";
@@ -98,6 +100,7 @@ export async function build_all() {
             plugins: [
                 WorkerPlugin({
                     inline: true,
+                    additionalOptions: { logOverride: LOG_OVERRIDE },
                     // plugins: [GlslMinify(), LightningCssMinify()],
                     // loader: {
                     //     ".css": "text",
@@ -132,6 +135,7 @@ export async function build_all() {
             plugins: [
                 WorkerPlugin({
                     inline: true,
+                    additionalOptions: { logOverride: LOG_OVERRIDE },
                     // plugins: [GlslMinify(), LightningCssMinify()],
                     // loader: {
                     //     ".css": "text",

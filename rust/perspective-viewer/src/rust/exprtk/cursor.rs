@@ -11,7 +11,6 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use perspective_client::ExprValidationError;
-use yew::prelude::*;
 
 /// A tokenizer cursor for ExprTK parsing.
 ///
@@ -38,9 +37,6 @@ pub struct Cursor<'a> {
     /// Expression text
     pub txt: &'a str,
 
-    /// Actual element
-    pub noderef: NodeRef,
-
     /// Auto complete text
     pub auto: Option<String>,
 }
@@ -60,7 +56,6 @@ impl<'a> Cursor<'a> {
             err,
             txt: "",
             auto: None,
-            noderef: NodeRef::default(),
         }
     }
 

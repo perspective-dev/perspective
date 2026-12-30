@@ -12,8 +12,7 @@
 
 use perspective_client::JoinType;
 use wasm_bindgen::JsCast;
-use web_sys::{HtmlInputElement, HtmlSelectElement};
-use yew::prelude::*;
+use web_sys::{Event, HtmlInputElement, HtmlSelectElement};
 
 use crate::tasks::JoinSpec;
 
@@ -28,6 +27,7 @@ pub enum JoinField {
 }
 
 /// An in-progress join of two of one `Client`'s `Table`s.
+#[derive(Clone, PartialEq)]
 pub struct JoinForm {
     pub client: String,
     pub left: String,

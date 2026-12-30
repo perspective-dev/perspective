@@ -570,6 +570,44 @@ const std = (nums) => {
                     view.delete();
                     table.delete();
                 });
+
+                for (const [aggregate, expected] of [
+                    ["q1", 4.5],
+                    ["median", 8.5],
+                    ["q3", 12.5],
+                ]) {
+                    test(`['z'] with 16 unsorted elements, ${aggregate}`, async function () {
+                        const table = await perspective.table({
+                            x: "float",
+                            z: "string",
+                        });
+
+                        await table.update(
+                            [
+                                9, 2, 6, 1, 15, 12, 5, 7, 13, 10, 3, 11, 8, 4,
+                                14, 16,
+                            ].map((x) => ({
+                                x,
+                                z: "a",
+                            })),
+                        );
+
+                        const view = await table.view({
+                            group_by: ["z"],
+                            columns: ["x"],
+                            aggregates: { x: aggregate },
+                        });
+
+                        const result = await view.to_json();
+                        expect(result).toEqual([
+                            { __ROW_PATH__: [], x: expected },
+                            { __ROW_PATH__: ["a"], x: expected },
+                        ]);
+
+                        await view.delete();
+                        await table.delete();
+                    });
+                }
             });
         });
 

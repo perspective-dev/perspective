@@ -91,6 +91,7 @@ const FIREFOX_SUITE_PACKAGES = [
     "viewer-datagrid",
     "viewer-charts",
     "viewer-summary",
+    "ui",
 ];
 
 const DEVICE_OPTIONS = {
@@ -158,6 +159,10 @@ const BROWSER_PACKAGES = [
     {
         packageName: "jupyterlab",
         testDir: "packages/jupyterlab/test/js",
+    },
+    {
+        packageName: "ui",
+        testDir: "rust/perspective-ui/tests/js",
     },
 ];
 

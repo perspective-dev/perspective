@@ -10,263 +10,162 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-mod function_dropdown;
-mod highlight;
-mod suggestion;
+//! A syntax-highlighted text editor.
 
+mod function_dropdown;
+pub mod suggestion;
+
+use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
 use perspective_client::ExprValidationError;
 use perspective_client::config::CompletionItemSuggestion;
+use perspective_js::utils::global;
+use perspective_ui::{Dyn, NodeRef, Scope, View, after_commit, component, html};
 use wasm_bindgen::JsCast;
-use web_sys::*;
-use yew::prelude::*;
+use web_sys::{Element, Event, HtmlElement, HtmlTextAreaElement, InputEvent, KeyboardEvent, Node};
 
-use self::highlight::highlight;
+use self::function_dropdown::{FunctionDropDown, FunctionDropDownModal};
 use self::suggestion::SuggestionEdit;
-use crate::components::editors::code_editor::function_dropdown::{
-    FunctionDropDownElement, FunctionDropDownPortal,
-};
-use crate::exprtk::{Cursor, tokenize};
-use crate::ui::MirroredTextarea;
+use crate::exprtk::{Cursor, Token, tokenize};
+use crate::ui::form::mirrored_textarea::MirroredTextarea;
 use crate::utils::*;
 
-#[derive(Properties, PartialEq)]
-pub struct CodeEditorProps {
-    pub expr: Rc<String>,
-    pub oninput: Callback<Rc<String>>,
-    pub onsave: Callback<()>,
-    pub disabled: bool,
-
-    #[prop_or_default]
-    pub autofocus: bool,
-
-    #[prop_or_default]
-    pub wordwrap: bool,
-
-    #[prop_or_default]
-    pub autosuggest: bool,
-
-    #[prop_or_default]
-    pub select_all: Subscriber<()>,
-
-    #[prop_or_default]
-    pub error: Option<ExprValidationError>,
-
-    #[prop_or_default]
-    pub contained: bool,
+/// One token of the highlighted text, as it is shown.
+#[derive(Clone, PartialEq)]
+struct Piece {
+    class: Option<&'static str>,
+    text: String,
+    is_error: bool,
+    is_auto: bool,
 }
 
-/// A syntax-highlighted text editor component.
-#[function_component(CodeEditor)]
-pub fn code_editor(props: &CodeEditorProps) -> Html {
-    let select_all = use_state_eq(|| false);
-    let caret_position = use_state_eq(|| 0_u32);
-    let scroll_offset = use_state_eq(|| (0., 0.));
-    let textarea_ref = use_node_ref();
-    let content_ref = use_node_ref();
-    let lineno_ref = use_node_ref();
-    let filter_dropdown = use_memo((), |_| FunctionDropDownElement::default());
-    let mut cursor = Cursor::new(&props.error);
-    let terms = tokenize(&props.expr)
-        .into_iter()
-        .map(|token| highlight(&mut cursor, token, *caret_position))
-        .collect::<Html>();
+impl Piece {
+    fn build(&self) -> Element {
+        let document = global::document();
+        let element = |name: &str| document.create_element(name).unwrap();
+        let Some(class) = self.class else {
+            return element("br");
+        };
 
-    let onkeydown = use_callback(
-        KeyDownDeps {
-            caret_position: caret_position.setter(),
-            onsave: props.onsave.clone(),
-            oninput: props.oninput.clone(),
-            suggestions: (*filter_dropdown).clone(),
-        },
-        on_keydown,
-    );
-
-    let on_select = use_callback(
-        (
-            textarea_ref.clone(),
-            caret_position.setter(),
-            props.oninput.clone(),
-        ),
-        |value: CompletionItemSuggestion, (textarea_ref, caret_position, oninput)| {
-            if let Some(elem) = textarea_ref.cast::<web_sys::HtmlTextAreaElement>() {
-                insert_suggestion(&elem, &value, oninput);
-            }
-
-            caret_position.set(0);
-        },
-    );
-
-    let oninput = use_callback(props.oninput.clone(), |event, deps| {
-        on_input_callback(event, deps)
-    });
-
-    let onscroll = use_callback((scroll_offset.setter(), textarea_ref.clone()), |_, deps| {
-        on_scroll(&deps.0, &deps.1)
-    });
-
-    let autofocus = props.autofocus;
-    use_effect_with((props.expr.clone(), textarea_ref.clone()), {
-        move |(expr, textarea_ref)| {
-            let Some(elem) = textarea_ref.cast::<web_sys::HtmlTextAreaElement>() else {
-                return;
-            };
-
-            if autofocus {
-                let _ = elem.focus();
-            }
-
-            if **expr != elem.value() {
-                elem.set_value(&format!("{expr}"));
-                elem.set_scroll_top(0.);
-                elem.set_scroll_left(0.);
-                let _ = elem.set_caret_position(0);
-            }
+        let inner = element("span");
+        inner.set_class_name(class);
+        inner.set_text_content(Some(&self.text));
+        if !self.is_error && !self.is_auto {
+            return inner;
         }
-    });
 
-    // select_all.set(props.select_all);
-    use_effect_with((select_all.setter(), props.select_all.clone()), {
-        move |(select_all, props_select_all)| {
-            clone!(select_all);
-            let sub = props_select_all.add_listener(move |()| select_all.set(true));
-            move || drop(sub)
+        let outer = element("span");
+        if self.is_error {
+            outer.set_class_name("error_highlight");
         }
-    });
 
-    // select_all.set(props.select_all);
-    use_effect_with((select_all, textarea_ref.clone()), {
-        move |(select_all, textarea_ref)| {
-            if **select_all && let Some(elem) = textarea_ref.cast::<web_sys::HtmlTextAreaElement>()
-            {
-                let _ = elem.focus();
-                let _ = elem.select_all();
-            }
-
-            select_all.set(false);
-        }
-    });
-
-    // ????
-    let autofocus = props.autofocus;
-    use_effect_with((props.error.clone(), textarea_ref.clone()), {
-        move |(_, textarea_ref)| {
-            if autofocus && let Some(elem) = textarea_ref.cast::<web_sys::HtmlTextAreaElement>() {
-                let _ = elem.focus();
-            }
-        }
-    });
-
-    // Sync scrolling between textarea and formatted HTML
-    use_effect_with(
-        (scroll_offset, content_ref.clone(), lineno_ref.clone()),
-        |deps| scroll_sync(&deps.0, &deps.1, &deps.2),
-    );
-
-    let portal_dropdown = filter_dropdown.clone();
-
-    // Blur if this element is not in the tree
-    use_effect_with(filter_dropdown.clone(), |filter_dropdown| {
-        clone!(filter_dropdown);
-        move || {
-            let _ = filter_dropdown.hide();
-        }
-    });
-
-    // Show autocomplete
-    use_effect_with(
-        (
-            props.autosuggest,
-            filter_dropdown,
-            cursor.auto.clone(),
-            cursor.noderef.clone(),
-        ),
-        |deps| {
-            if deps.0 {
-                autocomplete(&deps.1, &deps.2, &deps.3)
-            }
-        },
-    );
-
-    let error_line = props.error.as_ref().map(|x| x.line);
-    let line_numbers = cursor
-        .map_rows(|x| html!(
-            <span
-                class={if Some(x) == error_line {"line_number error_highlight"} else {"line_number"}}
-            >
-                { x + 1 }
-            </span>
-        ))
-        .collect::<Html>();
-
-    let mut outer_class = classes!("scrollable");
-    let mut inner_class = classes!("editor-inner", "scrollable");
-
-    if props.wordwrap {
-        outer_class.push("wordwrap");
-        inner_class.push("wordwrap");
-    };
-
-    if props.contained {
-        outer_class.push("contained")
-    }
-
-    clone!(props.disabled);
-    html! {
-        <>
-            <div id="editor" class={outer_class}>
-                <div id="line_numbers" ref={lineno_ref}>{ line_numbers }</div>
-                <MirroredTextarea
-                    id="textarea_editable"
-                    mirror_id="content"
-                    class={inner_class}
-                    mirror={terms}
-                    {textarea_ref}
-                    mirror_ref={content_ref}
-                    {disabled}
-                    {oninput}
-                    {onscroll}
-                    {onkeydown}
-                >
-                    <div id="editor-height-sizer" />
-                </MirroredTextarea>
-            </div>
-            <FunctionDropDownPortal element={(*portal_dropdown).clone()} {on_select} />
-        </>
+        let _ = outer.append_child(&inner);
+        outer
     }
 }
 
-/// Capture the input (for re-parse) and caret position whenever the input
-/// text changes.
-fn on_input_callback(
-    event: InputEvent,
-    // position: &UseStateSetter<u32>,
-    oninput: &Callback<Rc<String>>,
-) {
-    let elem = event
-        .target()
-        .unwrap()
-        .unchecked_into::<web_sys::HtmlTextAreaElement>();
+struct Highlighted {
+    pieces: Vec<Piece>,
 
-    oninput.emit(elem.value().into());
-    // position.set(elem.get_caret_position().unwrap_or_default());
+    /// The token being typed, and which piece shows it.
+    auto: Option<(String, usize)>,
 }
 
-#[derive(PartialEq)]
-struct KeyDownDeps {
-    /// Where suggestions are offered, or `0` for nowhere until the next key.
-    caret_position: UseStateSetter<u32>,
-    onsave: Callback<()>,
-    oninput: Callback<Rc<String>>,
-    suggestions: FunctionDropDownElement,
+fn highlight(expr: &str, error: &Option<ExprValidationError>, caret: u32) -> Highlighted {
+    let mut cursor = Cursor::new(error);
+    let mut pieces = Vec::new();
+    let mut anchor = None;
+    let mut auto = None;
+    for token in tokenize(expr) {
+        cursor.txt = token.content();
+        let is_break = matches!(token, Token::Break(_));
+        let is_auto = cursor.is_autocomplete(caret) && !is_break;
+        let is_error = cursor.is_error() && !is_break;
+        if is_auto {
+            anchor = Some(pieces.len());
+        }
+
+        pieces.push(Piece {
+            class: (!is_break).then(|| token.class_name()),
+            text: token.content().to_owned(),
+            is_error,
+            is_auto,
+        });
+
+        if cursor.is_autocomplete(caret) && matches!(token, Token::Symbol(_)) {
+            auto = Some(token.content().to_owned());
+        }
+
+        if is_break {
+            cursor.increment_line();
+        } else {
+            cursor.increment_column(token.content());
+        }
+    }
+
+    Highlighted {
+        pieces,
+        auto: auto.zip(anchor),
+    }
+}
+
+/// The pieces a mirror shows, each with its element.
+#[derive(Default)]
+struct Shown(Vec<(Piece, Element)>);
+
+impl Shown {
+    /// Show `next` in `mirror`, replacing only the pieces which differ.
+    fn patch(&mut self, mirror: &Element, next: Vec<Piece>) {
+        if mirror.last_child().is_none() {
+            let _ = mirror.append_child(&global::document().create_text_node(" "));
+        }
+
+        let old = &self.0;
+        let limit = old.len().min(next.len());
+        let head = (0..limit).take_while(|i| old[*i].0 == next[*i]).count();
+        let tail = (0..limit - head)
+            .take_while(|i| old[old.len() - 1 - i].0 == next[next.len() - 1 - i])
+            .count();
+
+        let before: Option<Node> = match tail {
+            0 => mirror.last_child(),
+            _ => Some(old[old.len() - tail].1.clone().into()),
+        };
+
+        for (_, element) in &old[head..old.len() - tail] {
+            element.remove();
+        }
+
+        let added = next[head..next.len() - tail]
+            .iter()
+            .map(|piece| {
+                let element = piece.build();
+                let _ = mirror.insert_before(&element, before.as_ref());
+                (piece.clone(), element)
+            })
+            .collect::<Vec<_>>();
+
+        let kept = self.0.split_off(self.0.len() - tail);
+        self.0.truncate(head);
+        self.0.extend(added);
+        self.0.extend(kept);
+    }
+}
+
+fn line_count(expr: &str) -> u32 {
+    tokenize(expr)
+        .iter()
+        .filter(|x| matches!(x, Token::Break(_)))
+        .count() as u32
+        + 1
 }
 
 fn insert_suggestion(
-    elem: &web_sys::HtmlTextAreaElement,
+    elem: &HtmlTextAreaElement,
     value: &CompletionItemSuggestion,
-    oninput: &Callback<Rc<String>>,
+    oninput: &Rc<dyn Fn(Rc<String>)>,
 ) -> bool {
     let edit = elem
         .get_caret_position()
@@ -276,11 +175,11 @@ fn insert_suggestion(
 }
 
 fn replace_text(
-    elem: &web_sys::HtmlTextAreaElement,
+    elem: &HtmlTextAreaElement,
     range: Range<u32>,
     text: &str,
     selection: Range<u32>,
-    oninput: &Callback<Rc<String>>,
+    oninput: &Rc<dyn Fn(Rc<String>)>,
 ) -> bool {
     let replaced = elem.set_range_text_with_start_and_end(text, range.start, range.end);
     if replaced.is_err() {
@@ -289,97 +188,317 @@ fn replace_text(
 
     let _ = elem.focus();
     let _ = elem.set_selection_range(selection.start, selection.end);
-    oninput.emit(elem.value().into());
+    oninput(elem.value().into());
     true
 }
 
-fn on_suggestion_keydown(
-    event: &KeyboardEvent,
-    elem: &web_sys::HtmlTextAreaElement,
-    deps: &KeyDownDeps,
-) -> bool {
-    let has_modifier = event.shift_key() || event.ctrl_key() || event.alt_key() || event.meta_key();
-
-    if has_modifier || event.is_composing() {
-        return false;
-    }
-
-    let Some(selected) = deps.suggestions.selected() else {
-        return false;
-    };
-
-    match event.key().as_str() {
-        "ArrowDown" => deps.suggestions.item_down(),
-        "ArrowUp" => deps.suggestions.item_up(),
-        "Enter" if insert_suggestion(elem, &selected, &deps.oninput) => deps.caret_position.set(0),
-        "Escape" => deps.caret_position.set(0),
-        _ => return false,
-    }
-
-    event.prevent_default();
-    true
-}
-
-/// Overide for special non-character commands e.g. shift+enter
-fn on_keydown(event: KeyboardEvent, deps: &KeyDownDeps) {
-    let elem = event
+fn event_textarea(event: &Event) -> Option<HtmlTextAreaElement> {
+    event
         .target()
-        .unwrap()
-        .unchecked_into::<web_sys::HtmlTextAreaElement>();
-
-    if on_suggestion_keydown(&event, &elem, deps) {
-        return;
-    }
-
-    deps.caret_position
-        .set(elem.get_caret_position().unwrap_or_default());
-    if event.shift_key() && event.key_code() == 13 {
-        event.prevent_default();
-        deps.onsave.emit(())
-    }
-
-    // handle the tab key press
-    if event.key() == "Tab" {
-        event.prevent_default();
-        let start = elem.selection_start().ok().flatten().unwrap_or_default();
-        let end = elem.selection_end().ok().flatten().unwrap_or(start);
-        let caret = start + 1;
-        replace_text(&elem, start..end, "\t", caret..caret, &deps.oninput);
-    }
+        .and_then(|x| x.dyn_into::<HtmlTextAreaElement>().ok())
 }
 
-/// Scrolling callback
-fn on_scroll(scroll: &UseStateSetter<(f64, f64)>, editable: &NodeRef) {
-    if let Some(div) = editable.cast::<HtmlElement>() {
-        scroll.set((div.scroll_top(), div.scroll_left()));
-    }
-}
+#[component]
+pub fn CodeEditor(
+    expr: Dyn<Rc<String>>,
+    oninput: Rc<dyn Fn(Rc<String>)>,
+    onsave: Rc<dyn Fn()>,
+    disabled: Option<Dyn<bool>>,
+    autofocus: Option<bool>,
+    wordwrap: Option<Dyn<bool>>,
+    autosuggest: Option<bool>,
+    select_all: Option<Subscriber<()>>,
+    error: Option<Dyn<Option<ExprValidationError>>>,
+    contained: Option<bool>,
+) -> View {
+    let disabled = disabled.unwrap_or_default();
+    let autofocus = autofocus.unwrap_or_default();
+    let wordwrap = wordwrap.unwrap_or_default();
+    let autosuggest = autosuggest.unwrap_or_default();
+    let select_all = select_all.unwrap_or_default();
+    let error = error.unwrap_or_default();
+    let contained = contained.unwrap_or_default();
 
-/// Scrolling sync
-fn scroll_sync(scroll: &UseStateHandle<(f64, f64)>, div: &NodeRef, lineno: &NodeRef) {
-    if let Some(div) = div.cast::<HtmlElement>() {
-        div.set_scroll_top(scroll.0);
-        div.set_scroll_left(scroll.1);
-    }
+    let scope = Scope::current();
 
-    if let Some(div) = lineno.cast::<HtmlElement>() {
-        div.set_scroll_top(scroll.0);
-    }
-}
+    let caret = scope.state(0u32);
+    let scroll = scope.state((0.0f64, 0.0f64));
+    let textarea = NodeRef::default();
+    let content = NodeRef::default();
+    let lineno = NodeRef::default();
+    let dropdown = FunctionDropDown::default();
+    let on_keydown: Rc<dyn Fn(KeyboardEvent)> = Rc::new({
+        let caret = caret.clone();
+        let dropdown = dropdown.clone();
+        let oninput = oninput.clone();
+        move |event: KeyboardEvent| {
+            let Some(elem) = event_textarea(&event) else {
+                return;
+            };
 
-/// Autocomplete
-/// TODO this should use a portal
-fn autocomplete(
-    filter_dropdown: &Rc<FunctionDropDownElement>,
-    token: &Option<String>,
-    target: &NodeRef,
-) {
-    let elem = target
-        .cast::<HtmlElement>()
-        .filter(|elem| elem.is_connected());
+            let has_modifier =
+                event.shift_key() || event.ctrl_key() || event.alt_key() || event.meta_key();
 
-    let _ = match (token, elem) {
-        (Some(x), Some(elem)) => filter_dropdown.autocomplete(x.clone(), elem),
-        _ => filter_dropdown.hide(),
+            if !has_modifier
+                && !event.is_composing()
+                && let Some(selected) = dropdown.selected()
+            {
+                let handled = match event.key().as_str() {
+                    "ArrowDown" => {
+                        dropdown.item_down();
+                        true
+                    },
+                    "ArrowUp" => {
+                        dropdown.item_up();
+                        true
+                    },
+                    "Enter" if insert_suggestion(&elem, &selected, &oninput) => {
+                        caret.set(0);
+                        true
+                    },
+                    "Escape" => {
+                        caret.set(0);
+                        true
+                    },
+                    _ => false,
+                };
+
+                if handled {
+                    event.prevent_default();
+                    return;
+                }
+            }
+
+            caret.set(elem.get_caret_position().unwrap_or_default());
+            if event.shift_key() && event.key_code() == 13 {
+                event.prevent_default();
+                onsave()
+            }
+
+            if event.key() == "Tab" {
+                event.prevent_default();
+                let start = elem.selection_start().ok().flatten().unwrap_or_default();
+                let end = elem.selection_end().ok().flatten().unwrap_or(start);
+                let next = start + 1;
+                replace_text(&elem, start..end, "\t", next..next, &oninput);
+            }
+        }
+    });
+
+    let on_select: Rc<dyn Fn(CompletionItemSuggestion)> = Rc::new({
+        let textarea = textarea.clone();
+        let caret = caret.clone();
+        let oninput = oninput.clone();
+        move |value| {
+            if let Some(elem) = textarea.cast::<HtmlTextAreaElement>() {
+                insert_suggestion(&elem, &value, &oninput);
+            }
+
+            caret.set(0);
+        }
+    });
+
+    let on_input: Rc<dyn Fn(InputEvent)> = Rc::new(move |event: InputEvent| {
+        if let Some(elem) = event_textarea(&event) {
+            oninput(elem.value().into());
+        }
+    });
+
+    let on_scroll: Rc<dyn Fn(Event)> = Rc::new({
+        let textarea = textarea.clone();
+        let scroll = scroll.clone();
+        move |_: Event| {
+            if let Some(div) = textarea.cast::<HtmlElement>() {
+                scroll.set((div.scroll_top(), div.scroll_left()));
+            }
+        }
+    });
+
+    let view = {
+        let expr = expr.clone();
+        let rows = expr;
+        let error = error.clone();
+        let textarea = textarea.clone();
+        let content = content.clone();
+        let lineno = lineno.clone();
+        let dropdown = dropdown.clone();
+        let wordwrap_outer = wordwrap.clone();
+        html! {
+            <div
+                id="editor"
+                class={
+                    let mut class = "scrollable".to_owned();
+                    if wordwrap_outer.get() {
+                        class.push_str(" wordwrap");
+                    }
+
+                    if contained {
+                        class.push_str(" contained");
+                    }
+
+                    class
+                }
+            >
+                <div id="line_numbers" ref={lineno}>
+                    for row in 0..line_count(&rows.get()) {
+                        <span
+                            class={
+                                if error.get().is_some_and(|x| x.line == row) {
+                                    "line_number error_highlight"
+                                } else {
+                                    "line_number"
+                                }
+                            }
+                        >{ row + 1 }</span>
+                    }
+                </div>
+                <MirroredTextarea
+                    id="textarea_editable"
+                    mirror_id={"content"}
+                    class={
+                        move || {
+                            if wordwrap.get() {
+                                "editor-inner scrollable wordwrap".to_owned()
+                            } else {
+                                "editor-inner scrollable".to_owned()
+                            }
+                        }
+                    }
+                    textarea_ref={textarea}
+                    mirror_ref={content}
+                    disabled={disabled}
+                    oninput={on_input.clone()}
+                    onscroll={on_scroll.clone()}
+                    onkeydown={on_keydown.clone()}
+                >
+                    <div id="editor-height-sizer" />
+                </MirroredTextarea>
+            </div>
+            <FunctionDropDownModal element={dropdown} on_select={on_select.clone()} />
+        }
     };
+
+    scope.effect({
+        let expr = expr.clone();
+        let textarea = textarea.clone();
+        move || {
+            let expr = expr.get();
+            let textarea = textarea.clone();
+            after_commit(move || {
+                let Some(elem) = textarea.cast::<HtmlTextAreaElement>() else {
+                    return;
+                };
+
+                if autofocus {
+                    let _ = elem.focus();
+                }
+
+                if *expr != elem.value() {
+                    elem.set_value(&expr);
+                    elem.set_scroll_top(0.);
+                    elem.set_scroll_left(0.);
+                    let _ = elem.set_caret_position(0);
+                }
+            });
+        }
+    });
+
+    let sub = select_all.add_listener({
+        let textarea = textarea.clone();
+        move |()| {
+            if let Some(elem) = textarea.cast::<HtmlTextAreaElement>() {
+                let _ = elem.focus();
+                elem.select();
+            }
+        }
+    });
+
+    scope.on_cleanup(move || drop(sub));
+
+    scope.effect({
+        let error = error.clone();
+        move || {
+            error.get();
+            let textarea = textarea.clone();
+            after_commit(move || {
+                if autofocus && let Some(elem) = textarea.cast::<HtmlTextAreaElement>() {
+                    let _ = elem.focus();
+                }
+            });
+        }
+    });
+
+    let shown: Rc<RefCell<Shown>> = Rc::default();
+    let anchor: Rc<RefCell<Option<(String, Element)>>> = Rc::default();
+    let suggest: Rc<dyn Fn()> = Rc::new({
+        let anchor = anchor.clone();
+        move || {
+            if autosuggest {
+                match anchor.borrow().clone() {
+                    Some((token, elem)) if elem.is_connected() => {
+                        dropdown.autocomplete(&token, elem.unchecked_into())
+                    },
+                    _ => dropdown.hide(),
+                }
+            }
+        }
+    });
+
+    let scrolled: Rc<dyn Fn()> = Rc::new({
+        let content = content.clone();
+        let scroll = scroll.clone();
+        move || {
+            let (top, left) = scroll.value();
+            if let Some(div) = content.cast::<HtmlElement>() {
+                div.set_scroll_top(top);
+                div.set_scroll_left(left);
+            }
+
+            if let Some(div) = lineno.cast::<HtmlElement>() {
+                div.set_scroll_top(top);
+            }
+        }
+    });
+
+    scope.effect({
+        let scrolled = scrolled.clone();
+        let suggest = suggest.clone();
+        move || {
+            let text = expr.get();
+            let error = error.get();
+            let position = caret.value();
+            let content = content.clone();
+            let shown = shown.clone();
+            let anchor = anchor.clone();
+            let scrolled = scrolled.clone();
+            let suggest = suggest.clone();
+            after_commit(move || {
+                let Some(mirror) = content.cast::<Element>() else {
+                    return;
+                };
+
+                let highlighted = highlight(&text, &error, position);
+                let mut shown = shown.borrow_mut();
+                shown.patch(&mirror, highlighted.pieces);
+                *anchor.borrow_mut() = highlighted
+                    .auto
+                    .map(|(token, index)| (token, shown.0[index].1.clone()));
+
+                scrolled();
+                suggest();
+            });
+        }
+    });
+
+    scope.effect(move || {
+        scroll.value();
+        let scrolled = scrolled.clone();
+        let suggest = suggest.clone();
+        after_commit(move || {
+            scrolled();
+            suggest();
+        });
+    });
+
+    view
 }

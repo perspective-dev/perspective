@@ -6,11 +6,11 @@ A virtual-scrolling, editable data grid and pivot table for the web, built on
 [`regular-table`](https://github.com/finos/regular-table). It is the Datagrid
 plugin for `<perspective-viewer>`.
 
-Perspective is an open-source data grid, pivot table and charting component for 
+Perspective is an open-source data grid, pivot table and charting component for
 large, real-time and streaming datasets.
 
-- Renders only the visible window of rows and columns, so grids over millions
-  of rows scroll smoothly, including when the data lives on a remote server.
+- Renders only the visible window of rows and columns, so grids over millions of
+  rows scroll smoothly, including when the data lives on a remote server.
 - Row and column pivots (`group_by`, `split_by`) with expandable tree rows and
   grouped column headers.
 - Live updates: cells repaint as the underlying `Table` streams.
@@ -23,8 +23,11 @@ large, real-time and streaming datasets.
 Importing the package registers the plugin with `<perspective-viewer>`:
 
 ```html
-<link rel="stylesheet" crossorigin="anonymous"
-      href="https://cdn.jsdelivr.net/npm/@perspective-dev/viewer/dist/css/themes.css" />
+<link
+    rel="stylesheet"
+    crossorigin="anonymous"
+    href="https://cdn.jsdelivr.net/npm/@perspective-dev/viewer/dist/css/themes.css"
+/>
 
 <perspective-viewer style="height: 600px"></perspective-viewer>
 
@@ -48,7 +51,11 @@ import "@perspective-dev/viewer-datagrid";
 ```
 
 ```javascript
-await viewer.restore({ plugin: "Datagrid", group_by: ["Region"], split_by: ["Category"] });
+await viewer.restore({
+    plugin: "Datagrid",
+    group_by: ["Region"],
+    split_by: ["Category"],
+});
 ```
 
 ## Documentation

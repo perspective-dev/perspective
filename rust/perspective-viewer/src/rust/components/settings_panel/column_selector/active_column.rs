@@ -13,20 +13,21 @@
 mod aggregate_selector;
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use perspective_client::config::*;
+use perspective_ui::{Dyn, Memo, Scope, View, after_commit, component, html, untracked};
 use web_sys::*;
-use yew::prelude::*;
 
 use self::aggregate_selector::*;
-use crate::components::columns::column_dropdown::{ColumnDropDownElement, InPlaceColumn};
-use crate::components::columns::column_selector_column_row::ColumnSelectorColumnRow;
-use crate::components::columns::empty_column::EmptyColumn;
-use crate::components::columns::expr_edit_button::*;
-use crate::components::columns::invalid_column::InvalidColumn;
+use super::{ActiveRow, ColumnSelectorMsg, Selector, Slot, held, shown_config};
+use crate::components::columns::column_dropdown::InPlaceColumn;
+use crate::components::columns::column_views::{
+    ColumnRow, EmptyColumn, ExprEditButton, InvalidColumn, icon_name, primary,
+};
+use crate::components::columns::type_icon::TypeIconType;
+use crate::components::settings_panel::Engines;
 use crate::config::ColumnSelectMode;
-use crate::presentation::{OpenColumnSettings, Presentation};
-use crate::queries::*;
 use crate::renderer::*;
 use crate::session::aggregate_hints_update::*;
 use crate::session::duplicate_column_update::*;
@@ -34,95 +35,15 @@ use crate::session::*;
 use crate::tasks::apply_and_render;
 use crate::utils::*;
 
-#[derive(Clone, Properties)]
-pub struct ActiveColumnProps {
+/// The column a message acts on.
+struct ActiveColumnProps {
     /// The column's index in the list.
-    pub idx: usize,
+    idx: usize,
 
-    /// The column definition (including name and type).
-    pub name: ActiveColumnState,
-
-    /// The column select dropdown menu element.
-    pub column_dropdown: ColumnDropDownElement,
-
-    /// `dragenter` event.
-    pub ondragenter: Callback<()>,
-
-    /// `dragend` event.
-    pub ondragend: Callback<()>,
-
-    /// Fires when this component's select button is clicked.
-    pub onselect: Callback<()>,
-
-    /// Fires when this component's expression/config button is clicked.
-    pub on_open_expr_panel: Callback<OpenColumnSettings>,
-
-    /// Is this column in a grouped context (does the aggregate selector
-    /// need to be visible)?
-    #[prop_or_default]
-    pub is_aggregated: bool,
-
-    /// Is this column's expression/config side panel open?
-    pub is_editing: bool,
-
-    /// Whether this column is an expression column.  Computed by the parent
-    /// so that changes to session metadata trigger a re-render via prop diff.
-    #[prop_or_default]
-    pub is_expression: bool,
-
-    /// Whether this column is a window column.
-    #[prop_or_default]
-    pub is_window: bool,
-
-    /// Whether this column's `columns_config` entry holds overridden keys.
-    #[prop_or_default]
-    pub is_modified: bool,
-
-    #[prop_or_default]
-    pub is_last_column: bool,
-
-    /// Whether the expression/config edit button should be shown.  Computed
-    /// by the parent (`is_expression || can_render_column_styles`).
-    #[prop_or_default]
-    pub show_edit_btn: bool,
-
-    /// The resolved table column type, if available.  Computed by the parent
-    /// from session metadata so that metadata updates trigger re-renders.
-    #[prop_or_default]
-    pub col_type: Option<ColumnType>,
-
-    /// Fires when this column's "Clear" button, beside its slot label, is
-    /// clicked; only the first active column has one.
-    #[prop_or_default]
-    pub on_clear: Option<Callback<()>>,
-
-    /// Session metadata snapshot — threaded from `SessionProps`.
-    pub metadata: SessionMetadataRc,
-
-    /// View config snapshot — threaded from parent as a value prop.
-    pub view_config: PtrEqRc<ViewConfig>,
-
-    /// State
-    pub session: Session,
-    pub presentation: Presentation,
-    pub renderer: Renderer,
-}
-
-impl PartialEq for ActiveColumnProps {
-    fn eq(&self, rhs: &Self) -> bool {
-        self.idx == rhs.idx
-            && self.name == rhs.name
-            && self.is_aggregated == rhs.is_aggregated
-            && self.is_editing == rhs.is_editing
-            && self.is_expression == rhs.is_expression
-            && self.is_window == rhs.is_window
-            && self.is_modified == rhs.is_modified
-            && self.show_edit_btn == rhs.show_edit_btn
-            && self.on_clear.is_some() == rhs.on_clear.is_some()
-            && self.col_type == rhs.col_type
-            && self.metadata == rhs.metadata
-            && self.view_config == rhs.view_config
-    }
+    /// The view config as the column selector shows it.
+    view_config: PtrEqRc<ViewConfig>,
+    session: Session,
+    renderer: Renderer,
 }
 
 pub enum ActiveColumnMsg {
@@ -130,324 +51,427 @@ pub enum ActiveColumnMsg {
     MouseEnter(bool),
     MouseLeave(bool),
     New(InPlaceColumn),
+
+    /// A store field or a property the view read has changed.
+    StoreChanged,
 }
 
 use ActiveColumnMsg::*;
 
-/// An [`ActiveColumn`] indicates a column which is part of the `columns` field
-/// of a [`ViewConfig`].  It shows additional column details in context (like
-/// selected aggregate), and supports drag/drop and missing entries.
-/// TODO Break this into "Active", "Hover" and "Empty"?
-pub struct ActiveColumn {
-    add_expression_ref: NodeRef,
+/// Whether the pointer is over the column, and whether the column shows it.
+#[derive(Clone, Default, PartialEq, perspective_ui::Store)]
+struct Hover {
     mouseover: bool,
+    shown: bool,
 }
 
-impl Component for ActiveColumn {
-    type Message = ActiveColumnMsg;
-    type Properties = ActiveColumnProps;
-
-    fn create(_ctx: &Context<Self>) -> Self {
+impl Hover {
+    fn rendered(&self) -> Self {
         Self {
-            add_expression_ref: NodeRef::default(),
-            mouseover: false,
+            mouseover: self.mouseover,
+            shown: self.mouseover,
         }
     }
+}
 
-    fn update(&mut self, ctx: &Context<Self>, msg: ActiveColumnMsg) -> bool {
-        match msg {
-            DeactivateColumn(column, shift_key) => {
-                ctx.props().deactivate_column(column, shift_key);
-                ctx.props().onselect.emit(());
-                false
-            },
-            MouseEnter(is_render) => {
-                self.mouseover = is_render;
-                is_render
-            },
-            MouseLeave(is_render) => {
-                self.mouseover = false;
-                is_render
-            },
-            New(InPlaceColumn::Column(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
-                let is_duplicate = view_config.columns.contains(&Some(col.clone()));
-                let update = if is_duplicate {
-                    view_config.create_duplicate_column_update(
-                        &col,
-                        ctx.props().idx,
-                        &ctx.props().metadata,
-                        &ctx.props().renderer.metadata(),
-                    )
+fn update(props: &ActiveColumnProps, hover: &Hover, msg: ActiveColumnMsg) -> Hover {
+    match msg {
+        StoreChanged => hover.rendered(),
+        DeactivateColumn(column, shift_key) => {
+            props.deactivate_column(column, shift_key);
+            hover.clone()
+        },
+        MouseEnter(is_render) => Hover {
+            mouseover: is_render,
+            shown: if is_render { is_render } else { hover.shown },
+        },
+        MouseLeave(is_render) => Hover {
+            mouseover: false,
+            shown: if is_render { false } else { hover.shown },
+        },
+        New(InPlaceColumn::Column(col)) => {
+            let mut view_config = (*props.view_config).clone();
+            let is_duplicate = view_config.columns.contains(&Some(col.clone()));
+            let update = if is_duplicate {
+                view_config.create_duplicate_column_update(
+                    &col,
+                    props.idx,
+                    &props.session.store().metadata(),
+                    &props.renderer.metadata(),
+                )
+            } else {
+                if props.idx >= view_config.columns.len() {
+                    view_config.columns.push(Some(col));
                 } else {
-                    if ctx.props().idx >= view_config.columns.len() {
-                        view_config.columns.push(Some(col));
-                    } else {
-                        view_config.columns[ctx.props().idx] = Some(col);
-                    }
-
-                    let mut update = ViewConfigUpdate {
-                        columns: Some(view_config.columns),
-                        ..ViewConfigUpdate::default()
-                    };
-
-                    ctx.props().hint_aggregates(&mut update);
-                    update
-                };
-
-                {
-                    let session = ctx.props().session.clone();
-                    let renderer = ctx.props().renderer.clone();
-                    if let Ok(task) = apply_and_render(&session, &renderer, update) {
-                        spawn_owned("active-column", task);
-                    }
+                    view_config.columns[props.idx] = Some(col);
                 }
 
-                true
-            },
-            New(InPlaceColumn::Expression(col)) => {
-                let mut view_config = (*ctx.props().view_config).clone();
-                if ctx.props().idx >= view_config.columns.len() {
-                    view_config.columns.push(Some(col.name.as_ref().to_owned()));
-                } else {
-                    view_config.columns[ctx.props().idx] = Some(col.name.as_ref().to_owned());
-                }
-
-                view_config.expressions.insert(&col);
                 let mut update = ViewConfigUpdate {
                     columns: Some(view_config.columns),
-                    expressions: Some(view_config.expressions),
                     ..ViewConfigUpdate::default()
                 };
 
-                ctx.props().hint_aggregates(&mut update);
-                {
-                    let session = ctx.props().session.clone();
-                    let renderer = ctx.props().renderer.clone();
-                    if let Ok(task) = apply_and_render(&session, &renderer, update) {
-                        spawn_owned("active-column", task);
-                    }
-                }
+                props.hint_aggregates(&mut update);
+                update
+            };
 
-                true
-            },
-        }
+            if let Ok(task) = apply_and_render(&props.session, &props.renderer, update) {
+                spawn_owned("active-column", task);
+            }
+
+            hover.rendered()
+        },
+        New(InPlaceColumn::Expression(col)) => {
+            let mut view_config = (*props.view_config).clone();
+            if props.idx >= view_config.columns.len() {
+                view_config.columns.push(Some(col.name.as_ref().to_owned()));
+            } else {
+                view_config.columns[props.idx] = Some(col.name.as_ref().to_owned());
+            }
+
+            view_config.expressions.insert(&col);
+            let mut update = ViewConfigUpdate {
+                columns: Some(view_config.columns),
+                expressions: Some(view_config.expressions),
+                ..ViewConfigUpdate::default()
+            };
+
+            props.hint_aggregates(&mut update);
+            if let Ok(task) = apply_and_render(&props.session, &props.renderer, update) {
+                spawn_owned("active-column", task);
+            }
+
+            hover.rendered()
+        },
     }
+}
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        enum ColumnState {
-            Empty,
-            Invalid,
-            Named(String),
+/// An [`ActiveColumn`] indicates a column which is part of the `columns` field
+/// of a [`ViewConfig`].  It shows additional column details in context (like
+/// selected aggregate), and supports drag/drop and missing entries.
+#[component]
+pub fn ActiveColumn(id: String, selector: Selector) -> View {
+    let scope = Scope::current();
+    let found = held(&scope, {
+        let lists = selector.lists.clone();
+        move || lists.get().active.iter().find(|x| x.key == id).cloned()
+    });
+
+    let Some(row) = found else {
+        return View::default();
+    };
+
+    let (hover, link) = scope.reducer(Hover::default(), {
+        let selector = selector.clone();
+        let row = row.clone();
+        move |hover: &Hover, msg, _| {
+            let Engines { session, renderer } = untracked(|| selector.engines.get());
+            let is_select = matches!(msg, DeactivateColumn(..));
+            let props = ActiveColumnProps {
+                idx: untracked(|| row.get().idx),
+                view_config: untracked(|| shown_config(&session)),
+                session,
+                renderer,
+            };
+
+            let next = update(&props, hover, msg);
+            if is_select {
+                selector.link.send(ColumnSelectorMsg::Redraw);
+            }
+
+            next
         }
+    });
 
-        let mut classes = classes![];
-
-        let mut outer_classes = classes!["column-selector-column"];
-        if self.mouseover {
-            outer_classes.push("dragdrop-hover");
+    scope.effect({
+        let selector = selector.clone();
+        let row = row.clone();
+        let link = link.clone();
+        move || {
+            row.get();
+            selector.engines.get().session.store().metadata();
+            let link = link.clone();
+            after_commit(move || link.send(StoreChanged));
         }
+    });
 
-        if ctx.props().is_modified {
-            outer_classes.push("is-modified");
+    let style = {
+        let row = row.clone();
+        move || {
+            let path: String = row
+                .get()
+                .label
+                .unwrap_or_default()
+                .chars()
+                .map(|x| {
+                    if x.is_alphanumeric() {
+                        x.to_ascii_lowercase()
+                    } else {
+                        '-'
+                    }
+                })
+                .collect();
+
+            format!("--default-column-title:var(--psp-label--column-{path}--content)")
         }
+    };
 
-        let name = match &ctx.props().name {
-            ActiveColumnState {
-                label,
-                state: ActiveColumnStateData::DragOver,
-            } => {
-                classes.push("dragover");
-                outer_classes.push("dragover-container");
-                classes.push("empty-named");
+    let outer_class = {
+        let row = row.clone();
+        move || {
+            let row = row.get();
+            let mut class = "column-selector-column".to_owned();
+            if hover.shown() {
+                class.push_str(" dragdrop-hover");
+            }
 
-                (
-                    label.clone(),
-                    ctx.props()
-                        .presentation
-                        .get_drag_column()
-                        .map_or(ColumnState::Empty, ColumnState::Named),
-                )
-            },
-            ActiveColumnState {
-                label,
-                state: ActiveColumnStateData::Column(name),
-            } => (label.clone(), ColumnState::Named(name.to_owned())),
-            ActiveColumnState {
-                label,
-                state: ActiveColumnStateData::Required,
-            } => (label.clone(), ColumnState::Empty),
-            ActiveColumnState {
-                label,
-                state: ActiveColumnStateData::Invalid,
-            } => (label.clone(), ColumnState::Invalid),
-        };
+            if row.is_modified {
+                class.push_str(" is-modified");
+            }
 
-        let clear = ctx
-            .props()
-            .on_clear
-            .as_ref()
-            .filter(|_| name.0.is_some())
-            .map(|on_clear| {
-                let onmousedown = left_click(on_clear.reform(|_| ()));
-                html! { <span id="clear-columns" {onmousedown} /> }
-            });
+            if row.is_dragover {
+                class.push_str(" dragover-container");
+            }
 
-        let ondragenter = ctx.props().ondragenter.reform(move |event: DragEvent| {
-            // Safari does not set `relatedTarget` so this event must be allowed
-            // to bubble so we can count entry/exit stacks to
-            // determine true `"dragleave"`.
+            class
+        }
+    };
+
+    let is_named = {
+        let row = row.clone();
+        move || matches!(untracked(|| row.get().slot), Slot::Named(_))
+    };
+
+    let onmouseover = {
+        let link = link.clone();
+        let is_named = is_named.clone();
+        move |event: MouseEvent| {
+            if is_named() {
+                link.send(MouseEnter(event.which() == 0));
+            }
+        }
+    };
+
+    let onmouseout = {
+        let link = link.clone();
+        move |_: MouseEvent| {
+            if is_named() {
+                link.send(MouseLeave(true));
+            }
+        }
+    };
+
+    let ondragenter = {
+        let selector = selector.clone();
+        let row = row.clone();
+        move |event: DragEvent| {
             if event.related_target().is_some() {
                 event.stop_propagation();
                 event.prevent_default();
             }
-        });
 
-        let path: String = name
-            .0
-            .clone()
-            .unwrap_or_default()
-            .chars()
-            .map(|x| {
-                if x.is_alphanumeric() {
-                    x.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect();
+            let idx = untracked(|| row.get().idx);
+            selector
+                .link
+                .send(ColumnSelectorMsg::HoverActiveIndex(Some(idx)));
+        }
+    };
 
-        let col_type = ctx.props().col_type;
-        match name {
-            (label, ColumnState::Empty) => {
-                classes.push("empty-named");
-                let column_dropdown = ctx.props().column_dropdown.clone();
-                let on_select = ctx.link().callback(ActiveColumnMsg::New);
-                let exclude = HashSet::new();
-                html! {
-                    <div
-                        class={outer_classes}
-                        data-label={label}
-                        style={format!("--default-column-title:var(--psp-label--column-{path}--content)")}
-                        data-index={ctx.props().idx.to_string()}
-                        ondragenter={ondragenter.clone()}
-                    >
-                        { clear }
-                        <EmptyColumn {column_dropdown} {exclude} {on_select} />
-                    </div>
-                }
-            },
-            (label, ColumnState::Invalid) => {
-                classes.push("empty-named");
-                html! {
-                    <div
-                        class={outer_classes}
-                        data-label={label}
-                        style={format!("--default-column-title:var(--psp-label--column-{path}--content)")}
-                        data-index={ctx.props().idx.to_string()}
-                        ondragenter={ondragenter.clone()}
-                    >
-                        { clear }
-                        <InvalidColumn />
-                    </div>
-                }
-            },
-            (label, ColumnState::Named(name)) => {
-                let is_required =
-                    ctx.props().is_last_column || ctx.props().get_is_required(ctx.props().idx);
+    let has_clear = {
+        let row = row.clone();
+        move || {
+            let row = row.get();
+            row.has_clear && row.label.is_some()
+        }
+    };
 
-                let remove_column = if is_required {
-                    None
-                } else {
-                    Some(left_click(ctx.link().callback({
-                        let event_name = name.to_owned();
-                        move |event: MouseEvent| {
-                            ActiveColumnMsg::DeactivateColumn(
-                                event_name.to_owned(),
-                                event.shift_key(),
-                            )
-                        }
-                    })))
-                };
+    let clear = selector.link.clone();
 
-                let ondragend = &ctx.props().ondragend.reform(|_| ());
-                let ondragstart = ctx.link().callback({
-                    let event_name = name.to_owned();
-                    let presentation = ctx.props().presentation.clone();
-                    move |event: DragEvent| {
-                        if presentation.set_drag_image(&event) {
-                            presentation.notify_drag_start(
-                                event_name.to_string(),
-                                DragEffect::from_drag(&event, DragTarget::Active),
-                            );
-                        }
+    let slot = {
+        let row = row.clone();
+        let lists = selector.lists.clone();
+        move || {
+            let slot = row.get().slot;
+            let is_aggregated = matches!(slot, Slot::Named(_)) && lists.get().is_aggregated;
+            Some((slot, is_aggregated))
+        }
+    };
 
-                        MouseLeave(false)
+    let column = Column {
+        selector,
+        row: row.clone(),
+        link,
+    };
+
+    let label = row.clone();
+    let index = row;
+    html! {
+        <div
+            data-label={label.get().label}
+            style={style()}
+            data-index={index.get().idx.to_string()}
+            onmouseover={onmouseover}
+            onmouseout={onmouseout}
+            ondragenter={ondragenter}
+            class={outer_class()}
+        >
+            if has_clear() {
+                <span
+                    id="clear-columns"
+                    onmousedown={
+                        let clear = clear.clone();
+                        primary(move || clear.send(ColumnSelectorMsg::ClearColumns))
                     }
+                />
+            }
+            for (slot, is_aggregated) in slot() {
+                {..column.slot_view(slot, is_aggregated)}
+            }
+        </div>
+    }
+}
+
+#[derive(Clone)]
+struct Column {
+    selector: Selector,
+    row: Memo<ActiveRow>,
+    link: perspective_ui::Dispatch<ActiveColumnMsg>,
+}
+
+impl Column {
+    fn slot_view(&self, slot: Slot, is_aggregated: bool) -> View {
+        match slot {
+            Slot::Empty => {
+                let on_select: Rc<dyn Fn(InPlaceColumn)> = Rc::new({
+                    let link = self.link.clone();
+                    move |column| link.send(New(column))
                 });
 
-                let onmouseout = ctx.link().callback(|_| MouseLeave(true));
-                let onmouseover = ctx
-                    .link()
-                    .callback(|event: MouseEvent| MouseEnter(event.which() == 0));
-
-                let is_expression = ctx.props().is_expression;
-                let is_window = ctx.props().is_window;
-                let show_edit_btn = ctx.props().show_edit_btn;
-                let has_info = ctx.props().metadata.get_column_metadata(&name).is_some();
-                let mut class = ctx.props().renderer.metadata().select_mode.css();
-                if is_required {
-                    class.push("required");
-                };
-
-                if !is_required {
-                    class.push("shift-alt-icon");
-                }
-
                 html! {
-                    <div
-                        class={outer_classes}
-                        data-label={label}
-                        style={format!("--default-column-title:var(--psp-label--column-{path}--content)")}
-                        data-index={ctx.props().idx.to_string()}
-                        {onmouseover}
-                        {onmouseout}
-                        ondragenter={ondragenter.clone()}
-                    >
-                        { clear }
-                        <span {class} onmousedown={remove_column} />
-                        <ColumnSelectorColumnRow
-                            name={name.clone()}
-                            {col_type}
-                            wrapper_class={classes}
-                            wrapper_ref={&self.add_expression_ref}
-                            ondragstart={Some(ondragstart)}
-                            ondragend={Some(ondragend.clone())}
-                            aggregate={ctx.props().is_aggregated.then(|| html! {
-                                    <AggregateSelector
-                                        column={name.clone()}
-                                        aggregate={ctx.props().get_aggregate(&name)}
-                                        view_config={ctx.props().view_config.clone()}
-                                        metadata={ctx.props().metadata.clone()}
-                                        renderer={&ctx.props().renderer}
-                                        session={&ctx.props().session}
-                                    />
-                                })}
-                            trailing={html! {
-                                <ExprEditButton
-                                    {is_window}
-                                    name={name.clone()}
-                                    on_open_expr_panel={&ctx.props().on_open_expr_panel}
-                                    {is_expression}
-                                    is_disabled={!show_edit_btn}
-                                    is_editing={ctx.props().is_editing}
-                                    {has_info}
-                                />
-                            }}
-                        />
-                    </div>
+                    <EmptyColumn
+                        column_dropdown={self.selector.column_dropdown.clone()}
+                        exclude={HashSet::new}
+                        on_select={on_select.clone()}
+                    />
                 }
             },
+            Slot::Invalid => html! { <InvalidColumn /> },
+            Slot::Named(name) => self.named_view(name, is_aggregated),
+        }
+    }
+
+    fn named_view(&self, name: String, is_aggregated: bool) -> View {
+        let Self {
+            selector,
+            row,
+            link,
+        } = self.clone();
+
+        let is_dragover = untracked(|| row.get().is_dragover);
+        let remove_column = {
+            let link = link.clone();
+            let row = row.clone();
+            let event_name = name.clone();
+            move |event: MouseEvent| {
+                if event.button() == 0 && !untracked(|| row.get().is_required) {
+                    link.send(DeactivateColumn(event_name.to_owned(), event.shift_key()));
+                }
+            }
+        };
+
+        let ondragstart: Rc<dyn Fn(DragEvent)> = Rc::new({
+            let event_name = name.clone();
+            let presentation = selector.presentation.clone();
+            move |event: DragEvent| {
+                if presentation.set_drag_image(&event) {
+                    presentation.notify_drag_start(
+                        event_name.to_string(),
+                        DragEffect::from_drag(&event, DragTarget::Active),
+                    );
+                }
+
+                link.send(MouseLeave(false));
+            }
+        });
+
+        let ondragend: Rc<dyn Fn(DragEvent)> = Rc::new({
+            let presentation = selector.presentation.clone();
+            move |_: DragEvent| presentation.notify_drag_end()
+        });
+
+        let class = {
+            let row = row.clone();
+            let lists = selector.lists.clone();
+            move || {
+                let mut class = lists.get().select_mode.clone();
+                if row.get().is_required {
+                    class.push_str(" required");
+                } else {
+                    class.push_str(" shift-alt-icon");
+                }
+
+                class
+            }
+        };
+
+        let col_type = {
+            let row = row.clone();
+            move || {
+                icon_name(
+                    row.get()
+                        .col_type
+                        .map_or(TypeIconType::Untyped, TypeIconType::Type),
+                )
+            }
+        };
+
+        let aggregate: Option<Rc<dyn Fn() -> View>> = is_aggregated.then(|| {
+            let name = name.clone();
+            let engines = selector.engines.clone();
+            Rc::new(move || {
+                html! { <AggregateSelector column={name.clone()} engines={engines.clone()} /> }
+            }) as Rc<dyn Fn() -> View>
+        });
+
+        let trailing: Rc<dyn Fn() -> View> = Rc::new({
+            let name = name.clone();
+            let on_open = selector.on_open_expr_panel.clone();
+            move || {
+                let is_editing = row.clone();
+                let is_disabled = row.clone();
+                let has_info = row.clone();
+                html! {
+                    <ExprEditButton
+                        name={name.clone()}
+                        on_open={on_open.clone()}
+                        is_disabled={move || !is_disabled.get().show_edit_btn}
+                        is_editing={move || is_editing.get().is_editing}
+                        has_info={move || has_info.get().has_info}
+                    />
+                }
+            }
+        });
+
+        let wrapper_class = Dyn::constant(
+            if is_dragover {
+                "dragover empty-named"
+            } else {
+                ""
+            }
+            .to_owned(),
+        );
+
+        html! {
+            <span onmousedown={remove_column} class={class()} />
+            <ColumnRow
+                name={name.clone()}
+                col_type={col_type}
+                wrapper_class={wrapper_class}
+                on_drag_start={ondragstart.clone()}
+                on_drag_end={ondragend.clone()}
+                aggregate?={aggregate.clone()}
+                trailing={trailing.clone()}
+            />
         }
     }
 }
@@ -484,30 +508,14 @@ impl ActiveColumnProps {
                 columns.retain(|x| x.as_ref() != Some(&name));
             },
         }
+
         self.apply_columns(columns);
-    }
-
-    fn get_is_required(&self, idx: usize) -> bool {
-        let min_cols = self.renderer.metadata().min_config_columns.unwrap_or(0);
-        idx < min_cols
-            && (self
-                .session
-                .get_view_config()
-                .columns
-                .iter()
-                .flatten()
-                .count()
-                == 1)
-    }
-
-    fn get_aggregate(&self, name: &str) -> Option<Aggregate> {
-        self.view_config.aggregates.get(name).cloned()
     }
 
     fn hint_aggregates(&self, update: &mut ViewConfigUpdate) {
         let plugin = self.renderer.metadata();
         update.set_update_aggregate_hints(
-            &self.metadata,
+            &self.session.store().metadata(),
             &self.view_config,
             Some(&plugin),
             &plugin,

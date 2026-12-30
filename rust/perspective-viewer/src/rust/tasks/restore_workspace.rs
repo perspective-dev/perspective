@@ -17,9 +17,8 @@ use std::rc::Rc;
 use futures::channel::oneshot;
 use futures::future::{LocalBoxFuture, join, join_all};
 use web_sys::HtmlElement;
-use yew::Callback;
 
-use crate::components::viewer::PerspectiveViewerMsg;
+use crate::components::viewer::Link;
 use crate::config::*;
 use crate::presentation::Presentation;
 use crate::session::{MissingTable, OpenedTable, open_ahead};
@@ -34,7 +33,10 @@ pub struct WorkspaceHost {
     pub elem: HtmlElement,
     pub presentation: Presentation,
     pub workspace: Workspace,
-    pub dispatch: Callback<PerspectiveViewerMsg>,
+
+    /// The `<regular-layout>` element the panels are arranged in.
+    pub layout: HtmlElement,
+    pub link: Link,
 }
 
 impl PartialEq for WorkspaceHost {
@@ -44,15 +46,14 @@ impl PartialEq for WorkspaceHost {
 }
 
 impl WorkspaceHost {
-    /// The `<regular-layout>` element this host's panels are arranged in.
+    /// The `<regular-layout>` element this host's panels are arranged in,
+    /// while it is mounted.
     pub fn layout_element(&self) -> Option<crate::js::RegularLayout> {
         use wasm_bindgen::JsCast;
         self.elem
             .shadow_root()?
-            .query_selector(crate::js::RegularLayout::TAG_NAME)
-            .ok()
-            .flatten()
-            .map(|el| el.unchecked_into())
+            .contains(Some(&self.layout))
+            .then(|| self.layout.clone().unchecked_into())
     }
 }
 
@@ -295,9 +296,7 @@ async fn restore_workspace_step(
     let results = join_all(contents.map(|(id, session, renderer, mode, config)| {
         let presentation = host.presentation.clone();
         let workspace = host.workspace.clone();
-        let notify = host
-            .dispatch
-            .reform(|()| PerspectiveViewerMsg::LayoutChanged);
+        let notify = host.link.callback(|link, ()| link.layout_changed());
         let later = restores.extract_if(.., |(panel, ..)| *panel == id);
         let later = later.collect::<Vec<_>>();
         async move {

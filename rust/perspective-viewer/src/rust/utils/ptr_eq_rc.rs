@@ -13,11 +13,9 @@
 use std::ops::Deref;
 use std::rc::Rc;
 
-use yew::html::{ImplicitClone, IntoPropValue};
-
 /// A thin wrapper around `Rc<T>` whose `PartialEq` uses pointer identity
 /// (`Rc::ptr_eq`) instead of deep structural comparison.  This makes it
-/// suitable for Yew `Properties` fields that hold large, cheaply-shared
+/// suitable for props and store fields that hold large, cheaply-shared
 /// snapshots (e.g. `ViewConfig`, `SessionMetadata`, `Vec<String>`).
 pub struct PtrEqRc<T>(Rc<T>);
 
@@ -62,13 +60,5 @@ impl<T: Default> Default for PtrEqRc<T> {
 impl<T: std::fmt::Debug> std::fmt::Debug for PtrEqRc<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
-    }
-}
-
-impl<T> ImplicitClone for PtrEqRc<T> {}
-
-impl<T> IntoPropValue<PtrEqRc<T>> for Rc<T> {
-    fn into_prop_value(self) -> PtrEqRc<T> {
-        PtrEqRc(self)
     }
 }

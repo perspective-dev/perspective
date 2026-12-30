@@ -11,11 +11,9 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use perspective_js::utils::*;
-use yew::prelude::*;
 
-use super::PerspectiveViewer;
-use super::msg::PerspectiveViewerMsg::*;
 use super::msg::{Divider, PaneTarget};
+use super::{Context, PerspectiveViewer};
 use crate::tasks::*;
 
 #[derive(Default)]
@@ -77,7 +75,7 @@ impl PerspectiveViewer {
 
     pub(super) fn on_divider_move(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         divider: Divider,
         target: PaneTarget,
     ) -> bool {
@@ -93,13 +91,13 @@ impl PerspectiveViewer {
         pump.target = Some(target);
         if !pump.pumping {
             pump.pumping = true;
-            ctx.link().send_message(DividerPump(divider));
+            ctx.link().divider_pump(divider);
         }
 
         false
     }
 
-    pub(super) fn on_divider_pump(&mut self, ctx: &Context<Self>, divider: Divider) -> bool {
+    pub(super) fn on_divider_pump(&mut self, ctx: &Context, divider: Divider) -> bool {
         let workspace = ctx.props().workspace.clone();
         let pump = self.pump_mut(divider);
         let Some(target) = pump.target.take() else {
@@ -135,7 +133,7 @@ impl PerspectiveViewer {
                 None => StagedPresents::default(),
             };
 
-            link.send_message(DividerCommit(divider, target));
+            link.divider_commit(divider, target);
             presents.reveal();
             Ok(())
         });
@@ -145,7 +143,7 @@ impl PerspectiveViewer {
 
     pub(super) fn on_divider_commit(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         divider: Divider,
         target: PaneTarget,
     ) -> bool {
@@ -158,11 +156,11 @@ impl PerspectiveViewer {
             self.pump_mut(divider).finish_pending = true;
         }
 
-        ctx.link().send_message(DividerPump(divider));
+        ctx.link().divider_pump(divider);
         true
     }
 
-    pub(super) fn on_divider_finish(&mut self, ctx: &Context<Self>, divider: Divider) -> bool {
+    pub(super) fn on_divider_finish(&mut self, ctx: &Context, divider: Divider) -> bool {
         if !self.is_divider_deferred(divider) {
             return false;
         }

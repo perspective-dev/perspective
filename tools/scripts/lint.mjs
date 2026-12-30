@@ -38,15 +38,14 @@ export async function lint_js(is_fix = false) {
         "docs/package.json" \
         `.verbose();
 
-    await $`prettier --prose-wrap=always ${prettier_flags} "rust/*/docs/**/*.md"`.verbose();
+    await $`prettier --prose-wrap=always ${prettier_flags} "rust/*/docs/**/*.md" "**/README.md"`.verbose();
     const check = is_fix ? [] : ["--check"];
     const dirty = is_fix ? ["--allow-dirty"] : [];
     const staged = is_fix ? ["--allow-staged"] : [];
     const fix = is_fix ? ["--fix"] : [];
-    await $`cargo build -p perspective-lint --features=yew-fmt --profile tools`.verbose();
     const host = /host\: (.+?)$/gm.exec((await $`rustc -vV`).stdout)[1];
     await $`cargo clippy ${fix} ${dirty} ${staged} --profile tools --target=${host} -p perspective-viewer -- -Dwarnings`.verbose();
-    await $`RUSTFMT="rust/target/tools/lint" cargo fmt ${check}`.verbose();
+    await $`cargo fmt ${check}`.verbose();
 }
 
 export function lint_python(is_fix = false) {

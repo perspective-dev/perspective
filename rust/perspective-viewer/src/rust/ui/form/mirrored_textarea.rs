@@ -10,91 +10,89 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use yew::html::IntoPropValue;
-use yew::prelude::*;
+//! A `<textarea>` laid over a mirror of its text, so it grows with it.
 
-#[derive(Clone)]
-pub struct Mirror(pub Html);
+use std::rc::Rc;
 
-impl PartialEq for Mirror {
-    fn eq(&self, _other: &Self) -> bool {
-        false
-    }
-}
+use perspective_ui::{Children, Dyn, NodeRef, View, component, html};
+use web_sys::{Event, InputEvent, KeyboardEvent};
 
-impl IntoPropValue<Mirror> for Html {
-    fn into_prop_value(self) -> Mirror {
-        Mirror(self)
-    }
-}
+#[component]
+pub fn MirroredTextarea(
+    id: &'static str,
+    mirror_id: Option<&'static str>,
+    class: Option<Dyn<String>>,
+    textarea_ref: Option<NodeRef>,
 
-#[derive(Properties, PartialEq)]
-pub struct MirroredTextareaProps {
-    pub id: AttrValue,
+    mirror_ref: NodeRef,
+    placeholder: Option<&'static str>,
+    is_empty: Option<Dyn<bool>>,
+    disabled: Option<Dyn<bool>>,
+    oninput: Option<Rc<dyn Fn(InputEvent)>>,
+    onkeydown: Option<Rc<dyn Fn(KeyboardEvent)>>,
+    onscroll: Option<Rc<dyn Fn(Event)>>,
+    children: Option<Children>,
+) -> View {
+    let class = class.unwrap_or_default();
+    let textarea_ref = textarea_ref.unwrap_or_default();
+    let placeholder = placeholder.unwrap_or_default();
+    let is_empty = is_empty.unwrap_or_default();
+    let disabled = disabled.unwrap_or_default();
+    let children = children.unwrap_or_default();
 
-    pub mirror: Mirror,
-
-    #[prop_or_default]
-    pub mirror_id: Option<AttrValue>,
-
-    #[prop_or_default]
-    pub class: Classes,
-
-    #[prop_or_default]
-    pub textarea_ref: NodeRef,
-
-    #[prop_or_default]
-    pub mirror_ref: NodeRef,
-
-    #[prop_or_default]
-    pub placeholder: AttrValue,
-
-    #[prop_or_default]
-    pub is_empty: bool,
-
-    #[prop_or_default]
-    pub disabled: bool,
-
-    #[prop_or_default]
-    pub oninput: Callback<InputEvent>,
-
-    #[prop_or_default]
-    pub onkeydown: Callback<KeyboardEvent>,
-
-    #[prop_or_default]
-    pub onscroll: Callback<Event>,
-
-    #[prop_or_default]
-    pub children: Children,
-}
-
-#[function_component]
-pub fn MirroredTextarea(props: &MirroredTextareaProps) -> Html {
     html! {
-        <div class={classes!("mirrored-textarea", props.class.clone())}>
+        <div
+            class={
+                let extra = class.get();
+                if extra.is_empty() {
+                    "mirrored-textarea".to_owned()
+                } else {
+                    format!("mirrored-textarea {extra}")
+                }
+            }
+        >
             <textarea
-                id={props.id.clone()}
-                ref={props.textarea_ref.clone()}
-                class="mirrored-textarea-input scrollable"
-                spellcheck="false"
-                placeholder={props.placeholder.clone()}
-                disabled={props.disabled}
-                oninput={props.oninput.clone()}
-                onkeydown={props.onkeydown.clone()}
-                onscroll={props.onscroll.clone()}
+                id={id}
+                ref={textarea_ref}
+                spellcheck={"false"}
+                placeholder={placeholder}
+                oninput={move |event| {
+                    if let Some(oninput) = &oninput {
+                        oninput(event);
+                    }
+                }}
+                onkeydown={move |event| {
+                    if let Some(onkeydown) = &onkeydown {
+                        onkeydown(event);
+                    }
+                }}
+                onscroll={move |event| {
+                    if let Some(onscroll) = &onscroll {
+                        onscroll(event);
+                    }
+                }}
+                disabled={disabled.get().then_some("disabled")}
+                class={"mirrored-textarea-input scrollable"}
             />
-            { props.children.iter().collect::<Html>() }
+            {..children}
             <pre
-                id={props.mirror_id.clone()}
-                ref={props.mirror_ref.clone()}
-                class={classes!(
-                    "mirrored-textarea-mirror",
-                    props.is_empty.then_some("is-empty"),
-                )}
-            >
-                { props.mirror.0.clone() }
-                { " " }
-            </pre>
+                id={mirror_id}
+                ref={mirror_ref}
+                class={if is_empty.get() {
+                    "mirrored-textarea-mirror is-empty"
+                } else {
+                    "mirrored-textarea-mirror"
+                }}
+            />
         </div>
+    }
+}
+
+/// Replace the text mirrored by `mirror` with `content`, followed by the space
+/// which keeps a trailing line open.
+pub fn set_mirror(mirror: &NodeRef, content: &web_sys::Node) {
+    if let Some(mirror) = mirror.cast::<web_sys::Element>() {
+        let space = perspective_js::utils::global::document().create_text_node(" ");
+        mirror.replace_children_with_node_2(content, &space);
     }
 }

@@ -15,12 +15,12 @@
 
 <!-- site:begin -->
 
-Perspective is an open-source data grid, pivot table and charting component for 
-large, real-time and streaming datasets. Build user-configurable reports, 
-dashboards, notebooks and embedded analytics applications, backed by a 
-high-performance streaming query engine that runs in-browser via WebAssembly or 
-server-side in Python, Node.js and Rust — or delegates to a database you 
-already have.
+Perspective is an open-source data grid, pivot table and charting component for
+large, real-time and streaming datasets. Build user-configurable reports,
+dashboards, notebooks and embedded analytics applications, backed by a
+high-performance streaming query engine that runs in-browser via WebAssembly or
+server-side in Python, Node.js and Rust — or delegates to a database you already
+have.
 
 <!-- site:end -->
 
@@ -36,17 +36,18 @@ already have.
 
 - A data-reactive UI packaged as a
   [Custom Element](https://developer.mozilla.org/en-US/docs/Web/Web_Components/Using_custom_elements),
-  with drag-and-drop query and layout configuration. Includes a virtual-scrolling,
-  editable data grid, WebGL charting engine with 15+ chart types, tile-based
-  geographic maps, full theme support, and [React](https://react.dev/) bindings.
+  with drag-and-drop query and layout configuration. Includes a
+  virtual-scrolling, editable data grid, WebGL charting engine with 15+ chart
+  types, tile-based geographic maps, full theme support, and
+  [React](https://react.dev/) bindings.
 
 - A fast, memory-efficient streaming query engine written in C++ and compiled
   for [WebAssembly](https://webassembly.org/) (including a 64-bit `memory64`
-  build for in-browser datasets larger than 4GB, and support for paging
-  columns to disk via OPFS in the browser or memory-mapped files natively),
+  build for in-browser datasets larger than 4GB, and support for paging columns
+  to disk via OPFS in the browser or memory-mapped files natively),
   [Python](https://www.python.org/) and [Rust](https://www.rust-lang.org/).
-  Tables update incrementally and views tick in real time, with reactive
-  joins across tables, a columnar expression language based on
+  Tables update incrementally and views tick in real time, with reactive joins
+  across tables, a columnar expression language based on
   [ExprTK](https://github.com/ArashPartow/exprtk), and read/write/streaming
   support for [Apache Arrow](https://arrow.apache.org/), CSV and JSON.
 
@@ -58,9 +59,9 @@ already have.
 
 - Virtual servers that run Perspective's UI directly on external engines like
   [DuckDB](https://duckdb.org/), [ClickHouse](https://clickhouse.com/),
-  [PostgreSQL](https://www.postgresql.org/) and
-  [Polars](https://pola.rs/), translating view configurations into native
-  queries — no ETL or data copy required.
+  [PostgreSQL](https://www.postgresql.org/) and [Polars](https://pola.rs/),
+  translating view configurations into native queries — no ETL or data copy
+  required.
 
 - A [Jupyter](https://jupyter.org/) widget built on
   [anywidget](https://anywidget.dev/) and a Python client library for
@@ -89,7 +90,6 @@ already have.
     - [`perspective.virtual_servers.postgres`](https://perspective-dev.github.io/python/perspective/virtual_servers/postgres.html)
 - Rust API
     - [`perspective`](https://docs.rs/perspective/latest/perspective/)
-
 
 ## Examples
 
@@ -148,7 +148,6 @@ already have.
 </tbody></table><br/><br/>
 
 ---
-
 
 <br/>
 <picture>

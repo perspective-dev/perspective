@@ -83,7 +83,7 @@ pub fn apply_global_filters(workspace: &Workspace) {
 pub fn clear_master_selections(workspace: &Workspace, origins: Vec<PanelId>) {
     for id in origins {
         if let Some(panel) = workspace.panel(&id) {
-            let renderer = panel.renderer.clone();
+            let renderer = panel.renderer;
             spawn_owned("clear-master-selection", async move {
                 let r = renderer.clone();
                 renderer

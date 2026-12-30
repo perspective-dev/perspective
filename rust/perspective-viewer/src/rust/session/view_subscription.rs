@@ -17,7 +17,6 @@ use perspective_client::config::*;
 use perspective_client::proto::ViewDimensionsResp;
 use perspective_client::{OnUpdateOptions, View};
 use wasm_bindgen::prelude::*;
-use yew::prelude::*;
 
 use crate::utils::*;
 use crate::*;

@@ -10,37 +10,30 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
-use yew::prelude::*;
+use std::rc::Rc;
 
+use perspective_ui::{Dyn, View, component, html};
+
+use crate::components::columns::column_views::primary;
 use crate::presentation::{ColumnLocator, ColumnSettingsTarget, OpenColumnSettings};
-use crate::utils::left_click;
-
-#[derive(Clone, PartialEq, Properties)]
-pub struct AddExpressionButtonProps {
-    // Fires when this button is clicked.
-    pub on_open_expr_panel: Callback<OpenColumnSettings>,
-
-    /// The column this butotn will open configuration for.
-    pub selected_column: Option<ColumnLocator>,
-}
 
 /// The "New Column" row; hover is CSS so a drag's stray `mouseover` cannot
 /// pin the highlight.
-#[function_component]
-pub fn AddExpressionButton(p: &AddExpressionButtonProps) -> Html {
-    let onmousedown = left_click(
-        p.on_open_expr_panel
-            .reform(|_| ColumnSettingsTarget::NewExpression.into()),
-    );
+#[component]
+pub fn AddExpressionButton(
+    on_open_expr_panel: Rc<dyn Fn(OpenColumnSettings)>,
+    selected_column: Dyn<Option<ColumnLocator>>,
+) -> View {
+    let onmousedown =
+        primary(move || on_open_expr_panel(ColumnSettingsTarget::NewExpression.into()));
 
-    let class = if matches!(p.selected_column, Some(ColumnLocator::NewExpression)) {
-        classes!("dragdrop-hover")
-    } else {
-        classes!()
+    let class = move || {
+        matches!(selected_column.get(), Some(ColumnLocator::NewExpression))
+            .then_some("dragdrop-hover")
     };
 
     html! {
-        <div id="add-expression" data-index="-1" {class} {onmousedown}>
+        <div id="add-expression" data-index="-1" onmousedown={onmousedown} class={class()}>
             <span class="icon" />
             <span id="add-expression-button" />
         </div>

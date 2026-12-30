@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>perspective-ui</title>
+        <link href="/css/currentStyle.css" rel="stylesheet" />
+    </head>
+    <body>
+        <div id="main"></div>
+        <script type="module">
+            import init, { start } from "./dist/perspective-ui-bench.js";
+            await init({ module_or_path: "./dist/perspective-ui-bench.wasm" });
+            start(document.getElementById("main"));
+        </script>
+    </body>
+</html>

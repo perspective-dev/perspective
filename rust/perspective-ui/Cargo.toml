@@ -1,0 +1,79 @@
+#  ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+#  ┃ ██████ ██████ ██████       █      █      █      █      █ █▄  ▀███ █       ┃
+#  ┃ ▄▄▄▄▄█ █▄▄▄▄▄ ▄▄▄▄▄█  ▀▀▀▀▀█▀▀▀▀▀ █ ▀▀▀▀▀█ ████████▌▐███ ███▄  ▀█ █ ▀▀▀▀▀ ┃
+#  ┃ █▀▀▀▀▀ █▀▀▀▀▀ █▀██▀▀ ▄▄▄▄▄ █ ▄▄▄▄▄█ ▄▄▄▄▄█ ████████▌▐███ █████▄   █ ▄▄▄▄▄ ┃
+#  ┃ █      ██████ █  ▀█▄       █ ██████      █      ███▌▐███ ███████▄ █       ┃
+#  ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
+#  ┃ Copyright (c) 2017, the Perspective Authors.                              ┃
+#  ┃ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ┃
+#  ┃ This file is part of the Perspective library, distributed under the terms ┃
+#  ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
+#  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+[package]
+name = "perspective-ui"
+version = "5.13.1"
+authors = ["Andrew Stein <steinlink@gmail.com>"]
+edition = "2024"
+description = "A small reactive UI framework for Rust and WebAssembly, with compiled templates and field-level change tracking"
+repository = "https://github.com/perspective-dev/perspective"
+license = "Apache-2.0"
+homepage = "https://perspective-dev.github.io"
+documentation = "https://docs.rs/perspective-ui"
+readme = "README.md"
+keywords = ["ui", "wasm", "reactive", "web", "frontend"]
+categories = ["gui", "wasm", "web-programming"]
+include = ["src/**/*", "tests/*.rs", "README.md"]
+
+[package.metadata.docs.rs]
+default-target = "wasm32-unknown-unknown"
+targets = ["wasm32-unknown-unknown"]
+
+[lib]
+path = "src/lib.rs"
+
+[[example]]
+name = "perspective_ui_fixtures"
+path = "tests/fixtures/lib.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "perspective_ui_bench"
+path = "bench/lib.rs"
+crate-type = ["cdylib"]
+
+[features]
+default = []
+group-per-binding = ["perspective-ui-macro/group-per-binding"]
+
+[dependencies]
+perspective-ui-macro = { version = "~5.13.1", path = "../perspective-ui-macro" }
+futures = "0.3.31"
+wasm-bindgen = "0.2.108"
+
+[dependencies.web-sys]
+version = "0.3.85"
+features = [
+    "AnimationEvent",
+    "DragEvent",
+    "Element",
+    "Event",
+    "EventTarget",
+    "FocusEvent",
+    "HtmlElement",
+    "InputEvent",
+    "KeyboardEvent",
+    "MouseEvent",
+    "Node",
+    "PointerEvent",
+    "ShadowRoot",
+    "SubmitEvent",
+    "TouchEvent",
+    "TransitionEvent",
+    "UiEvent",
+    "WheelEvent",
+]
+
+[dev-dependencies.web-sys]
+version = "0.3.85"
+features = ["Document", "HtmlInputElement", "HtmlSelectElement", "Window"]

@@ -1,0 +1,16 @@
+{
+    "name": "@perspective-dev/ui",
+    "version": "5.13.1",
+    "description": "Components for the `perspective-ui` Playwright suite",
+    "private": true,
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/perspective-dev/perspective.git",
+        "directory": "rust/perspective-ui"
+    },
+    "scripts": {
+        "build": "node ./build.mjs"
+    },
+    "license": "Apache-2.0"
+}

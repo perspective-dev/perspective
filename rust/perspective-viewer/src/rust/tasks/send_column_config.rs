@@ -71,8 +71,10 @@ pub fn send_column_config(
                             .await?;
 
                         let stored = renderer.committed_columns_configs();
-                        renderer.columns_config_changed.emit(stored.clone());
-                        renderer.column_style_changed.emit(stored);
+                        renderer.published(|| {
+                            renderer.columns_config_changed.emit(stored.clone());
+                            renderer.column_style_changed.emit(stored);
+                        });
                         Ok(())
                     }
                     .boxed_local(),

@@ -22,10 +22,10 @@ pub enum ColumnSelectMode {
 }
 
 impl ColumnSelectMode {
-    pub fn css(&self) -> yew::Classes {
+    pub fn css(&self) -> &'static str {
         match self {
-            Self::Toggle => yew::classes!("toggle-mode", "is_column_active"),
-            Self::Select => yew::classes!("select-mode", "is_column_active"),
+            Self::Toggle => "toggle-mode is_column_active",
+            Self::Select => "select-mode is_column_active",
         }
     }
 }

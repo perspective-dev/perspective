@@ -14,10 +14,14 @@ In order to _run_ a project in this directory as written:
 
 ## VirtualServer Examples
 
-These examples demonstrate custom data source implementations using the VirtualServer API, which allows you to create backends that serve data from any source without loading it into Perspective's tables:
+These examples demonstrate custom data source implementations using the
+VirtualServer API, which allows you to create backends that serve data from any
+source without loading it into Perspective's tables:
 
-- **[nodejs-virtual-server](nodejs-virtual-server/)** - Node.js example with in-memory data and WebSocket server
-- **[python-duckdb-virtual](python-duckdb-virtual/)** - Python example using DuckDB as a data source
+- **[nodejs-virtual-server](nodejs-virtual-server/)** - Node.js example with
+  in-memory data and WebSocket server
+- **[python-duckdb-virtual](python-duckdb-virtual/)** - Python example using
+  DuckDB as a data source
 
 # Optional
 

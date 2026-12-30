@@ -17,11 +17,11 @@
 //! reference other `crate::utils` modules when it helps reduce boiler-plate.
 
 mod browser;
+mod callback;
 mod completion;
 mod css_vars;
 mod custom_element;
 mod debounce;
-mod hooks;
 mod in_flight;
 mod iter;
 mod local_fonts;
@@ -32,14 +32,13 @@ mod plugin_host_state;
 mod ptr_eq_rc;
 mod pubsub;
 mod spawn;
-mod weak_scope;
 
 pub use browser::*;
+pub use callback::*;
 pub use completion::*;
 pub use css_vars::*;
 pub use custom_element::*;
 pub use debounce::*;
-pub use hooks::*;
 pub use in_flight::*;
 pub use iter::*;
 pub use local_fonts::*;
@@ -52,4 +51,3 @@ pub use plugin_host_state::*;
 pub use ptr_eq_rc::*;
 pub use pubsub::*;
 pub use spawn::*;
-pub use weak_scope::*;

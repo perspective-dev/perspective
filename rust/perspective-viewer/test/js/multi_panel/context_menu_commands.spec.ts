@@ -732,6 +732,69 @@ test.describe("Context menu custom commands", () => {
         expect(message).toContain("No panel named");
     });
 
+    test("showCommandMenu opens submenus, stays in the viewport and dismisses", async ({
+        page,
+    }) => {
+        await declareCommands(page, [], { scopes: ["datagrid-row"] });
+        const open = () =>
+            page.evaluate(() => {
+                const viewer = document.querySelector(
+                    "perspective-viewer",
+                ) as any;
+
+                window["__MENU_CLOSED__"] = false;
+                viewer
+                    .showCommandMenu(
+                        { location: "datagrid-row" },
+                        [
+                            {
+                                kind: "Group",
+                                key: "trade",
+                                label: "Trade",
+                                commands: [
+                                    {
+                                        kind: "Command",
+                                        key: "buy",
+                                        label: "Buy",
+                                    },
+                                ],
+                            },
+                        ],
+                        { x: window.innerWidth - 5, y: 100 },
+                    )
+                    .then(() => {
+                        window["__MENU_CLOSED__"] = true;
+                    });
+            });
+
+        const menu = page.locator("perspective-command-menu");
+        const closed = () => page.evaluate(() => window["__MENU_CLOSED__"]);
+        const inside = async (selector: string) => {
+            const box = (await menu.locator(selector).boundingBox())!;
+            return (
+                box.x >= 0 && box.x + box.width <= page.viewportSize()!.width
+            );
+        };
+
+        await open();
+        await menu.waitFor();
+        await expect(menu).toHaveCSS("opacity", "1");
+        await expect.poll(() => inside(".context-menu >> nth=0")).toBe(true);
+        await menu.locator(".has-submenu").hover();
+        await expect(menu.locator(".context-menu-submenu")).toHaveClass(/open/);
+
+        await expect.poll(() => inside(".context-menu-submenu")).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+        await expect.poll(closed).toBe(true);
+
+        await open();
+        await menu.waitFor();
+        await page.mouse.click(5, 5);
+        await expect(menu).toHaveCount(0);
+        await expect.poll(closed).toBe(true);
+    });
+
     test("showCommandMenu offers the commands and dispatches a pick with the context", async ({
         page,
     }) => {

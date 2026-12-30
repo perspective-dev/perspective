@@ -11,11 +11,11 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use web_sys::HtmlElement;
-use yew::Callback;
 
 use crate::config::*;
 use crate::custom_events::wire_panel_events;
 use crate::presentation::*;
+use crate::queries::get_current_column_locator;
 use crate::renderer::*;
 use crate::session::{Disposal, MissingTable, ResetOptions, Session};
 use crate::tasks::*;
@@ -46,7 +46,68 @@ pub(crate) fn wire_panel_subs(
         presentation,
         workspace,
     ));
+    subs.extend(wire_panel_status_subs(workspace, session, renderer));
+    subs.push(wire_panel_drawn_sub(
+        presentation,
+        workspace,
+        session,
+        renderer,
+    ));
     subs
+}
+
+/// Close the column settings when a full draw of the active panel leaves the
+/// column they are open on with nothing to show.
+fn wire_panel_drawn_sub(
+    presentation: &Presentation,
+    workspace: &Workspace,
+    session: &Session,
+    renderer: &Renderer,
+) -> Subscription {
+    renderer.drawn.add_listener({
+        clone!(presentation, workspace, session, renderer);
+        move |()| {
+            if workspace.active_renderer().as_ref() != Some(&renderer) {
+                return;
+            }
+
+            let open = presentation.get_open_column_settings();
+            let is_shown = get_current_column_locator(
+                &open,
+                &renderer,
+                &session.get_view_config(),
+                &session.metadata(),
+            )
+            .is_some();
+
+            if open.target.is_some() && !is_shown {
+                presentation.set_open_column_settings(None);
+            }
+        }
+    })
+}
+
+/// Have `workspace` write its store when a panel's title or status changes.
+fn wire_panel_status_subs(
+    workspace: &Workspace,
+    session: &Session,
+    renderer: &Renderer,
+) -> [Subscription; 8] {
+    let publish = Callback::from({
+        clone!(workspace);
+        move |()| workspace.publish()
+    });
+
+    [
+        session.title_changed.add_notify_listener(&publish),
+        session.table_loaded.add_notify_listener(&publish),
+        session.table_unloaded.add_notify_listener(&publish),
+        session.table_errored.add_notify_listener(&publish),
+        session.commit_reconciled.add_notify_listener(&publish),
+        session.table_cells_changed.add_notify_listener(&publish),
+        session.config_runs.changed().add_notify_listener(&publish),
+        renderer.failure_changed.add_notify_listener(&publish),
+    ]
 }
 
 /// Wire a panel's data-refresh subscription: when its [`Session`]'s table emits
@@ -222,6 +283,8 @@ pub(crate) fn create_panel_model(
         })
     });
     renderer.set_slot_name(id.as_str());
+    session.publish();
+    renderer.publish();
     let subs = wire_panel_subs(elem, presentation, workspace, &session, &renderer);
     let panel = Panel::new(id.clone(), session.clone(), renderer.clone(), subs);
     match placement {
@@ -268,7 +331,7 @@ pub(crate) fn place_reserved(workspace: &Workspace, notify: &Callback<()>) {
 
 /// Tear down a [`Panel`] already removed from the [`Workspace`]: dispose its
 /// renderer (slot-scoped plugin + light-DOM cleanup) and eject its table.
-/// Shared by the root's `ClosePanel` handler and `restoreWorkspace`'s
+/// Shared by the root's `on_close_panel` handler and `restoreWorkspace`'s
 /// batch replacement of the pre-existing panel set.
 pub(crate) fn eject_panel(panel: Panel, disposal: Disposal) -> ApiFuture<()> {
     panel.session.dispose(disposal);

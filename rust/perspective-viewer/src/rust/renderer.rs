@@ -37,8 +37,6 @@ use perspective_client::ViewWindow;
 use perspective_js::utils::{ApiError, ApiFuture, ApiResult, JsValueSerdeExt};
 use wasm_bindgen::prelude::*;
 use web_sys::*;
-use yew::html::ImplicitClone;
-use yew::prelude::*;
 
 use self::activate::*;
 pub use self::config_defaults::*;
@@ -48,7 +46,7 @@ pub use self::plugin_config::{
     ValidatedPluginConfig, replace_bucket,
 };
 use self::plugin_store::*;
-pub use self::props::RendererProps;
+pub use self::props::{RendererProps, RendererPropsStore};
 pub use self::registry::*;
 use self::render_timer::*;
 pub use self::state::{PluginRef, RenderError, RendererState, Staged, StagedEdit};
@@ -108,6 +106,10 @@ impl Drop for ContextPin {
 /// Immutable state
 pub struct RendererData {
     state: RefCell<Rc<RendererState>>,
+
+    /// The snapshot components read, written by this renderer whenever its
+    /// state changes.
+    store: perspective_ui::Store<RendererProps>,
     outcome: RefCell<RenderOutcome>,
 
     /// Fires when a render failure is raised or cleared.
@@ -163,9 +165,8 @@ pub struct RendererData {
     /// target when later calls coalesced onto it.
     geometry_cmd: Cell<Option<GeometryCmd>>,
 
-    /// Injected callback from the root component, fired when a full draw (not
-    /// a data update) reaches the plugin.
-    pub on_draw: RefCell<Option<Callback<()>>>,
+    /// Fires when a full draw (not a data update) reaches the plugin.
+    pub drawn: PubSub<()>,
 
     /// Fires when [`Renderer::render_limits`] changes.
     pub render_limits_changed: PubSub<()>,
@@ -280,8 +281,6 @@ impl PartialEq for Renderer {
     }
 }
 
-impl ImplicitClone for Renderer {}
-
 impl Deref for RendererData {
     type Target = RefCell<RendererMutData>;
 
@@ -295,6 +294,7 @@ impl Renderer {
         let draw_lock = DebounceMutex::default();
         Self(Rc::new(RendererData {
             state: RefCell::default(),
+            store: Default::default(),
             outcome: RefCell::default(),
             failure_changed: Default::default(),
             staged: Rc::default(),
@@ -318,7 +318,7 @@ impl Renderer {
             render_warning: Cell::new(true),
             presize_pending: Cell::new(0),
             presized_box: Cell::new(None),
-            on_draw: Default::default(),
+            drawn: Default::default(),
             render_limits_changed: Default::default(),
             render_limits: Cell::new(None),
             theme_preview: Default::default(),
@@ -334,6 +334,25 @@ impl Renderer {
             is_broadcast: Cell::new(false),
             data_stale: Cell::new(false),
         }))
+    }
+
+    /// The snapshot of this renderer which components read.
+    pub fn store(&self) -> &perspective_ui::Store<RendererProps> {
+        &self.0.store
+    }
+
+    /// Write this renderer's state to its store.
+    pub fn publish(&self) {
+        self.store().swap(self.to_props());
+    }
+
+    /// Write this renderer's state to its store and run `announce`, drawn as
+    /// one change.
+    pub fn published(&self, announce: impl FnOnce()) {
+        perspective_ui::batch(|| {
+            self.publish();
+            announce();
+        })
     }
 
     /// Set the layout slot name (panel id) under which this renderer mounts its
@@ -387,7 +406,7 @@ impl Renderer {
         let is_failed = matches!(next, RenderOutcome::Failed(_));
         *self.0.outcome.borrow_mut() = next;
         if was_failed != is_failed {
-            self.0.failure_changed.emit(());
+            self.published(|| self.0.failure_changed.emit(()));
         }
     }
 
@@ -859,7 +878,7 @@ impl Renderer {
             tracing::warn!("plugin.restore on swap failed: {:?}", e);
         }
 
-        self.plugin_changed.emit(plugin);
+        self.published(|| self.plugin_changed.emit(plugin));
         Ok(())
     }
 
@@ -896,9 +915,8 @@ pub(crate) fn make_short_name(name: &str) -> String {
 }
 
 impl Renderer {
-    /// Snapshot the current renderer state as a [`RendererProps`] value
-    /// suitable for passing as a Yew prop.  Called by the root component
-    /// whenever a renderer-related PubSub event fires.
+    /// Snapshot the current renderer state as a [`RendererProps`] value for
+    /// the renderer's store.
     pub fn to_props(&self) -> RendererProps {
         let has_plugin = self.active_plugin().is_some();
         let (config, available_plugins, plugin_config, columns_config) = if has_plugin {

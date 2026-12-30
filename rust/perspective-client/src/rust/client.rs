@@ -726,11 +726,13 @@ impl Client {
     }
 
     /// Send a `ClientReq` and await both the successful completion of the
-    /// `send`, _and_ the `ClientResp` which is returned.
+    /// `send`, _and_ the `ClientResp` which is returned. The reply to a
+    /// request whose future was dropped is discarded.
     pub(crate) async fn oneshot(&self, req: &Request) -> ClientResult<ClientResp> {
         let (sender, receiver) = futures::channel::oneshot::channel::<ClientResp>();
         let on_update = Box::new(move |res: Response| {
-            sender.send(res.client_resp.unwrap()).map_err(|x| x.into())
+            let _ = sender.send(res.client_resp.unwrap());
+            Ok(())
         });
 
         self.subscribe_once(req, on_update).await?;
@@ -1446,5 +1448,78 @@ mod tests {
         block_on(client.handle_error(ClientError::Unknown("b".to_owned()), none)).unwrap();
         assert_eq!(fired.load(Ordering::SeqCst), 1);
         assert!(request(&client).is_err());
+    }
+
+    fn features_request(client: &Client) -> Request {
+        Request {
+            msg_id: client.gen_id(),
+            entity_id: "".to_owned(),
+            client_req: Some(ClientReq::GetFeaturesReq(GetFeaturesReq {})),
+        }
+    }
+
+    fn features_reply(req: &Request) -> Vec<u8> {
+        Response {
+            msg_id: req.msg_id,
+            entity_id: "".to_owned(),
+            client_resp: Some(ClientResp::GetFeaturesResp(GetFeaturesResp::default())),
+        }
+        .encode_to_vec()
+    }
+
+    #[test]
+    fn test_dropped_request_discards_reply() {
+        let (client, sent) = counting_client();
+        let dropped_req = features_request(&client);
+        let kept_req = features_request(&client);
+        block_on(async {
+            let mut kept = Box::pin(client.oneshot(&kept_req));
+            assert!(futures::poll!(&mut kept).is_pending());
+            {
+                let mut dropped = Box::pin(client.oneshot(&dropped_req));
+                assert!(futures::poll!(&mut dropped).is_pending());
+            }
+
+            assert_eq!(sent.load(Ordering::SeqCst), 2);
+            assert!(
+                client
+                    .handle_response(&features_reply(&dropped_req))
+                    .await
+                    .unwrap()
+            );
+
+            assert!(
+                client
+                    .handle_response(&features_reply(&kept_req))
+                    .await
+                    .unwrap()
+            );
+
+            assert!(matches!(kept.await, Ok(ClientResp::GetFeaturesResp(_))));
+        });
+    }
+
+    #[test]
+    fn test_dropped_request_discards_error_reply() {
+        let (client, _) = counting_client();
+        let dropped_req = features_request(&client);
+        block_on(async {
+            {
+                let mut dropped = Box::pin(client.oneshot(&dropped_req));
+                assert!(futures::poll!(&mut dropped).is_pending());
+            }
+
+            let reply = Response {
+                msg_id: dropped_req.msg_id,
+                entity_id: "".to_owned(),
+                client_resp: Some(ClientResp::ServerError(ServerError {
+                    message: "failed".to_owned(),
+                    status_code: StatusCode::ServerError as i32,
+                })),
+            }
+            .encode_to_vec();
+
+            assert!(client.handle_response(&reply).await.unwrap());
+        });
     }
 }

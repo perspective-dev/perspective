@@ -10,51 +10,42 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+use perspective_ui::{Dyn, Scope, View, component, foreign, html};
 use wasm_bindgen::JsValue;
 use web_sys::Element;
-use yew::prelude::*;
 
 use crate::js::RegularLayout;
-use crate::ui::HostElement;
 use crate::utils::{create_scoped_element, internal_registry};
 
-#[derive(Properties, PartialEq)]
-pub struct LayoutFrameProps {
-    /// The panel id this frame is placed under.
-    pub name: String,
-
-    #[prop_or_default]
-    pub class: Classes,
+/// Keep `attributes` on `element`, writing only what differs.
+pub fn sync_attributes(element: &Element, attributes: Dyn<Vec<(&'static str, String)>>) {
+    let element = element.clone();
+    Scope::current().effect(move || {
+        for (name, value) in attributes.get() {
+            if element.get_attribute(name).as_ref() != Some(&value) {
+                let _ = element.set_attribute(name, &value);
+            }
+        }
+    });
 }
 
 /// One `<regular-layout-frame>` cell, forwarding the panel's plugin and tab
 /// slots.
-pub struct LayoutFrame {
-    element: Element,
-}
+#[component]
+pub fn LayoutFrame(name: String, class: Dyn<String>) -> View {
+    let registry: JsValue = internal_registry();
+    let element = create_scoped_element(RegularLayout::FRAME_TAG_NAME, &registry);
+    let attributes = {
+        let name = name.clone();
+        move || vec![("name", name.clone()), ("class", class.get())]
+    };
 
-impl Component for LayoutFrame {
-    type Message = ();
-    type Properties = LayoutFrameProps;
+    sync_attributes(&element, Dyn::new(attributes));
+    let slots = html! {
+        <slot name={name.clone()} />
+        <slot name={format!("tab-{name}")} slot={"tab"} />
+    };
 
-    fn create(_ctx: &Context<Self>) -> Self {
-        let registry: JsValue = internal_registry();
-        Self {
-            element: create_scoped_element(RegularLayout::FRAME_TAG_NAME, &registry),
-        }
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let name = ctx.props().name.clone();
-        let attributes = vec![
-            ("name", name.clone()),
-            ("class", ctx.props().class.to_string()),
-        ];
-        html! {
-            <HostElement element={self.element.clone()} {attributes}>
-                <slot name={name.clone()} />
-                <slot name={format!("tab-{name}")} slot="tab" />
-            </HostElement>
-        }
-    }
+    let _ = element.append_child(slots.node());
+    foreign(&element)
 }

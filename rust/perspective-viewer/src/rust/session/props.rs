@@ -38,7 +38,7 @@ pub enum TableLoadState {
 /// This does not hold any async handles (`Table`, `View`, `Client`).  Those
 /// live inside `Session(Rc<SessionHandle>)` and are accessed directly when
 /// needed by async tasks.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, perspective_ui::Store)]
 pub struct SessionProps {
     /// The current `ViewConfig` driving the active `View`.
     pub config: PtrEqRc<ViewConfig>,
@@ -66,8 +66,8 @@ pub struct SessionProps {
     /// Snapshot of the per-column stats cache (currently `abs_max`
     /// only), populated lazily by the `fetch_column_abs_max` task.
     /// Cleared whenever `view_config` changes; rebuilt on each
-    /// `to_props()` call when the root component re-renders in
-    /// response to `column_stats_changed`.
+    /// `to_props()` call the root component makes in response to
+    /// `column_stats_changed`.
     pub column_stats: PtrEqRc<HashMap<String, ColumnStats>>,
 }
 

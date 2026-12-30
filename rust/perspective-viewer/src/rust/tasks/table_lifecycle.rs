@@ -86,7 +86,7 @@ fn mark_client_lost(workspace: &Workspace, client: &Client) {
         }
     }
 
-    workspace.client_state_changed().emit(());
+    workspace.published(|| workspace.client_state_changed().emit(()));
 }
 
 /// Subscribe `client`'s hosted-tables updates to [`sweep_client`], replacing
@@ -122,7 +122,7 @@ pub(crate) async fn subscribe_client(
         Ok(id) => workspace.set_table_sub(client.clone(), id),
         Err(_) => {
             workspace.list_tables(client).await;
-            workspace.client_state_changed().emit(());
+            workspace.published(|| workspace.client_state_changed().emit(()));
         },
     }
 

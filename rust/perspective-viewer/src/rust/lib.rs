@@ -13,8 +13,6 @@
 //! The API for the [`@perspective-dev/viewer`](https://perspective-dev.github.io)
 //! JavaScript library.
 
-// Required by yew's `html` macro.
-#![recursion_limit = "1024"]
 #![feature(const_type_name)]
 #![feature(iter_intersperse)]
 #![feature(stmt_expr_attributes)]
@@ -24,6 +22,7 @@
     clippy::all,
     clippy::panic_in_result_fn,
     clippy::fallible_impl_from,
+    clippy::redundant_clone,
     clippy::unneeded_field_pattern
 )]
 #![deny(clippy::await_holding_refcell_ref)]

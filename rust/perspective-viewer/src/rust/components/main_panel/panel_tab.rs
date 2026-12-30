@@ -13,32 +13,29 @@
 mod element;
 mod rows_counter;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use perspective_ui::{
+    Dyn, ListenOptions, NodeRef, Scope, View, after_commit, component, html, untracked,
+};
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::*;
 use web_sys::*;
-use yew::prelude::*;
 
+use self::element::TAB_SHEET;
 pub(crate) use self::element::TAB_TAG;
-use self::element::adopt_sheet;
 use crate::components::main_panel::panel_tab::rows_counter::RowsCounter;
 use crate::queries::WorkspaceStatus;
 use crate::session::{Session, ViewStats};
-use crate::utils::{Subscription, create_scoped_element, element_registry};
+use crate::utils::{Callback, Subscription, create_scoped_element, element_registry};
 
-/// A panel's titlebar tab. The host is a `<perspective-viewer-tab>` custom
-/// element mounted in the viewer's **light DOM** and forwarded into its
+/// What a panel's titlebar tab shows. The host is a `<perspective-viewer-tab>`
+/// custom element mounted in the viewer's **light DOM** and forwarded into its
 /// `<regular-layout-frame>` titlebar via a `<slot name="tab-{id}" slot="tab">`
 /// (rendered by `MainPanel`); the tab's *contents* live in the host's
 /// **ShadowRoot**, whose `adoptedStyleSheets` carry the structure CSS.
-#[derive(Properties, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct PanelTabProps {
-    /// The `<perspective-viewer>` host element; the tab is attached here as a
-    /// light-DOM child (mirrors `renderer::activate`'s plugin mount).
-    pub viewer: HtmlElement,
-
     /// The panel id. The tab is assigned to `slot="tab-{panel_id}"`.
     pub panel_id: String,
 
@@ -49,89 +46,61 @@ pub struct PanelTabProps {
     /// to directly so a stats tick re-renders only this tab.
     pub session: Session,
 
-    /// This panel's effective theme. Reflected onto the host's `theme`
-    /// attribute so the document theme rules (`perspective-viewer [theme="X"]`)
-    /// theme the tab per-panel via the native cascade.
+    /// This panel's effective theme, reflected onto the host's `theme`
+    /// attribute.
     pub theme: Option<String>,
 
-    /// `true` when this is the active panel (toolbar target / selected tab);
-    /// drives the active-tab styling.
+    /// `true` when this is the active panel.
     pub active: bool,
 
-    /// `true` when this panel is *visible* — the front (selected) tab of its
-    /// stack, or a lone panel. Hidden panels are those at an unselected index
-    /// of a tab stack. Independent of `active`: every stack has a visible
-    /// panel, but only one panel in the whole layout is active.
+    /// `true` when this panel is the front tab of its stack, or a lone panel.
     pub visible: bool,
 
     /// The workspace status this tab shows in place of its drag indicator.
-    #[prop_or_default]
     pub status: Option<WorkspaceStatus>,
 
-    /// `true` when this panel is errored; its caret shows an error mark unless
-    /// the active indicator takes precedence.
-    #[prop_or_default]
+    /// `true` when this panel is errored.
     pub errored: bool,
 
-    /// Open the workspace panel, fired from the tab's status icon.
-    #[prop_or_default]
-    pub on_open_workspace: Callback<()>,
-
-    /// `true` when this panel is a master (filter-source) panel — shows the
-    /// broadcast badge to the left of the close button.
+    /// `true` when this panel is a master (filter-source) panel.
     pub is_master: bool,
 
-    /// `true` when this is the host viewer's ONLY panel (one plugin child).
-    /// Reflected on the host as a `single`/`multi` class — the same
-    /// panel-count CSS hook `Renderer::stamp_active` stamps on the plugin —
-    /// e.g. the caret is hidden on a lone tab (see panel-tab.css).
+    /// `true` when this is the host viewer's only panel.
     pub single: bool,
 
-    /// `false` while this panel's close is in flight — hides the close button.
+    /// `false` while this panel's close is in flight.
     pub closable: bool,
 
-    /// `true` when the settings sidebar is open. When closed, the tab renders
-    /// an open-settings button *in place of* the close button — the only
-    /// affordance for opening the settings panel (there is deliberately none
-    /// at zero panels).
+    /// `true` when the settings sidebar is open.
     pub is_settings_open: bool,
 
-    /// `true` while this panel's close awaits its layout commit, which keeps
-    /// the tab rendered but inert.
-    #[prop_or_default]
+    /// `true` while this panel's close awaits its layout commit.
     pub closing: bool,
 
-    /// `false` for a lone panel — suppresses the tab rearrange-drag.
-    /// `<regular-layout-frame>` arms a drag from any `part="tab"` pointerdown,
-    /// but a lone panel has nowhere to drop, so the host `pointerdown` handler
-    /// stops the event before it reaches the frame (see `create`).
+    /// `false` for a lone panel, which suppresses the tab rearrange-drag.
     pub draggable: bool,
+}
 
-    /// Select this panel in the layout (brings its frame forward within a stack
-    /// and activates it). Wired by `MainPanel` to `RegularLayout::select`.
-    pub on_select: Callback<String>,
+/// What a tab asks of the panel which owns it.
+#[derive(Clone)]
+pub struct PanelTabCallbacks {
+    /// Open the workspace panel, fired from the tab's status icon.
+    pub on_open_workspace: Rc<dyn Fn()>,
 
-    /// Remove this panel from the layout. Wired by `MainPanel` to the root
-    /// `ClosePanel` message (which mutates the `Workspace` model first, then
-    /// syncs the slave `regular-layout` — NOT `RegularLayout::remove_panel`
-    /// directly; see the app-initiated-layout-change invariant).
-    pub on_close: Callback<String>,
+    /// Select this panel in the layout.
+    pub on_select: Rc<dyn Fn(String)>,
 
-    /// Open the settings sidebar targeting this panel. Wired by `MainPanel` to
-    /// select this panel in the layout, activate it (so the sidebar binds its
-    /// engines), then toggle the sidebar open.
-    pub on_open_settings: Callback<String>,
+    /// Remove this panel from the layout.
+    pub on_close: Rc<dyn Fn(String)>,
 
-    /// Open the panel context menu at `(client_x, client_y)`. Wired here on the
-    /// tab host because the tab's content is a `create_portal` subtree, so its
-    /// events don't reach the frame's main-tree `oncontextmenu` (unlike the
-    /// imperatively-mounted plugin body).
-    pub on_context_menu: Callback<(String, f64, f64)>,
+    /// Open the settings sidebar targeting this panel.
+    pub on_open_settings: Rc<dyn Fn(String)>,
 
-    /// Commit a new title for this panel. Wired by `MainPanel` to this panel's
-    /// own [`Session::set_title`](crate::session::Session::set_title).
-    /// `(panel_id, new_title)`; `None` clears it back to the id fallback.
-    pub on_rename: Callback<(String, Option<String>)>,
+    /// Open the panel context menu at `(client_x, client_y)`.
+    pub on_context_menu: Rc<dyn Fn(String, f64, f64)>,
+
+    /// Commit a new title for this panel; `None` clears it.
+    pub on_rename: Rc<dyn Fn(String, Option<String>)>,
 }
 
 /// Max gap (ms) between two tab pointerdowns to count as a double-click.
@@ -159,383 +128,408 @@ pub enum PanelTabMsg {
 
     /// This panel's `Session::stats_changed` fired; re-read the stats.
     StatsChanged,
+
+    /// The tab became visible or hidden, or its session changed.
+    Armed(Option<ViewStats>),
 }
 
-pub struct PanelTab {
-    host: HtmlElement,
-    shadow_root: Element,
-    _pointerdown: Closure<dyn FnMut(PointerEvent)>,
-    _contextmenu: Closure<dyn FnMut(MouseEvent)>,
-    draggable: Rc<Cell<bool>>,
-
-    /// `timeStamp` (ms) of the last host pointerdown, for synthesizing
-    /// double-clicks.
-    last_pointerdown: f64,
-
+#[derive(Clone, Default, PartialEq, perspective_ui::Store)]
+struct Model {
     /// `true` while the title is being edited (renders an `<input>`).
     editing: bool,
 
     /// Live edited value; controls the `<input>` and the auto-sizer width.
     edit_value: String,
 
-    /// The edit `<input>`, for focusing on edit entry.
-    input_ref: NodeRef,
-
-    /// Focus + select-all the input on the next render after entering edit
-    /// mode.
-    focus_pending: bool,
-
-    /// The `theme` prop value last written to the host.
-    stamped_theme: Option<Option<String>>,
-
     /// This panel's `Table`/`View` dimensions, rendered as the `RowsCounter`
     /// after the title.
     stats: Option<ViewStats>,
-
-    /// Subscription to `session.stats_changed`, armed only while the tab is
-    /// `visible`.
-    _stats_sub: Option<Subscription>,
 }
 
-impl PanelTab {
-    fn slot_name(panel_id: &str) -> String {
-        format!("tab-{}", panel_id)
+fn slot_name(panel_id: &str) -> String {
+    format!("tab-{}", panel_id)
+}
+
+/// Reflect `active`/`visible`/`single` onto the host, which the shadow CSS
+/// keys off.
+fn sync_class(host: &HtmlElement, tab: &PanelTabProps) {
+    let mut class = Vec::with_capacity(5);
+    if tab.active {
+        class.push("active");
     }
 
-    /// Arm the `session.stats_changed` subscription and take a fresh stats
-    /// snapshot.
-    fn arm_stats(&mut self, ctx: &Context<Self>) {
-        let cb = ctx.link().callback(|_: ()| PanelTabMsg::StatsChanged);
-        self._stats_sub = Some(ctx.props().session.stats_changed.add_notify_listener(&cb));
-        self.stats = ctx.props().session.get_table_stats();
+    if !tab.is_settings_open {
+        class.push("settings-closed");
     }
 
-    /// Drop the stats subscription and snapshot.
-    fn disarm_stats(&mut self) {
-        self._stats_sub = None;
-        self.stats = None;
+    if tab.visible {
+        class.push("visible");
     }
 
-    /// Enter title-edit mode, seeding the input with the *real* title (empty
-    /// when `None`, not the id fallback shown in display mode). Ignores
-    /// re-entry so a click while editing doesn't clobber the in-progress
-    /// edit. Returns whether a re-render is needed.
-    fn begin_edit(&mut self, ctx: &Context<Self>) -> bool {
-        if self.editing {
-            return false;
-        }
-
-        self.editing = true;
-        self.focus_pending = true;
-        self.edit_value = ctx.props().title.clone().unwrap_or_default();
-        true
+    if tab.closing {
+        class.push("closing");
     }
 
-    /// Reflect `active`/`visible`/`single` onto the host (not a vnode — so
-    /// its class is set imperatively). `visible` marks the front (selected)
-    /// tab of every stack, not just the single active panel; `single`/`multi`
-    /// reflect the host viewer's panel count. The shadow CSS keys off
-    /// `:host(.active)` / `:host(.visible)` / `:host(.single)` /
-    /// `:host(.settings-closed)`.
-    fn sync_class(
-        &self,
-        active: bool,
-        visible: bool,
-        single: bool,
-        closing: bool,
-        is_settings_open: bool,
-    ) {
-        let mut class = Vec::with_capacity(5);
-        if active {
-            class.push("active");
-        }
-
-        if !is_settings_open {
-            class.push("settings-closed");
-        }
-
-        if visible {
-            class.push("visible");
-        }
-
-        if closing {
-            class.push("closing");
-        }
-
-        class.push(if single { "single" } else { "multi" });
-        let class = class.join(" ");
-        if self.host.get_attribute("class").as_ref() != Some(&class) {
-            let _ = self.host.set_attribute("class", &class);
-        }
+    class.push(if tab.single { "single" } else { "multi" });
+    let class = class.join(" ");
+    if host.get_attribute("class").as_ref() != Some(&class) {
+        let _ = host.set_attribute("class", &class);
     }
 }
 
-impl Component for PanelTab {
-    type Message = PanelTabMsg;
-    type Properties = PanelTabProps;
+/// A panel's titlebar tab.
+#[component]
+pub fn PanelTab(
+    viewer: HtmlElement,
+    panel_id: String,
+    tab: Dyn<PanelTabProps>,
+    callbacks: PanelTabCallbacks,
+) -> View {
+    let scope = Scope::current();
+    let host: HtmlElement =
+        create_scoped_element(TAB_TAG, &element_registry(&viewer)).unchecked_into();
 
-    fn create(ctx: &Context<Self>) -> Self {
-        let host: HtmlElement =
-            create_scoped_element(TAB_TAG, &element_registry(&ctx.props().viewer)).unchecked_into();
+    host.set_attribute("part", "tab").unwrap();
+    host.set_attribute("slot", &slot_name(&panel_id)).unwrap();
+    let init = ShadowRootInit::new(ShadowRootMode::Open);
+    let shadow_root = host
+        .shadow_root()
+        .unwrap_or_else(|| host.attach_shadow(&init).unwrap())
+        .unchecked_into::<Element>();
 
-        host.set_attribute("part", "tab").unwrap();
-        host.set_attribute("slot", &Self::slot_name(&ctx.props().panel_id))
-            .unwrap();
+    TAB_SHEET.adopt(&shadow_root);
+    let last_pointerdown = Cell::new(f64::NEG_INFINITY);
+    let input_ref = NodeRef::default();
+    let (model, link) = scope.reducer(Model::default(), {
+        let tab = tab.clone();
+        let id = panel_id.clone();
+        let callbacks = callbacks.clone();
+        let input_ref = input_ref.clone();
+        move |model: &Model, msg, _| {
+            let id = id.clone();
+            match msg {
+                PanelTabMsg::PointerDown(ts) => {
+                    (callbacks.on_select)(id);
+                    let is_double = ts - last_pointerdown.get() <= DBLCLICK_MS;
+                    last_pointerdown.set(ts);
+                    if !is_double || model.editing {
+                        return model.clone();
+                    }
 
-        let init = ShadowRootInit::new(ShadowRootMode::Open);
-        let shadow_root = host
-            .shadow_root()
-            .unwrap_or_else(|| host.attach_shadow(&init).unwrap())
-            .unchecked_into::<Element>();
+                    let input_ref = input_ref.clone();
+                    after_commit(move || {
+                        if let Some(input) = input_ref.cast::<HtmlInputElement>() {
+                            let _ = input.focus();
+                            input.select();
+                        }
+                    });
 
-        adopt_sheet(&shadow_root);
-        let link = ctx.link().clone();
-        let draggable = Rc::new(Cell::new(ctx.props().draggable));
-        let drag_flag = draggable.clone();
-        let pointerdown = Closure::wrap(Box::new(move |event: PointerEvent| {
-            if !drag_flag.get() {
+                    Model {
+                        editing: true,
+                        edit_value: untracked(|| tab.get().title).unwrap_or_default(),
+                        stats: model.stats.clone(),
+                    }
+                },
+                PanelTabMsg::Close => {
+                    (callbacks.on_close)(id);
+                    model.clone()
+                },
+                PanelTabMsg::OpenSettings => {
+                    (callbacks.on_open_settings)(id);
+                    model.clone()
+                },
+                PanelTabMsg::ContextMenu(x, y) => {
+                    (callbacks.on_context_menu)(id, x, y);
+                    model.clone()
+                },
+                PanelTabMsg::EditInput(value) => Model {
+                    edit_value: value,
+                    ..model.clone()
+                },
+                PanelTabMsg::CommitEdit => {
+                    if !model.editing {
+                        return model.clone();
+                    }
+
+                    let value = model.edit_value.trim();
+                    let title = (!value.is_empty()).then(|| value.to_owned());
+                    (callbacks.on_rename)(id, title);
+                    Model {
+                        editing: false,
+                        ..model.clone()
+                    }
+                },
+                PanelTabMsg::CancelEdit => Model {
+                    editing: false,
+                    ..model.clone()
+                },
+                PanelTabMsg::StatsChanged => Model {
+                    stats: untracked(|| tab.get().session.get_table_stats()),
+                    ..model.clone()
+                },
+                PanelTabMsg::Armed(stats) => Model {
+                    stats,
+                    ..model.clone()
+                },
+            }
+        }
+    });
+
+    let draggable = Rc::new(Cell::new(untracked(|| tab.get().draggable)));
+    scope.listen_on(host.as_ref(), "pointerdown", ListenOptions::default(), {
+        let draggable = draggable.clone();
+        let link = link.clone();
+        move |event: PointerEvent| {
+            if !draggable.get() {
                 event.stop_propagation();
                 event.prevent_default();
             }
 
             let ts = event.unchecked_ref::<Event>().time_stamp();
-            link.send_message(PanelTabMsg::PointerDown(ts));
-        }) as Box<dyn FnMut(PointerEvent)>);
-        let _ = host
-            .add_event_listener_with_callback("pointerdown", pointerdown.as_ref().unchecked_ref());
+            link.send(PanelTabMsg::PointerDown(ts));
+        }
+    });
 
-        let link = ctx.link().clone();
-        let contextmenu = Closure::wrap(Box::new(move |event: MouseEvent| {
-            // Shift+right-click passes through to the native browser menu.
+    scope.listen_on(host.as_ref(), "contextmenu", ListenOptions::default(), {
+        let link = link.clone();
+        move |event: MouseEvent| {
             if event.shift_key() {
                 return;
             }
 
             event.prevent_default();
             event.stop_propagation();
-            link.send_message(PanelTabMsg::ContextMenu(event.client_x(), event.client_y()));
-        }) as Box<dyn FnMut(MouseEvent)>);
-        let _ = host
-            .add_event_listener_with_callback("contextmenu", contextmenu.as_ref().unchecked_ref());
-
-        let mut tab = Self {
-            host,
-            shadow_root,
-            _pointerdown: pointerdown,
-            _contextmenu: contextmenu,
-            draggable,
-            last_pointerdown: f64::NEG_INFINITY,
-            editing: false,
-            edit_value: String::new(),
-            input_ref: NodeRef::default(),
-            focus_pending: false,
-            stamped_theme: None,
-            stats: None,
-            _stats_sub: None,
-        };
-
-        if ctx.props().visible {
-            tab.arm_stats(ctx);
+            link.send(PanelTabMsg::ContextMenu(event.client_x(), event.client_y()));
         }
+    });
 
-        tab
-    }
+    let armed: RefCell<Option<(Session, Subscription)>> = RefCell::default();
+    scope.effect({
+        let tab = tab.clone();
+        let link = link.clone();
+        move || {
+            let PanelTabProps {
+                visible, session, ..
+            } = tab.get();
 
-    fn changed(&mut self, ctx: &Context<Self>, old: &Self::Properties) -> bool {
-        if ctx.props().panel_id != old.panel_id {
-            let _ = self
-                .host
-                .set_attribute("slot", &Self::slot_name(&ctx.props().panel_id));
-        }
-
-        if !ctx.props().visible {
-            self.disarm_stats();
-        } else if self._stats_sub.is_none() || ctx.props().session != old.session {
-            self.arm_stats(ctx);
-        }
-
-        self.draggable.set(ctx.props().draggable);
-        true
-    }
-
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
-        let id = ctx.props().panel_id.clone();
-        match msg {
-            PanelTabMsg::PointerDown(ts) => {
-                ctx.props().on_select.emit(id);
-                let is_double = ts - self.last_pointerdown <= DBLCLICK_MS;
-                self.last_pointerdown = ts;
-                is_double && self.begin_edit(ctx)
-            },
-            PanelTabMsg::Close => {
-                ctx.props().on_close.emit(id);
-                false
-            },
-            PanelTabMsg::OpenSettings => {
-                ctx.props().on_open_settings.emit(id);
-                false
-            },
-            PanelTabMsg::ContextMenu(x, y) => {
-                ctx.props().on_context_menu.emit((id, x, y));
-                false
-            },
-            PanelTabMsg::EditInput(value) => {
-                self.edit_value = value;
-                true
-            },
-            PanelTabMsg::CommitEdit => {
-                if !self.editing {
-                    return false;
+            let mut armed = armed.borrow_mut();
+            if !visible {
+                if armed.take().is_some() {
+                    let link = link.clone();
+                    after_commit(move || link.send(PanelTabMsg::Armed(None)));
                 }
-
-                self.editing = false;
-                let value = self.edit_value.trim();
-                let title = (!value.is_empty()).then(|| value.to_owned());
-                ctx.props().on_rename.emit((id, title));
-                true
-            },
-            PanelTabMsg::CancelEdit => {
-                if !self.editing {
-                    return false;
-                }
-
-                self.editing = false;
-                true
-            },
-            PanelTabMsg::StatsChanged => {
-                let stats = ctx.props().session.get_table_stats();
-                let changed = stats != self.stats;
-                self.stats = stats;
-                changed
-            },
-        }
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let on_close = ctx.link().callback(|e: PointerEvent| {
-            e.stop_propagation();
-            PanelTabMsg::Close
-        });
-
-        let on_open_settings = ctx.link().callback(|e: PointerEvent| {
-            e.stop_propagation();
-            PanelTabMsg::OpenSettings
-        });
-
-        let on_open_workspace = ctx.props().on_open_workspace.reform(|e: PointerEvent| {
-            e.stop_propagation();
-        });
-
-        let title_html = if self.editing {
-            let oninput = ctx.link().callback(|e: InputEvent| {
-                let value = e
-                    .target()
-                    .map(|t| t.unchecked_into::<HtmlInputElement>().value())
-                    .unwrap_or_default();
-                PanelTabMsg::EditInput(value)
-            });
-            let onblur = ctx.link().callback(|_: FocusEvent| PanelTabMsg::CommitEdit);
-            let onkeydown = ctx
-                .link()
-                .batch_callback(|e: KeyboardEvent| match e.key().as_str() {
-                    "Enter" => vec![PanelTabMsg::CommitEdit],
-                    "Escape" => vec![PanelTabMsg::CancelEdit],
-                    _ => vec![],
+            } else if armed.as_ref().is_none_or(|(x, _)| *x != session) {
+                let cb = Callback::from({
+                    let link = link.clone();
+                    move |_: ()| link.send(PanelTabMsg::StatsChanged)
                 });
 
-            let onpointerdown = ctx.link().batch_callback(|e: PointerEvent| {
-                e.stop_propagation();
-                Vec::<PanelTabMsg>::new()
-            });
-
-            html! {
-                <label class="psp-tab-title input-sizer" data-value={self.edit_value.clone()}>
-                    <input
-                        ref={self.input_ref.clone()}
-                        value={self.edit_value.clone()}
-                        {oninput}
-                        {onblur}
-                        {onkeydown}
-                        {onpointerdown}
-                    />
-                </label>
+                let sub = session.stats_changed.add_notify_listener(&cb);
+                let stats = session.get_table_stats();
+                *armed = Some((session, sub));
+                let link = link.clone();
+                after_commit(move || link.send(PanelTabMsg::Armed(stats)));
             }
-        } else {
-            match ctx.props().title.clone().filter(|t| !t.is_empty()) {
-                Some(title) => html! { <span class="psp-tab-title">{ title }</span> },
-                None => html! {
-                    <span class="psp-tab-title placeholder">{ ctx.props().panel_id.clone() }</span>
-                },
-            }
-        };
+        }
+    });
 
-        let content = html! {
-            <>
-                if let Some(status) = &ctx.props().status {
-                    <span
-                        class={classes!("psp-tab-status", status.state.class_name())}
-                        onpointerdown={on_open_workspace}
-                    />
-                    <span class={classes!("psp-tab-status-updating", status.state.class_name())} />
-                } else {
-                    <span
-                        class={classes!("psp-tab-caret", ctx.props().errored.then_some("errored"))}
-                    />
+    scope.effect({
+        let tab = tab.clone();
+        let host = host.clone();
+        let viewer = viewer.clone();
+        let stamped_theme: RefCell<Option<Option<String>>> = RefCell::default();
+        move || {
+            let tab = tab.get();
+            draggable.set(tab.draggable);
+            sync_class(&host, &tab);
+            if stamped_theme.borrow().as_ref() != Some(&tab.theme) {
+                match &tab.theme {
+                    Some(theme) => {
+                        let _ = host.set_attribute("theme", theme);
+                    },
+                    None => {
+                        let _ = host.remove_attribute("theme");
+                    },
                 }
-                // <span class="psp-tab-grip" />
-                { title_html }
-                if ctx.props().visible { <RowsCounter stats={self.stats.clone()} /> }
-                if ctx.props().is_master { <span class="psp-tab-master" /> }
-                if !ctx.props().is_settings_open {
-                    <button class="psp-tab-settings" onpointerdown={on_open_settings} />
-                } else if ctx.props().closable {
-                    <button class="psp-tab-close" onpointerdown={on_close} />
+
+                *stamped_theme.borrow_mut() = Some(tab.theme);
+            }
+
+            if !host.is_connected() {
+                let _ = viewer.append_child(&host);
+            }
+        }
+    });
+
+    scope.on_cleanup({
+        move || {
+            if host.is_connected() {
+                let _ = viewer.remove_child(&host);
+            }
+        }
+    });
+
+    let on_close = {
+        let link = link.clone();
+        move |e: PointerEvent| {
+            e.stop_propagation();
+            link.send(PanelTabMsg::Close);
+        }
+    };
+
+    let on_open_settings = {
+        let link = link.clone();
+        move |e: PointerEvent| {
+            e.stop_propagation();
+            link.send(PanelTabMsg::OpenSettings);
+        }
+    };
+
+    let on_open_workspace = {
+        let on_open_workspace = callbacks.on_open_workspace.clone();
+        move |e: PointerEvent| {
+            e.stop_propagation();
+            on_open_workspace();
+        }
+    };
+
+    let status = {
+        let tab = tab.clone();
+        move || tab.get().status.map(|x| x.state.class_name())
+    };
+
+    let caret = {
+        let tab = tab.clone();
+        move || {
+            if tab.get().errored {
+                "psp-tab-caret errored"
+            } else {
+                "psp-tab-caret"
+            }
+        }
+    };
+
+    let titles = {
+        let tab = tab.clone();
+        let model = model.clone();
+        move || {
+            let title = tab.get().title.filter(|t| !t.is_empty());
+            Some((model.editing(), title))
+        }
+    };
+
+    let title_view = {
+        let model = model.clone();
+        move |editing: bool, title: Option<String>| {
+            if editing {
+                edit_view(&model, &link, &input_ref)
+            } else {
+                match title {
+                    Some(title) => html! { <span class="psp-tab-title">{ title.clone() }</span> },
+                    None => {
+                        let panel_id = panel_id.clone();
+                        html! {
+                            <span class="psp-tab-title placeholder">{ panel_id.clone() }</span>
+                        }
+                    },
                 }
-            </>
-        };
-
-        yew::create_portal(content, self.shadow_root.clone())
-    }
-
-    fn rendered(&mut self, ctx: &Context<Self>, _first_render: bool) {
-        self.sync_class(
-            ctx.props().active,
-            ctx.props().visible,
-            ctx.props().single,
-            ctx.props().closing,
-            ctx.props().is_settings_open,
-        );
-        let theme = &ctx.props().theme;
-        if self.stamped_theme.as_ref() != Some(theme) {
-            match theme {
-                Some(theme) => {
-                    let _ = self.host.set_attribute("theme", theme);
-                },
-                None => {
-                    let _ = self.host.remove_attribute("theme");
-                },
-            }
-
-            self.stamped_theme = Some(theme.clone());
-        }
-
-        if !self.host.is_connected() {
-            let _ = ctx.props().viewer.append_child(&self.host);
-        }
-
-        // Focus + select-all once, on entry to edit mode.
-        if self.focus_pending {
-            self.focus_pending = false;
-            if let Some(input) = self.input_ref.cast::<HtmlInputElement>() {
-                let _ = input.focus();
-                input.select();
             }
         }
-    }
+    };
 
-    fn destroy(&mut self, ctx: &Context<Self>) {
-        if self.host.is_connected() {
-            let _ = ctx.props().viewer.remove_child(&self.host);
+    let visible = {
+        let tab = tab.clone();
+        move || tab.get().visible
+    };
+
+    let is_master = {
+        let tab = tab.clone();
+        move || tab.get().is_master
+    };
+
+    let is_settings_closed = {
+        let tab = tab.clone();
+        move || !tab.get().is_settings_open
+    };
+
+    let closable = move || tab.get().closable;
+    let stats = move || model.stats();
+    let content = html! {
+        for state in status() {
+            <span
+                onpointerdown={on_open_workspace.clone()}
+                class={format!("psp-tab-status {state}")}
+            />
+            <span class={format!("psp-tab-status-updating {state}")} />
         }
+        if status().is_none() {
+            <span class={caret()} />
+        }
+        for (editing, title) in titles() {
+            {..title_view(editing, title)}
+        }
+        if visible() {
+            <RowsCounter stats={stats.clone()} />
+        }
+        if is_master() {
+            <span class="psp-tab-master" />
+        }
+        if is_settings_closed() {
+            <button onpointerdown={on_open_settings.clone()} class="psp-tab-settings" />
+        } else if closable() {
+            <button onpointerdown={on_close.clone()} class="psp-tab-close" />
+        }
+    };
+
+    let _ = shadow_root.append_child(content.node());
+    View::default()
+}
+
+/// The title as an input which sizes itself to its text.
+fn edit_view(
+    model: &perspective_ui::Store<Model>,
+    link: &perspective_ui::Dispatch<PanelTabMsg>,
+    input_ref: &NodeRef,
+) -> View {
+    let oninput = {
+        let link = link.clone();
+        move |e: InputEvent| {
+            let value = e
+                .target()
+                .map(|t| t.unchecked_into::<HtmlInputElement>().value())
+                .unwrap_or_default();
+
+            link.send(PanelTabMsg::EditInput(value));
+        }
+    };
+
+    let onblur = {
+        let link = link.clone();
+        move |_: FocusEvent| link.send(PanelTabMsg::CommitEdit)
+    };
+
+    let onkeydown = {
+        let link = link.clone();
+        move |e: KeyboardEvent| match e.key().as_str() {
+            "Enter" => link.send(PanelTabMsg::CommitEdit),
+            "Escape" => link.send(PanelTabMsg::CancelEdit),
+            _ => {},
+        }
+    };
+
+    let onpointerdown = |e: PointerEvent| e.stop_propagation();
+    let sized = model.clone();
+    let value = model.clone();
+    html! {
+        <label data-value={sized.edit_value()} class={"psp-tab-title input-sizer"}>
+            <input
+                ref={input_ref.clone()}
+                prop:value={value.edit_value()}
+                oninput={oninput}
+                onblur={onblur}
+                onkeydown={onkeydown}
+                onpointerdown={onpointerdown}
+            />
+        </label>
     }
 }

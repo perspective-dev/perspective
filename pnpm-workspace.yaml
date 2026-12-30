@@ -18,6 +18,7 @@ packages:
     - "rust/perspective-viewer"
     - "rust/perspective-python"
     - "rust/perspective-server"
+    - "rust/perspective-ui"
     - "examples/*"
     - "docs"
 

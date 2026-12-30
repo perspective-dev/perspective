@@ -17,11 +17,6 @@
 # * Always insert a newline before and after top-level `use` declarations,
 #   which should be at the top of the file after the header.
 # * Prefer no newlines otherwise.
-#
-# [html!]
-# * Always remove spacing after `<`, before `>` and `/>`, and around `=`
-#   literals.
-# * Always insert spaces around content within `{}` blocks.
 
 unstable_features = true
 wrap_comments = true
@@ -39,4 +34,3 @@ imports_granularity = "Module"
 newline_style = "Unix"
 condense_wildcard_suffixes = true
 match_block_trailing_comma = true
-yew.use_small_heuristics = "Max"

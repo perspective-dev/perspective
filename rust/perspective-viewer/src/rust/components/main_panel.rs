@@ -12,14 +12,14 @@
 
 //! `MainPanel`: the multi-panel layout host. Owns the `<regular-layout>`
 //! element, the per-panel `<PanelTab>`s, the shared status bar, and the panel
-//! context menu. The `Component` impl below is thin — its handlers live in the
-//! submodules:
+//! context menu. The lifecycle methods below are thin — the handlers live in
+//! the submodules:
 //!
 //! - [`update`] — the small `MainPanelMsg` handlers (pointer, close detection,
 //!   tab/active sync, context menu).
 //! - [`presize`] — the `BeforeResize` pre-size-every-plugin algorithm.
 //! - [`reconcile`] — the `rendered` layout reconcile + per-panel theme stamp.
-//! - [`render`] — the `view` (status bar, cells, tabs, menu).
+//! - [`render`] — the view model and view (status bar, cells, tabs, menu).
 
 mod export_menus;
 mod layout_frame;
@@ -35,25 +35,29 @@ mod update;
 
 pub mod msg;
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use perspective_js::utils::JsValueSerdeExt;
+use perspective_ui::{
+    Dispatch, Dyn, NodeRef, Scope, View, after_commit, component, html, untracked,
+};
 use wasm_bindgen::prelude::*;
-use yew::prelude::*;
 
 use self::msg::{ChromeColumn, ChromeMenu, ChromeSurface, MainPanelMsg, MenuOrigin, MenuRequest};
 pub(crate) use self::panel_tab::TAB_TAG as PANEL_TAB_TAG;
+use self::render::{Shown, main_panel_view};
 use crate::components::panel_command::PanelCommand;
 use crate::js::RegularLayout;
-use crate::presentation::{Presentation, PresentationProps};
+use crate::presentation::Presentation;
 use crate::queries::ResolvedCommands;
 use crate::renderer::*;
-use crate::session::{Session, SessionProps};
-use crate::utils::{PtrEqRc, create_scoped_element, internal_registry};
+use crate::session::Session;
+use crate::utils::{Callback, PtrEqRc};
 use crate::workspace::{PanelId, Workspace};
 
-#[derive(Clone, Properties)]
+#[derive(Clone)]
 pub struct MainPanelProps {
     /// Toggle the settings sidebar open. Fired by a `PanelTab`'s open-settings
     /// button (after selecting + activating that panel) — the tabs are the
@@ -83,12 +87,6 @@ pub struct MainPanelProps {
     /// element), and Export/Copy end-to-end by
     /// [`PanelMenu`](self::panel_menu::PanelMenu) itself.
     pub on_panel_command: Callback<(String, PanelCommand)>,
-
-    /// Snapshots threaded from root.  Read for `has_table`, `title` here in
-    /// the panel itself; threaded wholesale to `StatusBar`/`StatusIndicator`.
-    pub session_props: SessionProps,
-    pub renderer_props: RendererProps,
-    pub presentation_props: PresentationProps,
 
     /// Derived from root: `settings_open && (has_table_loaded || is_empty)`.
     pub is_settings_open: bool,
@@ -146,6 +144,9 @@ pub struct MainPanelProps {
     /// reconciling `insertPanel`/`removePanel`.
     pub workspace: Workspace,
 
+    /// The `<regular-layout>` element, which the host makes.
+    pub layout: web_sys::HtmlElement,
+
     /// State (the *active* panel's handles — for the shared status bar).
     pub session: Session,
     pub renderer: Renderer,
@@ -154,10 +155,7 @@ pub struct MainPanelProps {
 
 impl PartialEq for MainPanelProps {
     fn eq(&self, rhs: &Self) -> bool {
-        self.session_props == rhs.session_props
-            && self.renderer_props == rhs.renderer_props
-            && self.presentation_props == rhs.presentation_props
-            && self.is_settings_open == rhs.is_settings_open
+        self.is_settings_open == rhs.is_settings_open
             && self.is_empty == rhs.is_empty
             && self.has_clients == rhs.has_clients
             && self.status == rhs.status
@@ -176,16 +174,13 @@ impl PartialEq for MainPanelProps {
 }
 
 impl MainPanelProps {
-    fn is_title(&self) -> bool {
-        self.session_props.title.is_some()
-    }
-
+    /// The theme of panel `id`: its own, else the registry default.
     pub(super) fn effective_panel_theme(&self, id: &str) -> Option<String> {
         self.panel_themes
             .iter()
             .find(|(pid, _)| pid == id)
             .and_then(|(_, theme)| theme.clone())
-            .or_else(|| self.presentation_props.workspace_theme.clone())
+            .or_else(|| self.presentation.store().peek().workspace_theme.clone())
     }
 }
 
@@ -218,12 +213,11 @@ pub struct MainPanel {
     /// `contextmenu` listener on the viewer HOST element — one stable attach
     /// point covering every surface (panels, status bar, sidebars),
     /// independent of the layout reconcile; attached once in `rendered` and
-    /// REMOVED in `destroy`, since the host outlives this component's Yew
-    /// app. Imperative — not a Yew `oncontextmenu` — because the plugin body
-    /// is light-DOM attached by the renderer (its DOM parent is the host,
-    /// not the frame), so Yew's delegated handler never matches a
-    /// right-click there; a native listener sees every surface — shadow
-    /// chrome and slotted light DOM alike — on the composed path.
+    /// REMOVED in `destroy`, since the host outlives this component. On the
+    /// host — which no view draws — because the plugin body is light-DOM
+    /// attached by the renderer (its DOM parent is the host, not the
+    /// frame); a listener there sees every surface — shadow chrome and
+    /// slotted light DOM alike — on the composed path.
     _contextmenu_listener: Closure<dyn FnMut(web_sys::Event)>,
 
     /// Opens the context menu from a touch held on the viewer host.
@@ -233,17 +227,9 @@ pub struct MainPanel {
     /// that activates the panel whose frame is on the event's composed path.
     _pointerdown_listener: Closure<dyn FnMut(web_sys::Event)>,
 
-    /// The `<regular-layout>` ELEMENT the layout listeners are attached to.
-    /// Compared by identity in `reconcile` — if the element is ever a
-    /// different instance (it should never be: the render keys it into a
-    /// fully-keyed sibling list precisely so Yew reuses it), the listeners
-    /// are re-attached and `inserted` is reset so the fresh (empty) layout
-    /// is repopulated instead of silently orphaning every panel. A latched
-    /// `bool` here once turned an unkeyed-diff element replacement into
-    /// "Duplicate commits into an EMPTY tree with no `before-resize`
-    /// listener": the old element left the DOM with the committed tree and
-    /// every listener, and nothing ever noticed.
-    listener_target: Option<web_sys::HtmlElement>,
+    /// Whether the layout listeners are attached, which the first
+    /// `reconcile` does.
+    is_listening: bool,
 
     /// Ids gone from the model whose `removePanel` has been issued to the
     /// layout and not yet committed.
@@ -287,13 +273,45 @@ pub struct MainPanel {
 
     /// `Workspace::layout_staged` → [`MainPanelMsg::LayoutStaged`].
     _layout_staged_sub: crate::utils::Subscription,
+
+    /// The panel ids of the properties last seen, which a change of
+    /// properties is compared with.
+    panel_ids: Vec<PanelId>,
 }
 
-impl Component for MainPanel {
-    type Message = MainPanelMsg;
-    type Properties = MainPanelProps;
+/// The properties and the sender a handler is given.
+struct Context {
+    props: MainPanelProps,
+    link: Link,
+}
 
-    fn create(ctx: &Context<Self>) -> Self {
+impl Context {
+    fn props(&self) -> &MainPanelProps {
+        &self.props
+    }
+
+    fn link(&self) -> &Link {
+        &self.link
+    }
+}
+
+/// Sends messages to the main panel.
+#[derive(Clone)]
+struct Link(Dispatch<MainPanelMsg>);
+
+impl Link {
+    fn send_message(&self, msg: MainPanelMsg) {
+        self.0.send(msg)
+    }
+
+    fn callback<T: 'static>(&self, f: impl Fn(T) -> MainPanelMsg + 'static) -> Callback<T> {
+        let link = self.0.clone();
+        Callback::from(move |x| link.send(f(x)))
+    }
+}
+
+impl MainPanel {
+    fn create(ctx: &Context) -> Self {
         let cb = ctx.link().callback(|_: ()| MainPanelMsg::LayoutUpdated);
         let workspace = ctx.props().workspace.clone();
         let listener = Closure::wrap(Box::new(move |event: web_sys::Event| {
@@ -477,8 +495,7 @@ impl Component for MainPanel {
 
         Self {
             main_panel_ref: NodeRef::default(),
-            layout: create_scoped_element(RegularLayout::TAG_NAME, &internal_registry())
-                .unchecked_into(),
+            layout: ctx.props().layout.clone(),
             inserted: Vec::new(),
             pending_removals: HashSet::new(),
             _layout_update_listener: listener,
@@ -488,7 +505,7 @@ impl Component for MainPanel {
             _contextmenu_listener: contextmenu_listener,
             _long_press: crate::ui::LongPress::new(ctx.props().presentation.viewer_elem()),
             _pointerdown_listener: pointerdown_listener,
-            listener_target: None,
+            is_listening: false,
             drag: None,
             hidden_tabs: HashSet::new(),
             top_left_tab: None,
@@ -498,12 +515,19 @@ impl Component for MainPanel {
             maximized: None,
             _staged_sub: staged_sub,
             _layout_staged_sub: layout_staged_sub,
+            panel_ids: ctx.props().panel_ids.clone(),
         }
     }
 
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+    fn update(&mut self, ctx: &Context, msg: MainPanelMsg) -> bool {
         match msg {
             MainPanelMsg::PointerEvent(event) => self.on_pointer_event(ctx, event),
+            MainPanelMsg::StoreChanged => true,
+            MainPanelMsg::PropsChanged => self.changed(ctx),
+            MainPanelMsg::Rendered(first_render) => {
+                self.rendered(ctx, first_render);
+                false
+            },
             MainPanelMsg::StagedChanged => true,
             MainPanelMsg::LayoutStaged => true,
             MainPanelMsg::LayoutUpdated => self.on_layout_updated(ctx),
@@ -523,12 +547,13 @@ impl Component for MainPanel {
         }
     }
 
-    fn changed(&mut self, ctx: &Context<Self>, old: &Self::Properties) -> bool {
-        self.close_unstaged_panels(ctx, old);
-        ctx.props() != old
+    fn changed(&mut self, ctx: &Context) -> bool {
+        let old = std::mem::replace(&mut self.panel_ids, ctx.props().panel_ids.clone());
+        self.close_unstaged_panels(ctx, &old);
+        true
     }
 
-    fn rendered(&mut self, ctx: &Context<Self>, first_render: bool) {
+    fn rendered(&mut self, ctx: &Context, first_render: bool) {
         // The `contextmenu` listener attaches to the viewer HOST element —
         // one stable attach point covering every surface (panels, status
         // bar, sidebars), decoupled from the layout reconcile. Panel
@@ -551,13 +576,9 @@ impl Component for MainPanel {
         self.reconcile(ctx);
     }
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        self.render(ctx)
-    }
-
-    fn destroy(&mut self, ctx: &Context<Self>) {
+    fn destroy(&mut self, ctx: &Context) {
         // The host element outlives this component (`delete()` tears down
-        // the Yew app, not the custom element), so the listeners must not
+        // the root, not the custom element), so the listeners must not
         // dangle into dropped `Closure`s.
         let viewer_elem = ctx.props().presentation.viewer_elem();
         let _ = viewer_elem.remove_event_listener_with_callback(
@@ -589,8 +610,8 @@ fn panel_frame_on_path(
 impl MainPanel {
     /// Report closed every panel gone from the model that the layout never
     /// held, since it has no commit to wait for.
-    fn close_unstaged_panels(&self, ctx: &Context<Self>, old: &MainPanelProps) {
-        for id in &old.panel_ids {
+    fn close_unstaged_panels(&self, ctx: &Context, old: &[PanelId]) {
+        for id in old {
             if !ctx.props().panel_ids.contains(id)
                 && !self.inserted.iter().any(|n| n == id.as_str())
             {
@@ -598,4 +619,95 @@ impl MainPanel {
             }
         }
     }
+}
+
+/// The multi-panel layout host, as the root mounts it.
+#[component]
+pub fn MainPanelIsland(props: Dyn<MainPanelProps>) -> View {
+    html! {
+        <div id="main_column">
+            <MainPanelView props={props} />
+        </div>
+    }
+}
+
+#[component]
+fn MainPanelView(props: Dyn<MainPanelProps>) -> View {
+    let scope = Scope::current();
+    let state: Rc<RefCell<Option<MainPanel>>> = Rc::default();
+    let context = {
+        let props = props.clone();
+        move |link: &Dispatch<MainPanelMsg>| Context {
+            props: untracked(|| props.get()),
+            link: Link(link.clone()),
+        }
+    };
+
+    let (shown, link) = crate::ui::reducer::reducer(&scope, Shown::default(), {
+        let state = state.clone();
+        let context = context.clone();
+        let is_first = Cell::new(true);
+        move |shown: &Shown, msg, link: &Dispatch<MainPanelMsg>| {
+            let ctx = context(link);
+            let mut state = state.borrow_mut();
+            let Some(this) = state.as_mut() else {
+                return shown.clone();
+            };
+
+            if !this.update(&ctx, msg) {
+                return shown.clone();
+            }
+
+            let link = link.clone();
+            let first_render = is_first.replace(false);
+            after_commit(move || link.send(MainPanelMsg::Rendered(first_render)));
+            this.shown(&ctx)
+        }
+    });
+
+    let this = MainPanel::create(&context(&link));
+    let layout = this.layout.clone();
+    let main_panel_ref = this.main_panel_ref.clone();
+    *state.borrow_mut() = Some(this);
+    link.send(MainPanelMsg::StoreChanged);
+    scope.effect({
+        let props = props.clone();
+        let link = link.clone();
+        let is_built = Cell::new(false);
+        move || {
+            props.get();
+            if is_built.replace(true) {
+                let link = link.clone();
+                after_commit(move || link.send(MainPanelMsg::PropsChanged));
+            }
+        }
+    });
+
+    scope.effect({
+        let props = props.clone();
+        let link = link.clone();
+        let is_built = Cell::new(false);
+        move || {
+            let props = props.get();
+            props.session.store().get();
+            props.renderer.store().get();
+            props.presentation.store().get();
+            if is_built.replace(true) {
+                let link = link.clone();
+                after_commit(move || link.send(MainPanelMsg::StoreChanged));
+            }
+        }
+    });
+
+    scope.on_cleanup({
+        let link = link.clone();
+        move || {
+            let this = state.borrow_mut().take();
+            if let Some(mut this) = this {
+                this.destroy(&context(&link));
+            }
+        }
+    });
+
+    main_panel_view(props, shown, Link(link), layout, main_panel_ref)
 }

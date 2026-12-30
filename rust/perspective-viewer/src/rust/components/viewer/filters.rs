@@ -15,20 +15,18 @@
 //! `perspective-global-filter` listener in [`super::wiring`], surfaced as
 //! chips in the `StatusBar`); these handlers mutate it and run the
 //! [`apply_global_filters`] task. Re-renders flow through the workspace's
-//! `filters_changed` PubSub → `UpdateGlobalFilters` snapshot refresh.
+//! `filters_changed` PubSub, drawn from the `Workspace`'s store.
 //!
 //! [`Workspace`]: crate::workspace::Workspace
 
-use yew::prelude::*;
-
-use super::PerspectiveViewer;
 use super::msg::MasterSelection;
+use super::{Context, PerspectiveViewer};
 use crate::session::OverlayClause;
 use crate::tasks::*;
 use crate::workspace::PanelId;
 
 impl PerspectiveViewer {
-    pub(super) fn on_toggle_master(&mut self, ctx: &Context<Self>, id: String) -> bool {
+    pub(super) fn on_toggle_master(&mut self, ctx: &Context, id: String) -> bool {
         let id = PanelId::from(id);
         let is_master = ctx.props().workspace.toggle_master(&id);
         if let Some(panel) = ctx.props().workspace.panel(&id) {
@@ -50,14 +48,14 @@ impl PerspectiveViewer {
 
     pub(super) fn on_master_contribution(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         panel_id: String,
         selection: Option<MasterSelection>,
     ) -> bool {
         // A master's selection state REPLACES its per-panel contribution to
         // the element-level global filter set (`None` = deselected = clears
         // it) — then surfaces in the bar and applies to the details. The
-        // re-render arrives via `filters_changed` → `UpdateGlobalFilters`.
+        // re-render arrives through the `Workspace`'s store.
         // Contributions are keyed by the ORIGINATING panel, so removing them
         // from the bar can clear its selection state. Non-master events
         // (plain detail-panel selections/clicks) don't broadcast.
@@ -122,7 +120,7 @@ impl PerspectiveViewer {
         false
     }
 
-    pub(super) fn on_remove_global_filter(&mut self, ctx: &Context<Self>, index: usize) -> bool {
+    pub(super) fn on_remove_global_filter(&mut self, ctx: &Context, index: usize) -> bool {
         let workspace = &ctx.props().workspace;
         let origins = workspace.remove_global_filter(index);
         apply_global_filters(workspace);

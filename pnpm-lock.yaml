@@ -1098,6 +1098,8 @@ importers:
         specifier: 'catalog:'
         version: 8.8.5
 
+  rust/perspective-ui: {}
+
   rust/perspective-viewer:
     dependencies:
       '@perspective-dev/client':

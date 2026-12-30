@@ -11,90 +11,45 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 //! A plugin-opened menu of custom commands: the `showCommandMenu()` surface,
-//! a cursor-anchored [`ContextMenu`] in its own Yew app that resolves when it
+//! a cursor-anchored [`ContextMenu`] in its own view that resolves when it
 //! closes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use perspective_js::utils::*;
+use perspective_ui::{Root, Scope, View, component, html, mount};
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
-use yew::prelude::*;
 
 use crate::components::style::StyleSurface;
 use crate::config::CommandSpec;
 use crate::presentation::Presentation;
-use crate::ui::{
-    ContextMenu, ContextMenuEntry, ContextMenuItem, MODAL_SLOT, PortalModal, session_anchor,
-};
+use crate::ui::context_menu::{ContextMenu, MenuEntry, MenuItem};
+use crate::ui::modal::Modal;
+use crate::ui::{MODAL_SLOT, session_anchor};
 use crate::utils::*;
 
-#[derive(Properties, PartialEq)]
-pub struct CommandMenuProps {
-    pub x: f64,
-    pub y: f64,
-    pub presentation: Presentation,
-    pub commands: Rc<Vec<CommandSpec>>,
-    pub on_pick: Callback<String>,
-    pub on_close: Callback<()>,
-}
+#[component]
+fn CommandMenu(anchor: HtmlElement, entries: Rc<Vec<MenuEntry>>, on_close: Rc<dyn Fn()>) -> View {
+    Scope::current().on_cleanup({
+        let anchor = anchor.clone();
+        move || anchor.remove()
+    });
 
-pub enum CommandMenuMsg {
-    Pick(String),
-    Closed,
-}
-
-pub struct CommandMenu {
-    anchor: HtmlElement,
-}
-
-impl Component for CommandMenu {
-    type Message = CommandMenuMsg;
-    type Properties = CommandMenuProps;
-
-    fn create(ctx: &Context<Self>) -> Self {
-        Self {
-            anchor: session_anchor(
-                ctx.props().presentation.viewer_elem(),
-                ctx.props().x,
-                ctx.props().y,
-            ),
-        }
-    }
-
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
-        match msg {
-            CommandMenuMsg::Pick(key) => ctx.props().on_pick.emit(key),
-            CommandMenuMsg::Closed => ctx.props().on_close.emit(()),
-        }
-
-        false
-    }
-
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let on_close = ctx.link().callback(|_| CommandMenuMsg::Closed);
-        let entries = spec_entries(ctx.link(), &ctx.props().commands);
-        html! {
-            <PortalModal
-                key="perspective-command-menu"
-                tag_name="perspective-command-menu"
-                sheet={StyleSurface::ContextMenu.sheet()}
-                target={Some(self.anchor.clone())}
-                own_focus=true
-                on_close={&on_close}
-            >
-                <ContextMenu {entries} {on_close} />
-            </PortalModal>
-        }
-    }
-
-    fn destroy(&mut self, _ctx: &Context<Self>) {
-        self.anchor.remove();
+    html! {
+        <Modal
+            tag="perspective-command-menu"
+            sheet={StyleSurface::ContextMenu.static_sheet()}
+            target={move || Some(anchor.clone())}
+            on_close={on_close.clone()}
+        >
+            <ContextMenu entries={entries.clone()} on_close={on_close.clone()} />
+        </Modal>
     }
 }
 
-fn spec_entries(link: &html::Scope<CommandMenu>, specs: &[CommandSpec]) -> Vec<ContextMenuEntry> {
+pub fn spec_entries(on_pick: &Rc<dyn Fn(String)>, specs: &[CommandSpec]) -> Vec<MenuEntry> {
     specs
         .iter()
         .filter_map(|spec| match spec {
@@ -106,9 +61,10 @@ fn spec_entries(link: &html::Scope<CommandMenu>, specs: &[CommandSpec]) -> Vec<C
                 ..
             } => {
                 let key = key.clone();
-                Some(ContextMenuEntry::Item(ContextMenuItem {
+                let on_pick = on_pick.clone();
+                Some(MenuEntry::Item(MenuItem {
                     label: label.clone(),
-                    on_select: link.callback(move |_| CommandMenuMsg::Pick(key.clone())),
+                    on_select: Rc::new(move || on_pick(key.clone())),
                     disabled: disabled.unwrap_or_default(),
                     title: title.clone(),
                 }))
@@ -116,11 +72,11 @@ fn spec_entries(link: &html::Scope<CommandMenu>, specs: &[CommandSpec]) -> Vec<C
             CommandSpec::Group {
                 label, commands, ..
             } => {
-                let entries = spec_entries(link, commands);
-                (!entries.is_empty()).then(|| ContextMenuEntry::Submenu {
+                let entries = spec_entries(on_pick, commands);
+                (!entries.is_empty()).then(|| MenuEntry::Submenu {
                     label: label.clone(),
                     on_select: None,
-                    entries,
+                    entries: Rc::new(entries),
                 })
             },
         })
@@ -142,39 +98,40 @@ pub async fn show_command_menu(
     host.set_attribute("slot", MODAL_SLOT)?;
     presentation.viewer_elem().append_child(&host)?;
     let (completion, receiver) = Completion::new();
-    let app: Rc<RefCell<Option<AppHandle<CommandMenu>>>> = Rc::default();
+    let root: Rc<RefCell<Option<Root>>> = Rc::default();
     let completion = Rc::new(RefCell::new(Some(completion)));
-    let on_close = {
-        clone!(app, host, completion);
-        Callback::from(move |_| {
-            if let Some(app) = app.borrow_mut().take() {
-                app.destroy();
-            }
-
+    let on_close: Rc<dyn Fn()> = {
+        clone!(root, host, completion);
+        Rc::new(move || {
+            let mounted = root.borrow_mut().take();
+            drop(mounted);
             host.remove();
-            if let Some(completion) = completion.borrow_mut().take() {
+            let completion = completion.borrow_mut().take();
+            if let Some(completion) = completion {
                 completion.resolve_after(async { Ok(()) });
             }
         })
     };
 
-    let on_pick = {
+    let on_pick: Rc<dyn Fn(String)> = {
         clone!(presentation);
-        Callback::from(move |key: String| {
+        Rc::new(move |key: String| {
             presentation.command_invoked.emit((key, context.clone()));
         })
     };
 
-    let props = CommandMenuProps {
-        x,
-        y,
-        presentation: presentation.clone(),
-        commands: Rc::new(commands),
-        on_pick,
-        on_close,
-    };
+    let entries = Rc::new(spec_entries(&on_pick, &commands));
+    let anchor = session_anchor(presentation.viewer_elem(), x, y);
+    let mounted = mount(&host, move || {
+        html! {
+            <CommandMenu
+                anchor={anchor.clone()}
+                entries={entries.clone()}
+                on_close={on_close.clone()}
+            />
+        }
+    });
 
-    *app.borrow_mut() =
-        Some(yew::Renderer::with_root_and_props(host.clone().into(), props).render());
+    *root.borrow_mut() = Some(mounted);
     receiver.await.map_err(|_| ApiError::new("Cancelled"))?
 }

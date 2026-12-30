@@ -11,7 +11,8 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use web_sys::MouseEvent;
-use yew::Callback;
+
+use crate::utils::Callback;
 
 /// Gate a `mousedown` callback to the primary button, so a right-click (which
 /// opens the viewer context menu) never also triggers the control under it.

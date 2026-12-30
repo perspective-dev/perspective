@@ -36,8 +36,6 @@ use perspective_client::{
 use perspective_js::apierror;
 use perspective_js::utils::*;
 use wasm_bindgen::prelude::*;
-use yew::html::ImplicitClone;
-use yew::prelude::*;
 
 use self::metadata::*;
 pub use self::metadata::{MetadataRef, SessionMetadata, SessionMetadataRc};
@@ -47,7 +45,7 @@ pub use self::op_queue::{
 };
 use self::panel_state::effective;
 pub use self::panel_state::{Binding, OverlayClause, PanelState};
-pub use self::props::{SessionProps, TableLoadState};
+pub use self::props::{SessionProps, SessionPropsStore, TableLoadState};
 pub use self::staged::{SessionEdit, StagedSessionEdit};
 use self::view_subscription::*;
 pub use self::view_subscription::{ViewStats, ViewSubscription};
@@ -67,6 +65,10 @@ pub struct ColumnStats {
 #[derive(Default)]
 pub struct SessionHandle {
     session_data: RefCell<SessionData>,
+
+    /// The snapshot components read, written by this session whenever its
+    /// state changes.
+    store: perspective_ui::Store<SessionProps>,
     pub table_updated: PubSub<()>,
     pub table_loaded: PubSub<()>,
     pub table_unloaded: PubSub<bool>,
@@ -139,10 +141,6 @@ pub struct SessionHandle {
 
     /// Fires when [`Session::has_table_cells`] flips.
     pub table_cells_changed: PubSub<()>,
-
-    /// Injected callback from the root component, driving
-    /// `session_props.has_table_cells` for the active panel.
-    pub on_stats_changed: RefCell<Option<Callback<()>>>,
 
     /// Fires when an error is set on the session (table load failure,
     /// client disconnect, invalid config, etc.).
@@ -440,8 +438,6 @@ pub struct ResetOptions {
 #[derive(Clone)]
 pub struct Session(Rc<SessionHandle>);
 
-impl ImplicitClone for Session {}
-
 impl Deref for Session {
     type Target = SessionHandle;
 
@@ -469,6 +465,25 @@ impl Session {
         self.borrow().state.clone()
     }
 
+    /// The snapshot of this session which components read.
+    pub fn store(&self) -> &perspective_ui::Store<SessionProps> {
+        &self.0.store
+    }
+
+    /// Write this session's state to its store.
+    pub fn publish(&self) {
+        self.store().swap(self.to_props());
+    }
+
+    /// Write this session's state to its store and run `announce`, drawn as
+    /// one change.
+    pub fn published(&self, announce: impl FnOnce()) {
+        perspective_ui::batch(|| {
+            self.publish();
+            announce();
+        })
+    }
+
     pub(crate) fn metadata(&self) -> MetadataRef {
         MetadataRef(self.borrow().metadata().clone())
     }
@@ -492,7 +507,7 @@ impl Session {
     fn announce_abandoned(&self, edit: &SessionEdit) {
         match edit {
             SessionEdit::View(_) => self.notify_view_config_changed(),
-            SessionEdit::Title(_) => self.title_changed.emit(self.get_title()),
+            SessionEdit::Title(_) => self.published(|| self.title_changed.emit(self.get_title())),
         }
     }
 
@@ -532,7 +547,7 @@ impl Session {
             },
         );
 
-        self.title_changed.emit(self.get_title());
+        self.published(|| self.title_changed.emit(self.get_title()));
     }
 
     /// Write the title NOW.
@@ -540,7 +555,7 @@ impl Session {
         let new_title = title.filter(|x| !x.is_empty());
         let next = self.borrow().state.with_title(new_title.clone());
         self.borrow_mut().swap(next);
-        self.title_changed.emit(new_title);
+        self.published(|| self.title_changed.emit(new_title));
     }
 
     /// Reset this (presumably shared) `Session` to its initial state, returning
@@ -586,7 +601,7 @@ impl Session {
         async move {
             let res = view.delete().await;
             if options.table.is_some() && had_table {
-                session.table_unloaded.emit(true)
+                session.published(|| session.table_unloaded.emit(true))
             }
 
             if let Some(err) = err { Err(err) } else { res }
@@ -767,7 +782,7 @@ impl Session {
             .with_lost(TableErrorState(error.into(), reconnect));
 
         self.borrow_mut().swap(next);
-        self.table_errored.emit(());
+        self.published(|| self.table_errored.emit(()));
         if let Some(sub) = self.borrow_mut().view_sub.take() {
             sub.dismiss();
         }
@@ -798,7 +813,7 @@ impl Session {
         let next = self.borrow().state.with_lost(error);
         self.borrow_mut().swap(next);
 
-        self.table_errored.emit(());
+        self.published(|| self.table_errored.emit(()));
 
         let sub = self.borrow_mut().view_sub.take();
         if reset_table {
@@ -870,7 +885,7 @@ impl Session {
             self.borrow_mut().clear_errors();
             self.borrow_mut().set_description(None);
             self.borrow_mut().view_sub = None;
-            self.table_loaded.emit(());
+            self.published(|| self.table_loaded.emit(()));
         }
 
         Ok(())
@@ -1166,7 +1181,7 @@ impl Session {
             let session = self.clone();
             ApiFuture::spawn(async move {
                 session.0.config_event_scheduled.set(false);
-                session.view_config_changed.emit(());
+                session.published(|| session.view_config_changed.emit(()));
                 Ok(())
             });
         }
@@ -1194,7 +1209,7 @@ impl Session {
             .entry(column_name)
             .or_default()
             .abs_max = Some(abs_max);
-        self.column_stats_changed.emit(());
+        self.published(|| self.column_stats_changed.emit(()));
     }
 
     /// Drop the entire stats cache. Called when the view config changes
@@ -1203,7 +1218,7 @@ impl Session {
     pub fn clear_column_stats(&self) {
         if !self.column_stats.borrow().is_empty() {
             self.column_stats.borrow_mut().clear();
-            self.column_stats_changed.emit(());
+            self.published(|| self.column_stats_changed.emit(()));
         }
     }
 
@@ -1232,7 +1247,7 @@ impl Session {
             tracing::warn!("Rendering a commit that was not described");
             Self::record_description(&mut self.metadata_mut(), &snap.effective, &description)?;
             self.borrow_mut()
-                .set_description(Some((snap.effective.clone(), description.clone())));
+                .set_description(Some((snap.effective.clone(), description)));
         }
 
         Ok(ValidatedSnapshot { snap })
@@ -1511,7 +1526,7 @@ impl Session {
         }
 
         if title_before != title_after {
-            self.title_changed.emit(title_after);
+            self.published(|| self.title_changed.emit(title_after));
         }
 
         BindingEffects {
@@ -1553,11 +1568,11 @@ impl Session {
 
         let deleted = outgoing.delete().await;
         if unloaded {
-            self.table_unloaded.emit(true);
+            self.published(|| self.table_unloaded.emit(true));
         }
 
         if loaded {
-            self.table_loaded.emit(());
+            self.published(|| self.table_loaded.emit(()));
         }
 
         deleted
@@ -1602,7 +1617,7 @@ impl Session {
             // via the tracked-dispatch counter — would be deferred to the
             // unpause render. The unpause render's own dispatch is deduped
             // (`last_dispatched_config`), so this emit cannot double-fire.
-            self.commit_reconciled.emit(());
+            self.published(|| self.commit_reconciled.emit(()));
             return Ok(unchanged_or_deferred(self));
         }
 
@@ -1611,7 +1626,7 @@ impl Session {
             if let Some(bound) = bound {
                 if *bound == *effective {
                     // SKIP: the bound `View` already satisfies the commit.
-                    self.commit_reconciled.emit(());
+                    self.published(|| self.commit_reconciled.emit(()));
                     return Ok(unchanged_or_deferred(self));
                 } else if bound.is_equivalent(&effective) {
                     if let Some(sub) = self.borrow_mut().view_sub.as_mut() {
@@ -1619,7 +1634,7 @@ impl Session {
                     }
 
                     // REUSE: snapshot adoption, no `View` constructed.
-                    self.commit_reconciled.emit(());
+                    self.published(|| self.commit_reconciled.emit(()));
                     return match self.get_view() {
                         Some(view) => Ok(BindDisposition::Adopted(view)),
                         None => Ok(BindDisposition::Deferred),
@@ -1656,7 +1671,7 @@ impl Session {
         ApiFuture::spawn(old.delete());
         self.borrow_mut().view_sub = Some(sub);
         self.view_created.emit(());
-        self.commit_reconciled.emit(());
+        self.published(|| self.commit_reconciled.emit(()));
         match self.get_view() {
             Some(view) => Ok(BindDisposition::Rebuilt(FreshView::assert_fresh(view))),
             None => Ok(BindDisposition::Deferred),
@@ -1729,9 +1744,12 @@ impl Session {
     fn update_stats(&self, stats: ViewStats) {
         let had_cells = self.has_table_cells();
         self.borrow_mut().stats = Some(stats);
-        if let Some(cb) = self.on_stats_changed.borrow().as_ref() {
-            cb.emit(());
-        }
+        let has_table_cells = self.has_table_cells();
+        let has_table = self.has_table();
+        perspective_ui::batch(|| {
+            self.store().set_has_table_cells(has_table_cells);
+            self.store().set_has_table(has_table);
+        });
 
         self.stats_changed.emit(());
         if had_cells != self.has_table_cells() {
@@ -1748,9 +1766,8 @@ impl Session {
             .collect()
     }
 
-    /// Snapshot the current session state as a [`SessionProps`] value suitable
-    /// for passing as a Yew prop.  Called by the root component whenever a
-    /// session-related PubSub event fires.
+    /// Snapshot the current session state as a [`SessionProps`] value for the
+    /// session's store.
     pub fn to_props(&self) -> SessionProps {
         let column_stats = PtrEqRc::new(self.column_stats.borrow().clone());
         let projected = self.projected();

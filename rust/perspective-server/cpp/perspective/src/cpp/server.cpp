@@ -3041,7 +3041,7 @@ ProtoServer::_handle_read_request(
         }
         case proto::Request::kViewToNdjsonStringReq: {
             auto view = m_resources.read()->get_view(guard, req.entity_id());
-            const auto& r = req.view_to_rows_string_req();
+            const auto& r = req.view_to_ndjson_string_req();
             auto config = view->get_view_config();
             std::string nidx{view_sides_to_string(*view)};
             auto num_hidden = calculate_num_hidden(*view, *config);

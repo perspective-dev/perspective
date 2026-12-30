@@ -13,14 +13,12 @@
 use futures::channel::oneshot::{Sender, channel};
 use perspective_js::utils::*;
 use wasm_bindgen::prelude::*;
-use yew::prelude::*;
 
-use super::PerspectiveViewer;
 use super::dividers::DividerPump;
-use super::msg::PerspectiveViewerMsg::*;
+use super::{Context, PerspectiveViewer};
 use crate::components::settings_panel::SelectedTab;
 use crate::config::*;
-use crate::presentation::{ColumnSettingsTarget, OpenColumnSettings};
+use crate::presentation::{ColumnSettingsTarget, OpenColumnSettings, PresentationPropsStore};
 use crate::session::TableLoadState;
 use crate::tasks::*;
 use crate::ui::FontLoaderStatus;
@@ -67,7 +65,7 @@ pub(super) struct SettingsGeometry {
 
     /// Latest-wins deferred `open_column_settings` snapshot: the newest
     /// target not yet applied while a docked-drawer presize sweep is in
-    /// flight. `UpdateColumnSettingsCommit` applies THIS slot (not a copy
+    /// flight. `on_update_column_settings_commit` applies THIS slot (not a copy
     /// captured at spawn), so a newer target arriving mid-sweep wins and
     /// out-of-order commits are inexpressible.
     pub column_settings_target: Option<OpenColumnSettings>,
@@ -82,7 +80,7 @@ pub(super) struct SettingsGeometry {
 impl PerspectiveViewer {
     pub(super) fn on_toggle_settings_init(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         update: Option<SettingsUpdate>,
         announce: bool,
         resolve: Option<Sender<ApiResult<JsValue>>>,
@@ -110,7 +108,7 @@ impl PerspectiveViewer {
 
     pub(super) fn on_toggle_settings_complete(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         update: SettingsUpdate,
         column: Option<ColumnSettingsTarget>,
         resolve: Sender<()>,
@@ -135,7 +133,10 @@ impl PerspectiveViewer {
                     .presentation
                     .set_open_column_settings(ocs.clone());
                 if let Some(ocs) = ocs {
-                    self.presentation_props.open_column_settings = ocs;
+                    ctx.props()
+                        .presentation
+                        .store()
+                        .set_open_column_settings(ocs);
                 }
 
                 self.settings_open = force;
@@ -172,7 +173,7 @@ impl PerspectiveViewer {
     ///   state (`None`).
     pub(super) fn init_toggle_settings_task(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         force: Option<bool>,
         announce: bool,
         sender: Option<Sender<ApiResult<JsValue>>>,
@@ -188,9 +189,9 @@ impl PerspectiveViewer {
             Some(_) | None => {
                 ctx.props().presentation.set_settings_before_open(!is_open);
                 let force = !is_open;
-                let callback = ctx.link().callback(move |resolve| {
+                let callback = ctx.link().callback(move |link, resolve| {
                     let update = SettingsUpdate::Update(force);
-                    ToggleSettingsComplete(update, column.clone(), resolve)
+                    link.toggle_settings_complete(update, column.clone(), resolve)
                 });
 
                 if is_open {
@@ -257,19 +258,22 @@ impl PerspectiveViewer {
     /// states, mirroring `StatusBar`'s docked branch.
     pub(super) fn is_status_bar_docked(
         &self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         settings_open: bool,
         drawer_open: bool,
     ) -> bool {
         settings_open
             || drawer_open
             || ctx.props().workspace.is_empty_stage()
-            || !matches!(self.session_props.has_table, Some(TableLoadState::Loaded))
-            || self.session_props.is_errored()
-            || self.renderer_props.render_error.is_some()
+            || !matches!(
+                self.active_session().store().peek().has_table,
+                Some(TableLoadState::Loaded)
+            )
+            || self.active_session().store().peek().is_errored()
+            || self.active_renderer().store().peek().render_error.is_some()
     }
 
-    pub(super) fn resize_for_ratchet(&self, ctx: &Context<Self>) {
+    pub(super) fn resize_for_ratchet(&self, ctx: &Context) {
         let workspace = ctx.props().workspace.clone();
         ApiFuture::spawn(async move {
             resize_visible_panels(&workspace).await;
@@ -283,7 +287,7 @@ impl PerspectiveViewer {
         changed
     }
 
-    pub(super) fn on_settings_panel_auto_width(&mut self, ctx: &Context<Self>, w: f64) -> bool {
+    pub(super) fn on_settings_panel_auto_width(&mut self, ctx: &Context, w: f64) -> bool {
         if w > self.settings_geometry.auto_width {
             self.settings_geometry.auto_width = w;
             self.resize_for_ratchet(ctx);
@@ -293,7 +297,7 @@ impl PerspectiveViewer {
         }
     }
 
-    pub(super) fn on_toggle_debug(&mut self, _ctx: &Context<Self>) -> bool {
+    pub(super) fn on_toggle_debug(&mut self, _ctx: &Context) -> bool {
         self.debug_open = !self.debug_open;
         true
     }

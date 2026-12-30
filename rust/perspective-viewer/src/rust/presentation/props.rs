@@ -13,22 +13,21 @@
 use crate::presentation::OpenColumnSettings;
 use crate::utils::PtrEqRc;
 
-/// Value-semantic snapshot of the drag/drop state threaded through the
-/// component tree for visual feedback (drag-highlight CSS classes).
-#[derive(Clone, Debug, PartialEq, Default)]
+/// Value-semantic snapshot of the drag/drop state read by the component
+/// tree for visual feedback (drag-highlight CSS classes).
+#[derive(Clone, Debug, PartialEq, Default, perspective_ui::Store)]
 pub struct DragDropProps {
     /// Column name currently being dragged, if a drag is in progress.
     pub column: Option<String>,
 }
 
-/// Value-semantic snapshot of the presentation/UI state used by the root
-/// component to drive `is_settings_open`, `workspace_theme`, and
-/// `available_themes` into child components via plain props.
+/// Value-semantic snapshot of the presentation/UI state (`is_settings_open`,
+/// `workspace_theme`, `available_themes`, ...) read by components.
 ///
 /// The `HtmlElement` handle, async theme-detection machinery, column-settings
 /// state, and per-column config live in `PresentationEngine` and are not
 /// passed as props.
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq, Default, perspective_ui::Store)]
 pub struct PresentationProps {
     /// Whether the settings panel is currently open.
     pub is_settings_open: bool,

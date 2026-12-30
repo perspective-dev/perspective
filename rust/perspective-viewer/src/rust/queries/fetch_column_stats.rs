@@ -17,8 +17,8 @@
 //! for numeric columns on miss, write-through on success.
 //!
 //! `fetch_column_abs_max` is the fire-and-forget pre-warm wrapper used
-//! by the StyleTab on column-settings panel open so the gradient
-//! defaults are ready before the user can trigger any UI update.
+//! by the style tab when its column or the view config changes, so the
+//! gradient defaults are ready before the user can trigger any UI update.
 
 use perspective_client::View;
 use perspective_client::config::{ColumnType, Scalar};
@@ -80,9 +80,9 @@ pub async fn resolve_abs_max(
 /// Fire-and-forget pre-warm of the stats cache. Spawns
 /// [`resolve_abs_max`] on the active session's view; the result is
 /// discarded — the side effect of populating
-/// [`Session::set_column_abs_max`] is the goal. Used by the
-/// `StyleTab`'s `use_effect_with` to warm gradient defaults before
-/// the user can trigger a `plugin.restore`.
+/// [`Session::set_column_abs_max`] is the goal. Used by an effect of the
+/// style tab to warm gradient defaults before the user can trigger a
+/// `plugin.restore`.
 pub fn fetch_column_abs_max(session: &Session, column_name: String) {
     let session = session.clone();
     ApiFuture::spawn(async move {

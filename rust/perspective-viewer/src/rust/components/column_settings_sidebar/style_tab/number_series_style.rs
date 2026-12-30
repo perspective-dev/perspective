@@ -10,148 +10,101 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+//! The per-column `chart_type` and `stack` picker.
+
+use std::rc::Rc;
+
+use perspective_ui::{Dyn, View, component, html, untracked};
+use wasm_bindgen::JsCast;
 use web_sys::{HtmlInputElement, InputEvent};
-use yew::prelude::*;
 
+use crate::components::style_fields::OnChange;
 use crate::config::*;
-use crate::ui::{IntlLabel, ModalLink, SelectEnumField, SetModalLink};
-use crate::utils::WeakScope;
+use crate::ui::form::select_enum_field;
+use crate::ui::widgets::IntlLabel;
 
-#[derive(Properties)]
-pub struct NumberSeriesStyleProps {
-    pub config: Option<NumberSeriesStyleConfig>,
-    pub default_config: NumberSeriesStyleDefaultConfig,
-
-    #[prop_or_default]
-    pub on_change: Callback<ColumnConfigFieldUpdate>,
-
-    #[prop_or_default]
-    pub keys: Vec<String>,
-
-    #[prop_or_default]
-    weak_link: WeakScope<NumberSeriesStyle>,
-}
-
-impl ModalLink<NumberSeriesStyle> for NumberSeriesStyleProps {
-    fn weak_link(&self) -> &'_ WeakScope<NumberSeriesStyle> {
-        &self.weak_link
-    }
-}
-
-impl PartialEq for NumberSeriesStyleProps {
-    fn eq(&self, other: &Self) -> bool {
-        self.config == other.config && self.default_config == other.default_config
-    }
-}
-
-pub enum NumberSeriesStyleMsg {
-    ChartTypeChanged(Option<ChartType>),
-    StackChanged(Option<bool>),
-}
-
-/// Form control for the per-column `chart_type` + `stack` picker. Rendered
-/// inside the column-settings sidebar when the active plugin returns a
-/// `ControlSpec::NumberSeriesStyle` from its `column_config_schema` hook.
-pub struct NumberSeriesStyle {
-    config: NumberSeriesStyleConfig,
-}
-
-impl Component for NumberSeriesStyle {
-    type Message = NumberSeriesStyleMsg;
-    type Properties = NumberSeriesStyleProps;
-
-    fn create(ctx: &Context<Self>) -> Self {
-        ctx.set_modal_link();
-        Self {
-            config: ctx.props().config.clone().unwrap_or_default(),
+/// The default config round-trips as an empty object, which resets the
+/// field.
+fn dispatch(config: &NumberSeriesStyleConfig, on_change: &OnChange, keys: &[String]) {
+    let value = if *config == NumberSeriesStyleConfig::default() {
+        serde_json::Map::new()
+    } else {
+        match serde_json::to_value(config) {
+            Ok(serde_json::Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
         }
-    }
+    };
 
-    fn changed(&mut self, ctx: &Context<Self>, _old: &Self::Properties) -> bool {
-        let new_config = ctx.props().config.clone().unwrap_or_default();
-        if self.config != new_config {
-            self.config = new_config;
-            true
-        } else {
-            false
+    on_change(ColumnConfigFieldUpdate {
+        keys: keys.to_vec(),
+        value,
+    });
+}
+
+/// Changes a copy of the config and sends what changed.
+type Edit = Rc<dyn Fn(&dyn Fn(&mut NumberSeriesStyleConfig))>;
+
+#[component]
+pub fn NumberSeriesStyle(
+    config: Dyn<NumberSeriesStyleConfig>,
+    on_change: OnChange,
+    keys: Vec<String>,
+) -> View {
+    let edit: Edit = Rc::new({
+        let config = config.clone();
+        move |f| {
+            let mut next = untracked(|| config.get());
+            f(&mut next);
+            dispatch(&next, &on_change, &keys);
         }
-    }
+    });
 
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
-        match msg {
-            NumberSeriesStyleMsg::ChartTypeChanged(val) => {
-                self.config.chart_type = val.unwrap_or_default();
-                // Hiding the stack checkbox on Line/Scatter also clears any
-                // lingering override so the JSON stays empty by default.
-                if !self.config.chart_type.supports_stack() {
-                    self.config.stack = None;
+    let chart_type = {
+        let config = config.clone();
+        Dyn::new(move || config.get().chart_type)
+    };
+
+    let edit_type = edit.clone();
+    let select = select_enum_field(
+        "chart-type",
+        chart_type,
+        Dyn::constant(None),
+        Rc::new(move |value: Option<ChartType>| {
+            edit_type(&|config| {
+                config.chart_type = value.unwrap_or_default();
+                if !config.chart_type.supports_stack() {
+                    config.stack = None;
                 }
-                self.dispatch_config(ctx);
-                true
-            },
-            NumberSeriesStyleMsg::StackChanged(val) => {
-                self.config.stack = val;
-                self.dispatch_config(ctx);
-                true
-            },
-        }
-    }
+            })
+        }),
+    );
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let chart_type_changed = ctx.link().callback(NumberSeriesStyleMsg::ChartTypeChanged);
-
-        let stack_controls = if self.config.chart_type.supports_stack() {
-            // Default: bar/area stack. `None` == inherit the default.
-            let checked = self.config.stack.unwrap_or(true);
-            let oninput = ctx.link().callback(move |e: InputEvent| {
-                let input: HtmlInputElement = e.target_unchecked_into();
-                let next = input.checked();
-                // Persist explicit `false` overrides; the "stacked" default
-                // round-trips as `None` to keep JSON empty.
-                NumberSeriesStyleMsg::StackChanged(if next { None } else { Some(false) })
-            });
-            html! {
+    let checked = config.clone();
+    html! {
+        <div id="column-style-container" class="number-series-style-container">
+            {..select}
+            if config.get().chart_type.supports_stack() {
                 <div class="row">
-                    <IntlLabel name="stack" />
-                    <input type="checkbox" id="stack-checkbox" {checked} {oninput} />
-                </div>
-            }
-        } else {
-            html! {}
-        };
-
-        html! {
-            <>
-                <div id="column-style-container" class="number-series-style-container">
-                    <SelectEnumField<ChartType>
-                        label="chart-type"
-                        on_change={chart_type_changed}
-                        current_value={self.config.chart_type}
+                    <IntlLabel name={"stack".to_owned()} />
+                    <input
+                        type="checkbox"
+                        id="stack-checkbox"
+                        prop:checked={checked.get().stack.unwrap_or(true)}
+                        oninput={
+                            let edit = edit.clone();
+                            move |event: InputEvent| {
+                                if let Some(x) = event
+                                    .target()
+                                    .map(|x| x.unchecked_into::<HtmlInputElement>())
+                                {
+                                    let next = x.checked();
+                                    edit(&|config| config.stack = (!next).then_some(false));
+                                }
+                            }
+                        }
                     />
-                    { stack_controls }
                 </div>
-            </>
-        }
-    }
-}
-
-impl NumberSeriesStyle {
-    /// Dispatch the current config as an update. The default (Bar + no
-    /// stack override) round-trips as an empty JSON object via
-    /// `skip_serializing_if`, which means a field-level reset for this
-    /// schema field.
-    fn dispatch_config(&self, ctx: &Context<Self>) {
-        let value = if self.config == NumberSeriesStyleConfig::default() {
-            serde_json::Map::new()
-        } else {
-            match serde_json::to_value(&self.config) {
-                Ok(serde_json::Value::Object(m)) => m,
-                _ => serde_json::Map::new(),
             }
-        };
-        ctx.props().on_change.emit(ColumnConfigFieldUpdate {
-            keys: ctx.props().keys.clone(),
-            value,
-        });
+        </div>
     }
 }

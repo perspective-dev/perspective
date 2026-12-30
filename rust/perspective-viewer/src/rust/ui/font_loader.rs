@@ -18,7 +18,6 @@ use futures::future::{join_all, select_all};
 use perspective_js::utils::{global, *};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use yew::prelude::*;
 
 use crate::utils::*;
 
@@ -26,30 +25,10 @@ const FONT_TEST_SAMPLE: &str = "ABCDΔ";
 
 const FONT_DOWNLOAD_TIMEOUT_MS: i32 = 1000;
 
-#[derive(Clone, Properties)]
+/// The fonts a viewer preloads before it is shown, and how far that is.
+#[derive(Clone)]
 pub struct FontLoaderProps {
     state: Rc<FontLoaderState>,
-}
-
-impl PartialEq for FontLoaderProps {
-    fn eq(&self, _rhs: &Self) -> bool {
-        false
-    }
-}
-
-#[function_component(FontLoader)]
-pub fn font_loader(props: &FontLoaderProps) -> Html {
-    if matches!(props.get_status(), FontLoaderStatus::Finished) {
-        html! {}
-    } else {
-        let inner = props
-            .get_fonts()
-            .iter()
-            .map(font_test_html)
-            .collect::<Html>();
-
-        html! { <><style>{ ":host{opacity:0!important;}" }</style>{ inner }</> }
-    }
 }
 
 /// The possible font loading state, which proceeds from top to bottom once per
@@ -79,9 +58,9 @@ impl FontLoaderProps {
             fonts: RefCell::new(vec![]),
         };
 
-        let state = yew::props!(Self {
-            state: Rc::new(inner)
-        });
+        let state = Self {
+            state: Rc::new(inner),
+        };
 
         ApiFuture::spawn(state.clone().load_fonts_task_safe());
         state
@@ -91,7 +70,7 @@ impl FontLoaderProps {
         self.state.status.get()
     }
 
-    fn get_fonts(&'_ self) -> Ref<'_, Vec<(String, String)>> {
+    pub fn get_fonts(&'_ self) -> Ref<'_, Vec<(String, String)>> {
         self.state.fonts.borrow()
     }
 
@@ -166,12 +145,6 @@ fn timeout_font_task(
         set_timeout(FONT_DOWNLOAD_TIMEOUT_MS).await?;
         Err(timeout_msg.into())
     }
-}
-
-fn font_test_html((family, weight): &(String, String)) -> Html {
-    let style = format!("opacity:0;font-family:\"{family}\";font-weight:{weight}");
-
-    html! { <span {style}>{ FONT_TEST_SAMPLE }</span> }
 }
 
 fn parse_font(txt: &str) -> Option<Vec<(String, String)>> {

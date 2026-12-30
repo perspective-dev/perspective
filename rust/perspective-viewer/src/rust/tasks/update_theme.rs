@@ -83,7 +83,7 @@ pub fn restyle_followers(workspace: &Workspace) {
     for panel in workspace.panels() {
         if panel.renderer.theme().is_none() {
             panel.renderer.stamp_theme(None);
-            let renderer = panel.renderer.clone();
+            let renderer = panel.renderer;
             ApiFuture::spawn(async move {
                 renderer.restyle_stale().await.ignore_view_delete()?;
                 Ok(())

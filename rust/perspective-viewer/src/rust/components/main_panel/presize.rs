@@ -20,9 +20,8 @@ use futures::future::join_all;
 use perspective_client::utils::PerspectiveResultExt;
 use perspective_js::utils::JsValueSerdeExt;
 use wasm_bindgen::prelude::*;
-use yew::prelude::*;
 
-use super::MainPanel;
+use super::{Context, MainPanel};
 use crate::ApiFuture;
 use crate::js::{PresizeDetail, RegularLayout};
 use crate::renderer::Renderer;
@@ -94,7 +93,7 @@ fn frame_track_origin(frame: &web_sys::Element) -> Option<(f64, f64)> {
 }
 
 impl MainPanel {
-    pub(super) fn on_before_resize(&mut self, ctx: &Context<Self>, event: web_sys::Event) -> bool {
+    pub(super) fn on_before_resize(&mut self, ctx: &Context, event: web_sys::Event) -> bool {
         let el = self.layout.clone();
         let layout: RegularLayout = el.unchecked_into();
         let detail = event

@@ -2885,7 +2885,8 @@ t_stree::get_aggregate_median(std::vector<t_tscalar>& values, float n) const {
         auto middle = values.begin() + split;
         nth_element(values.begin(), middle, values.end());
         median_average.set(
-            (*middle + *(middle - 1)) / static_cast<t_tscalar>(2)
+            (*middle + *std::max_element(values.begin(), middle))
+            / static_cast<t_tscalar>(2)
         );
 
         return median_average;

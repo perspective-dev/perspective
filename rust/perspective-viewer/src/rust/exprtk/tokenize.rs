@@ -21,7 +21,6 @@ use nom::bytes::complete::{is_a, is_not};
 use nom::character::complete::{line_ending, space1};
 use nom::combinator::map;
 use nom::multi::many0;
-use yew::prelude::*;
 
 use self::comment::*;
 use self::number::*;
@@ -62,20 +61,8 @@ pub enum Token<'a> {
 
 use Token::*;
 
-impl Token<'_> {
-    pub fn to_html(&self) -> Html {
-        html! {
-            if matches!(self, Break(_)) {
-                <br />
-            } else {
-                <span class={self.class_name()}>{ self.content() }</span>
-            }
-        }
-    }
-}
-
 impl<'a> Token<'a> {
-    const fn class_name(&self) -> &'static str {
+    pub(crate) const fn class_name(&self) -> &'static str {
         match self {
             Comment(_) => "comment",
             Whitespace(_) => "whitespace",

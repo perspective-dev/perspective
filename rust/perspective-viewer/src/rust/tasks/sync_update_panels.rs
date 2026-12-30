@@ -14,7 +14,6 @@ use std::collections::{BTreeSet, HashMap};
 
 use wasm_bindgen::prelude::*;
 
-use crate::components::viewer::PerspectiveViewerMsg;
 use crate::config::*;
 use crate::js::LayoutExt;
 use crate::renderer::*;
@@ -246,8 +245,7 @@ pub fn sync_update_panels(
     };
 
     if let Some(target) = commit_target {
-        this.dispatch
-            .emit(PerspectiveViewerMsg::CommitWorkspaceRestore(target));
+        this.link.commit_workspace_restore(target);
     }
 
     let settings = if replace {
@@ -263,11 +261,8 @@ pub fn sync_update_panels(
     if let Some(open) = settings {
         // Silent (`announce: false`): each restored panel's own view-config
         // commit dispatch announces the config, settings field included.
-        this.dispatch.emit(PerspectiveViewerMsg::ToggleSettingsInit(
-            Some(SettingsUpdate::Update(open)),
-            false,
-            None,
-        ));
+        this.link
+            .toggle_settings(Some(SettingsUpdate::Update(open)), false, None);
     }
 
     let masters = match masters {

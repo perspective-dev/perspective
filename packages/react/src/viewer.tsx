@@ -41,7 +41,7 @@ function PerspectiveViewerImpl(props: PerspectiveViewerProps) {
         if (viewer && props.client && props.config) {
             viewer.restoreWorkspace(props.config, { wait_for_table: true });
         }
-    }, [viewer, props.client, JSON.stringify(props.config)]);
+    }, [viewer, props.client, props.config]);
 
     React.useEffect(() => {
         viewer
@@ -49,7 +49,7 @@ function PerspectiveViewerImpl(props: PerspectiveViewerProps) {
                 scopes: props.commandScopes,
             })
             .catch((e: unknown) => console.error(e));
-    }, [viewer, props.commandSchema, JSON.stringify(props.commandScopes)]);
+    }, [viewer, props.commandSchema, props.commandScopes]);
 
     usePspListener(viewer, "perspective-click", props.onClick);
     usePspListener(viewer, "perspective-select", props.onSelect);
@@ -103,10 +103,8 @@ export interface PerspectiveViewerProps {
 
     /**
      * The viewer's panels, layout and global filters, forwarded to the
-     * element's `restoreWorkspace()` method whenever it (or
-     * {@link PerspectiveViewerProps.client}) changes. Configs are compared
-     * structurally, so passing a fresh-but-equal object literal on each render
-     * does not re-apply.
+     * element's `restoreWorkspace()` method, which does nothing for a config
+     * the viewer already shows.
      */
     config?: pspViewer.WorkspaceConfigUpdate;
 

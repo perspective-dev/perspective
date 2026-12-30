@@ -175,7 +175,7 @@ jobs:
             - name: WebAssembly Build
               run: pnpm run build --ci
               env:
-                  PACKAGE: "server,client,viewer,viewer-datagrid,viewer-charts,viewer-summary,react,anywidget"
+                  PACKAGE: "server,client,viewer,viewer-datagrid,viewer-charts,viewer-summary,react,anywidget,ui"
                   PSP_USE_CCACHE: "1"
 
             - name: Run df -h
@@ -190,6 +190,7 @@ jobs:
                       rust/perspective-server/dist
                       rust/perspective-viewer/dist
                       rust/perspective-viewer/src
+                      rust/perspective-ui/dist
                       packages/viewer-charts/dist
                       packages/viewer-datagrid/dist
                       packages/viewer-summary/dist
@@ -726,7 +727,7 @@ jobs:
 
             - name: Package
               if: ${{ steps.config-step.outputs.FULL_RUN }}
-              run: cargo package --config .cargo/release.toml --no-verify --allow-dirty -p perspective -p perspective-viewer -p perspective-js -p perspective-client -p perspective-server -p perspective-migrate -p perspective-python
+              run: cargo package --config .cargo/release.toml --no-verify --allow-dirty -p perspective -p perspective-viewer -p perspective-ui -p perspective-ui-macro -p perspective-js -p perspective-client -p perspective-server -p perspective-migrate -p perspective-python
 
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               if: ${{ steps.config-step.outputs.FULL_RUN }}
@@ -895,7 +896,7 @@ jobs:
               id: run_tests
               run: pnpm run test -- --fetch-snapshots
               env:
-                  PACKAGE: "server,client,viewer,viewer-datagrid,viewer-charts,viewer-summary,react"
+                  PACKAGE: "server,client,viewer,viewer-datagrid,viewer-charts,viewer-summary,react,ui"
                   PSP_BROWSER_SUITE: chrome
                   PSP_SNAPSHOT_REPO: ${{ vars.PSP_SNAPSHOT_REPO }}
                   PSP_SNAPSHOT_TOKEN: ${{ secrets.PSP_SNAPSHOT_TOKEN }}
@@ -959,7 +960,7 @@ jobs:
               env:
                   # TODO(texodus): no GL firefox on GHA
                   # PACKAGE: "viewer,viewer-datagrid,viewer-charts"
-                  PACKAGE: "viewer,viewer-datagrid,viewer-summary"
+                  PACKAGE: "viewer,viewer-datagrid,viewer-summary,ui"
                   PSP_BROWSER_SUITE: firefox
                   PSP_SNAPSHOT_REPO: ${{ vars.PSP_SNAPSHOT_REPO }}
                   PSP_SNAPSHOT_TOKEN: ${{ secrets.PSP_SNAPSHOT_TOKEN }}

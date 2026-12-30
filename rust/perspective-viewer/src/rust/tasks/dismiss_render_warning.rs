@@ -11,7 +11,6 @@
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
 use perspective_js::utils::*;
-use yew::prelude::*;
 
 use crate::renderer::Renderer;
 use crate::session::Session;

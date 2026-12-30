@@ -59,5 +59,52 @@ import { STD_DATE, int_float_string_data } from "./_shared";
             view.delete();
             table.delete();
         });
+
+        for (const [name, config] of [
+            ["context 0", {}],
+            ["context 1", { group_by: ["string"] }],
+            ["context 2", { group_by: ["string"], split_by: ["int"] }],
+        ]) {
+            test(`should respect a row and column window with ${name}`, async function () {
+                const table = await perspective.table(int_float_string_data);
+                const view = await table.view(config);
+                const window = {
+                    start_row: 1,
+                    end_row: 3,
+                    start_col: 1,
+                    end_col: 3,
+                };
+
+                const rows = (await view.to_ndjson(window))
+                    .split("\n")
+                    .map((line) => JSON.parse(line));
+
+                expect(rows).toHaveLength(2);
+                expect(rows).toEqual(await view.to_json(window));
+                expect(rows).not.toEqual(
+                    await view.to_json({ start_row: 1, end_row: 3 }),
+                );
+
+                await view.delete();
+                await table.delete();
+            });
+        }
+
+        test("should respect the id, index and formatted options", async function () {
+            const table = await perspective.table(int_float_string_data);
+            const view = await table.view({});
+            const options = { id: true, index: true, formatted: true };
+            const rows = (await view.to_ndjson(options))
+                .split("\n")
+                .map((line) => JSON.parse(line));
+
+            expect(rows).toHaveLength(4);
+            expect(rows[0]).toHaveProperty("__ID__");
+            expect(rows[0]).toHaveProperty("__INDEX__");
+            expect(typeof rows[0].datetime).toEqual("string");
+            expect(rows).toEqual(await view.to_json(options));
+            await view.delete();
+            await table.delete();
+        });
     });
 })(perspective);

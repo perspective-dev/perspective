@@ -14,15 +14,14 @@
 
 use futures::channel::oneshot::Sender;
 use perspective_client::clone;
-use yew::prelude::*;
 
-use super::PerspectiveViewer;
 use super::dividers::DividerPump;
 use super::msg::DrawerWaiters;
-use super::msg::PerspectiveViewerMsg::*;
+use super::{Context, PerspectiveViewer};
 use crate::components::workspace_panel::WorkspaceTab;
 use crate::queries::StatusState;
 use crate::tasks::{measure_drawer_span, measure_status_bar_height};
+use crate::utils::Callback;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct DrawerState {
@@ -59,7 +58,7 @@ impl WorkspaceDrawer {
 impl PerspectiveViewer {
     pub(super) fn on_toggle_workspace_drawer(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         force: Option<bool>,
         resolve: Option<Sender<()>>,
     ) -> bool {
@@ -72,7 +71,7 @@ impl PerspectiveViewer {
         self.request_workspace_drawer(ctx, next, resolve)
     }
 
-    pub(super) fn on_toggle_workspace_drawer_pin(&mut self, ctx: &Context<Self>) -> bool {
+    pub(super) fn on_toggle_workspace_drawer_pin(&mut self, ctx: &Context) -> bool {
         let effective = self.workspace_drawer.effective();
         let next = DrawerState {
             pinned: !effective.pinned,
@@ -82,7 +81,7 @@ impl PerspectiveViewer {
         self.request_workspace_drawer(ctx, next, None)
     }
 
-    pub(super) fn on_status_indicator_clicked(&mut self, ctx: &Context<Self>) -> bool {
+    pub(super) fn on_status_indicator_clicked(&mut self, ctx: &Context) -> bool {
         // Empty stage: the indicator shows the element-level stage error, and
         // clicking DISMISSES it (there is no panel to reconnect).
         let workspace = &ctx.props().workspace;
@@ -91,9 +90,9 @@ impl PerspectiveViewer {
             return false;
         }
 
-        let state = self.workspace_status.state;
+        let state = workspace.store().peek().status.state;
         if state == StatusState::Normal {
-            self.active_session.status_indicator_clicked.emit(());
+            self.active_session().status_indicator_clicked.emit(());
         }
 
         if self.workspace_drawer.effective().open {
@@ -109,7 +108,7 @@ impl PerspectiveViewer {
 
     fn request_workspace_drawer(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         next: DrawerState,
         resolve: Option<Sender<()>>,
     ) -> bool {
@@ -156,14 +155,14 @@ impl PerspectiveViewer {
         self.presize_pane_shift(
             ctx,
             delta_w.map(|w| (w, delta_h)),
-            move |resolve| WorkspaceDrawerCommit(resolve, waiters.clone()),
+            move |link, resolve| link.workspace_drawer_commit(resolve, waiters.clone()),
             on_settled,
         );
 
         false
     }
 
-    fn workspace_drawer_delta(&mut self, ctx: &Context<Self>, next: DrawerState) -> Option<f64> {
+    fn workspace_drawer_delta(&mut self, ctx: &Context, next: DrawerState) -> Option<f64> {
         if !self.workspace_drawer.shown.open {
             return self.workspace_drawer.docked_width;
         }
@@ -177,7 +176,7 @@ impl PerspectiveViewer {
     /// floating as the drawer goes from `shown` to `next`.
     fn workspace_drawer_bar_delta(
         &self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         shown: DrawerState,
         next: DrawerState,
     ) -> f64 {
@@ -190,7 +189,7 @@ impl PerspectiveViewer {
         }
     }
 
-    fn apply_workspace_drawer(&mut self, ctx: &Context<Self>, next: DrawerState) {
+    fn apply_workspace_drawer(&mut self, ctx: &Context, next: DrawerState) {
         let was_open = self.workspace_drawer.shown.open;
         self.workspace_drawer.shown = next;
         if was_open != next.open {
@@ -203,7 +202,7 @@ impl PerspectiveViewer {
 
     pub(super) fn on_workspace_drawer_commit(
         &mut self,
-        ctx: &Context<Self>,
+        ctx: &Context,
         resolve: Sender<()>,
         waiters: DrawerWaiters,
     ) -> bool {

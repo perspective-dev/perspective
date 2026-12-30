@@ -19,10 +19,10 @@
 
 use perspective_client::ExprValidationError;
 use perspective_js::utils::*;
-use yew::prelude::*;
 
 use crate::queries::validate_expr;
 use crate::session::Session;
+use crate::utils::Callback;
 
 /// Result payload from a dispatched validation task.
 #[derive(Debug, Clone)]

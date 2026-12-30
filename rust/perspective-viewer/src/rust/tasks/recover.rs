@@ -86,7 +86,7 @@ async fn reconnect_step(
     let subscribed = if workspace.client_loss(name).is_some() {
         workspace.clear_client_loss(&client);
         let subscribed = subscribe_client(workspace, presentation, &client).await;
-        workspace.client_state_changed().emit(());
+        workspace.published(|| workspace.client_state_changed().emit(()));
         subscribed
     } else {
         Ok(())

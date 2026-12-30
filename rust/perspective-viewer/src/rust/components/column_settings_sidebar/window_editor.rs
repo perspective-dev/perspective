@@ -10,61 +10,31 @@
 // ┃ of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). ┃
 // ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 
+//! The form of a window column, whose column slots are drop targets.
+
 mod draft;
-mod slot_column;
 
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use perspective_client::config::{WindowSortDir, WindowSpec};
+use perspective_ui::{Dispatch, Dyn, Scope, Store, View, after_commit, component, html, untracked};
 use wasm_bindgen::JsCast;
-use web_sys::{HtmlInputElement, MouseEvent};
-use yew::prelude::*;
+use web_sys::{HtmlInputElement, InputEvent, MouseEvent};
 
 use self::draft::{WindowDraft, frame_label, frame_name, op_spec};
-use self::slot_column::WindowSlotColumn;
-use crate::components::columns::column_dropdown::{
-    ColumnDropDownElement, ColumnDropDownPortal, InPlaceColumn,
+use crate::components::columns::column_dropdown::{ColumnDropDownElement, InPlaceColumn};
+use crate::components::columns::column_views::{
+    ColumnDropDownPortal, ColumnRow, PivotColumn, drag_end, drag_start, icon_name,
 };
 use crate::components::columns::dragdrop_list::{DragDropList, DragListEvent};
-use crate::components::columns::pivot_column::PivotColumn;
+use crate::components::columns::type_icon::TypeIconType;
 use crate::presentation::Presentation;
-use crate::session::{Session, SessionMetadataRc};
-use crate::ui::{IntlLabel, Select, SelectItem};
-use crate::utils::{AddListener, DragEffect, DragTarget, Subscription, left_click};
-
-#[derive(Clone, Properties)]
-pub struct WindowEditorProps {
-    pub metadata: SessionMetadataRc,
-
-    /// The saved spec under edit, or `None` for the "new column" drawer.
-    pub initial: Option<WindowSpec>,
-
-    /// Fires on every form mutation with the draft spec when it validates,
-    /// else `None`. The spec's `name` is a placeholder - the editable header
-    /// owns naming.
-    pub on_change: Callback<Option<WindowSpec>>,
-
-    /// Incremented by the parent to discard the draft.
-    pub reset_count: u8,
-
-    /// Drag/drop state - the editor's column slots are STAGED drop targets
-    /// ([`DragTarget::is_staged`]): drops mutate the draft only, and the
-    /// drag origin never self-removes.
-    pub presentation: Presentation,
-
-    /// Threaded for the slots' autocomplete dropdown
-    /// ([`ColumnDropDownElement`]).
-    pub session: Session,
-}
-
-impl PartialEq for WindowEditorProps {
-    fn eq(&self, other: &Self) -> bool {
-        self.metadata == other.metadata
-            && self.initial == other.initial
-            && self.reset_count == other.reset_count
-    }
-}
+use crate::session::{Session, SessionMetadataRc, SessionPropsStore};
+use crate::ui::form::{Select, SelectEntry};
+use crate::ui::reducer::reducer;
+use crate::ui::widgets::IntlLabel;
+use crate::utils::{AddListener, DragEffect, DragTarget};
 
 #[derive(Clone, Debug)]
 pub enum WindowEditorMsg {
@@ -74,6 +44,7 @@ pub enum WindowEditorMsg {
     ToggleOrderDir,
     RemovePartition(usize),
     SetFrameType(String),
+
     /// Number-field messages carry the input's `value_as_number` (`NaN` for
     /// empty or unparseable text); the handlers clamp to each field's
     /// domain, resetting to the default `1` on invalid input.
@@ -81,6 +52,7 @@ pub enum WindowEditorMsg {
     SetFrameRange(f64),
     SetOffset(f64),
     SetAlpha(f64),
+
     /// A completed drop concerning this editor: a staged target to fill,
     /// and/or the staged origin slot (`DragEffect::Move` from a slot pill)
     /// to clear.
@@ -88,6 +60,9 @@ pub enum WindowEditorMsg {
     New(DragTarget, InPlaceColumn),
     DragEnter(DragTarget, usize),
     DragLeave(DragTarget),
+
+    /// The saved spec changed, or the owner discarded the draft.
+    Reset(Option<WindowSpec>),
 }
 
 /// Routes each staged slot's [`DragDropList`] events into the editor's draft.
@@ -104,117 +79,84 @@ impl From<DragListEvent> for WindowEditorMsg {
     }
 }
 
-pub struct WindowEditor {
+/// The column a drag is over in each slot.
+#[derive(Clone, Default, PartialEq)]
+struct Drag {
+    source: Option<(usize, String)>,
+    order_by: Option<(usize, String)>,
+    partition_by: Option<(usize, String)>,
+}
+
+#[derive(Clone, perspective_ui::Store)]
+struct Model {
     draft: WindowDraft,
     error: Option<String>,
-    column_dropdown: ColumnDropDownElement,
-    _drop_sub: Subscription,
+    drag: Drag,
 }
 
-impl WindowEditor {
-    fn initialize(ctx: &Context<Self>) -> WindowDraft {
-        ctx.props()
-            .initial
-            .as_ref()
-            .map(WindowDraft::from_spec)
-            .unwrap_or_else(WindowDraft::new_default)
-    }
-
-    fn emit(&mut self, ctx: &Context<Self>) {
-        match self.draft.validate(&ctx.props().metadata) {
-            Ok(spec) => {
-                self.error = None;
-                ctx.props().on_change.emit(Some(spec));
-            },
-            Err(msg) => {
-                self.error = Some(msg);
-                ctx.props().on_change.emit(None);
-            },
-        }
-    }
+/// What the editor's messages are handled with.
+struct Update {
+    on_change: Rc<dyn Fn(Option<WindowSpec>)>,
+    presentation: Presentation,
+    session: Dyn<Session>,
 }
 
-impl Component for WindowEditor {
-    type Message = WindowEditorMsg;
-    type Properties = WindowEditorProps;
-
-    fn create(ctx: &Context<Self>) -> Self {
-        let _drop_sub = {
-            let link = ctx.link().clone();
-            ctx.props().presentation.drop_received.add_listener(
-                move |(column, target, effect, _index): (String, DragTarget, DragEffect, usize)| {
-                    let staged_origin = match effect {
-                        DragEffect::Move(origin) if origin.is_staged() => Some(origin),
-                        _ => None,
-                    };
-
-                    if target.is_staged() || staged_origin.is_some() {
-                        link.send_message(WindowEditorMsg::Drop(column, target, staged_origin));
-                    }
-                },
-            )
-        };
-
-        let mut this = Self {
-            draft: Self::initialize(ctx),
-            error: None,
-            column_dropdown: ColumnDropDownElement::new(ctx.props().session.clone()),
-            _drop_sub,
-        };
-
-        this.emit(ctx);
-        this
+impl Update {
+    fn metadata(&self) -> SessionMetadataRc {
+        untracked(|| self.session.get())
+            .store()
+            .peek()
+            .metadata
+            .clone()
     }
 
-    fn changed(&mut self, ctx: &Context<Self>, old_props: &Self::Properties) -> bool {
-        if ctx.props().reset_count != old_props.reset_count
-            || ctx.props().initial != old_props.initial
-        {
-            self.draft = Self::initialize(ctx);
-            self.emit(ctx);
-            true
-        } else {
-            false
+    fn drag(&self) -> Drag {
+        Drag {
+            source: self.presentation.is_dragover(DragTarget::WindowSource),
+            order_by: self.presentation.is_dragover(DragTarget::WindowOrderBy),
+            partition_by: self.presentation.is_dragover(DragTarget::WindowPartitionBy),
         }
     }
 
-    fn update(&mut self, ctx: &Context<Self>, msg: Self::Message) -> bool {
+    fn update(
+        &self,
+        model: &Model,
+        msg: WindowEditorMsg,
+        link: &Dispatch<WindowEditorMsg>,
+    ) -> Model {
+        let metadata = self.metadata();
+        let mut draft = model.draft.clone();
         match msg {
             WindowEditorMsg::DragEnter(target, index) => {
-                return ctx.props().presentation.notify_drag_enter(target, index);
+                self.presentation.notify_drag_enter(target, index);
+                return Model {
+                    drag: self.drag(),
+                    ..model.clone()
+                };
             },
             WindowEditorMsg::DragLeave(target) => {
-                ctx.props().presentation.notify_drag_leave(target);
-                return true;
+                self.presentation.notify_drag_leave(target);
+                return Model {
+                    drag: self.drag(),
+                    ..model.clone()
+                };
             },
             WindowEditorMsg::New(target, InPlaceColumn::Column(column)) => {
-                ctx.link()
-                    .send_message(WindowEditorMsg::Drop(column, target, None));
-                return false;
+                link.send(WindowEditorMsg::Drop(column, target, None));
+                return model.clone();
             },
-            WindowEditorMsg::New(_, InPlaceColumn::Expression(_)) => {
-                // In-place expression creation is a config-selector affordance;
-                // staged window slots take existing columns only.
-                return false;
-            },
+            WindowEditorMsg::New(_, InPlaceColumn::Expression(_)) => return model.clone(),
             WindowEditorMsg::Drop(column, target, origin) => {
-                // The origin slot clears FIRST so a self-move (origin ==
-                // target) re-inserts the same column and nets to no change.
                 match origin {
-                    Some(DragTarget::WindowSource) => self.draft.source = String::default(),
-                    Some(DragTarget::WindowOrderBy) => self.draft.order_by = String::default(),
+                    Some(DragTarget::WindowSource) => draft.source = String::default(),
+                    Some(DragTarget::WindowOrderBy) => draft.order_by = String::default(),
                     Some(DragTarget::WindowPartitionBy) => {
-                        self.draft.partition_by.retain(|x| x != &column)
+                        draft.partition_by.retain(|x| x != &column)
                     },
                     _ => {},
                 }
 
-                // Slots take true `Table` columns ONLY - a staged drop of
-                // an expression or window column is rejected outright (the
-                // list already showed the invalid-X overlay during hover).
-                let is_table_column = ctx
-                    .props()
-                    .metadata
+                let is_table_column = metadata
                     .get_table_columns()
                     .into_iter()
                     .flatten()
@@ -223,363 +165,621 @@ impl Component for WindowEditor {
                 match target {
                     _ if target.is_staged() && !is_table_column => {},
                     DragTarget::WindowSource => {
-                        self.draft.source = column;
-
-                        // The op selector only offers the feature-declared
-                        // set for the source's type, so an op orphaned by
-                        // the new source coerces to that set's first entry.
-                        let available = ctx
-                            .props()
-                            .metadata
-                            .get_column_table_type(&self.draft.source)
+                        draft.source = column;
+                        let available = metadata
+                            .get_column_table_type(&draft.source)
                             .and_then(|ty| {
-                                ctx.props()
-                                    .metadata
-                                    .get_features()
-                                    .map(|x| x.get_window_aggregates(ty))
+                                metadata.get_features().map(|x| x.get_window_aggregates(ty))
                             })
                             .unwrap_or_default();
 
-                        if !available.iter().any(|x| x.name == self.draft.op)
+                        if !available.iter().any(|x| x.name == draft.op)
                             && let Some(first) = available.first()
                         {
-                            self.draft.op = first.name.clone();
+                            draft.op = first.name.clone();
                         }
                     },
-                    DragTarget::WindowOrderBy => self.draft.order_by = column,
+                    DragTarget::WindowOrderBy => draft.order_by = column,
                     DragTarget::WindowPartitionBy
-                        if !column.is_empty() && !self.draft.partition_by.contains(&column) =>
+                        if !column.is_empty() && !draft.partition_by.contains(&column) =>
                     {
-                        self.draft.partition_by.push(column);
+                        draft.partition_by.push(column);
                     },
-                    // A committing target: the config zone handles its own
-                    // insert; only the staged origin cleanup applies here.
                     _ => {},
                 }
             },
             WindowEditorMsg::SetOp(op) => {
-                self.draft.op = op;
-
-                // Keep the frame coherent as the op changes - an op that
-                // does not accept the current frame kind coerces to its
-                // first declared one (the dropdown omits the rest).
-                if let Some(declared) =
-                    op_spec(&ctx.props().metadata, &self.draft.source, &self.draft.op)
+                draft.op = op;
+                if let Some(declared) = op_spec(&metadata, &draft.source, &draft.op)
                     && !declared.frames.is_empty()
                     && !declared
                         .frames
                         .iter()
-                        .any(|x| x == frame_name(&self.draft.frame_type))
+                        .any(|x| x == frame_name(&draft.frame_type))
                     && let Some(first) = declared.frames.first()
                 {
-                    self.draft.frame_type = frame_label(first).to_string();
+                    draft.frame_type = frame_label(first).to_string();
                 }
             },
-            WindowEditorMsg::ClearSource => self.draft.source = String::default(),
-            WindowEditorMsg::ClearOrderBy => self.draft.order_by = String::default(),
-            WindowEditorMsg::ToggleOrderDir => self.draft.order_desc = !self.draft.order_desc,
-            WindowEditorMsg::RemovePartition(idx) => {
-                if idx < self.draft.partition_by.len() {
-                    self.draft.partition_by.remove(idx);
+            WindowEditorMsg::ClearSource => draft.source = String::default(),
+            WindowEditorMsg::ClearOrderBy => draft.order_by = String::default(),
+            WindowEditorMsg::ToggleOrderDir => draft.order_desc = !draft.order_desc,
+            WindowEditorMsg::RemovePartition(index) => {
+                if index < draft.partition_by.len() {
+                    draft.partition_by.remove(index);
                 }
             },
-            WindowEditorMsg::SetFrameType(x) => self.draft.frame_type = x,
+            WindowEditorMsg::SetFrameType(x) => draft.frame_type = x,
             WindowEditorMsg::SetFrameRows(x) => {
-                self.draft.frame_rows = if x.is_finite() && x >= 0.0 {
+                draft.frame_rows = if x.is_finite() && x >= 0.0 {
                     x as u32
                 } else {
                     1
                 };
             },
             WindowEditorMsg::SetFrameRange(x) => {
-                self.draft.frame_range = if x.is_finite() && x > 0.0 { x } else { 1.0 };
+                draft.frame_range = if x.is_finite() && x > 0.0 { x } else { 1.0 };
             },
             WindowEditorMsg::SetOffset(x) => {
-                self.draft.offset = if x.is_finite() && x >= 0.0 {
+                draft.offset = if x.is_finite() && x >= 0.0 {
                     x as u32
                 } else {
                     1
                 };
             },
             WindowEditorMsg::SetAlpha(x) => {
-                self.draft.alpha = if x.is_finite() && x > 0.0 && x <= 1.0 {
+                draft.alpha = if x.is_finite() && x > 0.0 && x <= 1.0 {
                     x
                 } else {
                     1.0
                 };
             },
+            WindowEditorMsg::Reset(initial) => {
+                draft = initial
+                    .as_ref()
+                    .map(WindowDraft::from_spec)
+                    .unwrap_or_else(WindowDraft::new_default);
+            },
         }
 
-        self.emit(ctx);
-        true
+        let error = match draft.validate(&metadata) {
+            Ok(spec) => {
+                (self.on_change)(Some(spec));
+                None
+            },
+            Err(message) => {
+                (self.on_change)(None);
+                Some(message)
+            },
+        };
+
+        Model {
+            draft,
+            error,
+            drag: self.drag(),
+        }
+    }
+}
+
+/// The editor's model, and where its messages are sent.
+#[derive(Clone)]
+struct Editor {
+    model: Store<Model>,
+    link: Dispatch<WindowEditorMsg>,
+    presentation: Presentation,
+    session: Dyn<Session>,
+}
+
+impl Editor {
+    fn metadata(&self) -> SessionMetadataRc {
+        self.session.get().store().metadata()
     }
 
-    fn view(&self, ctx: &Context<Self>) -> Html {
-        let declared = op_spec(&ctx.props().metadata, &self.draft.source, &self.draft.op);
-
-        // The op selector renders the FEATURE-DECLARED window aggregates
-        // for the source column's type, in the server's declared order -
-        // capability and type-validity both come from the data model
-        // (`GetFeaturesResp::window_aggregates`), not a hardcoded list.
-        let ops: Rc<Vec<SelectItem<String>>> = Rc::new(
-            ctx.props()
-                .metadata
-                .get_column_table_type(&self.draft.source)
-                .and_then(|ty| {
-                    ctx.props()
-                        .metadata
-                        .get_features()
-                        .map(|x| x.get_window_aggregates(ty))
-                })
-                .unwrap_or_default()
-                .into_iter()
-                .map(|x| SelectItem::Option(x.name.clone()))
-                .collect(),
-        );
-
-        // Number inputs report `value_as_number` (`NaN` for empty/garbage),
-        // the Style tab `NumberField` idiom - the handlers reset invalid
-        // values to the default.
-        let on_number_input = |f: fn(f64) -> WindowEditorMsg| {
-            ctx.link().callback(move |event: InputEvent| {
-                let value = event
-                    .target()
-                    .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
-                    .map(|x| x.value_as_number())
-                    .unwrap_or(f64::NAN);
-                f(value)
-            })
-        };
-
-        // Frame type as a dropdown; like the op selector, invalid choices
-        // are omitted rather than disabled - the declared `frames` are the
-        // menu, and `SetOp` already coerces the draft into them.
-        let frame_types: Rc<Vec<SelectItem<String>>> = Rc::new(
-            declared
-                .as_ref()
-                .map(|x| x.frames.clone())
-                .unwrap_or_default()
-                .iter()
-                .map(|x| SelectItem::Option(frame_label(x).to_string()))
-                .collect(),
-        );
-
-        // Slots take true `Table` columns ONLY - expression aliases and
-        // other window columns would create dependency cycles (and force
-        // delete-blocking). They join every slot's `exclude` set (removing
-        // them from the autocomplete dropdowns), the drop handler rejects
-        // them, and an invalid hover shows the X overlay below.
-        let non_table: HashSet<String> = ctx
-            .props()
-            .metadata
+    /// The columns which are expressions or windows, which slots reject.
+    fn non_table(&self) -> HashSet<String> {
+        let metadata = self.metadata();
+        metadata
             .get_expression_columns()
-            .chain(ctx.props().metadata.get_window_columns())
+            .chain(metadata.get_window_columns())
             .cloned()
-            .collect();
+            .collect()
+    }
 
-        let is_invalid_drag = |target: DragTarget| {
-            ctx.props()
-                .presentation
-                .is_dragover(target)
-                .map(|(_, col)| non_table.contains(&col))
-                .unwrap_or_default()
-        };
+    fn exclude(
+        &self,
+        used: impl Fn(&WindowDraft) -> Vec<String> + 'static,
+    ) -> Dyn<HashSet<String>> {
+        let editor = self.clone();
+        Dyn::new(move || {
+            used(&editor.model.draft())
+                .into_iter()
+                .chain(editor.non_table())
+                .collect()
+        })
+    }
 
-        // The op selector renders in the source pill's aggregate-selector
-        // space - the ONLY place a window op control exists in the UI.
-        let source_exclude: HashSet<String> = std::iter::once(self.draft.source.clone())
-            .chain(non_table.iter().cloned())
-            .collect();
+    fn invalid(&self, slot: fn(&Drag) -> &Option<(usize, String)>) -> Dyn<bool> {
+        let editor = self.clone();
+        Dyn::new(move || {
+            slot(&editor.model.drag())
+                .as_ref()
+                .is_some_and(|(_, column)| editor.non_table().contains(column))
+        })
+    }
 
-        let source_list = html! {
-            <DragDropList<WindowEditor, WindowSlotColumn>
+    fn column_icon(&self, column: String) -> Dyn<String> {
+        let editor = self.clone();
+        Dyn::new(move || {
+            icon_name(
+                editor
+                    .metadata()
+                    .get_column_table_type(&column)
+                    .map_or(TypeIconType::Untyped, TypeIconType::Type),
+            )
+        })
+    }
+
+    fn declared(&self) -> Option<perspective_client::proto::WindowAggregateArgs> {
+        let draft = self.model.draft();
+        op_spec(&self.metadata(), &draft.source, &draft.op)
+    }
+
+    /// The window aggregates the server declares for the source column.
+    fn ops(&self) -> Vec<String> {
+        let draft = self.model.draft();
+        let metadata = self.metadata();
+        metadata
+            .get_column_table_type(&draft.source)
+            .and_then(|ty| metadata.get_features().map(|x| x.get_window_aggregates(ty)))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|x| x.name)
+            .collect()
+    }
+}
+
+fn entries(values: Vec<String>) -> Rc<Vec<SelectEntry>> {
+    Rc::new(values.into_iter().map(SelectEntry::Option).collect())
+}
+
+/// The source slot's pill, which holds the only window `op` control.
+fn source_pill(editor: &Editor, column: String) -> View {
+    let ops = editor.clone();
+    let selected = editor.model.clone();
+    let set = editor.clone();
+    let on_select: Rc<dyn Fn(usize)> = Rc::new(move |index| {
+        if let Some(op) = untracked(|| set.ops().get(index).cloned()) {
+            set.link.send(WindowEditorMsg::SetOp(op));
+        }
+    });
+
+    let aggregate: Rc<dyn Fn() -> View> = Rc::new(move || {
+        let ops = ops.clone();
+        let selected = selected.clone();
+        html! {
+            <div class="aggregate-selector-wrapper">
+                <Select
+                    wrapper_class="aggregate-selector"
+                    entries={move || entries(ops.ops())}
+                    selected={move || selected.draft().op}
+                    on_select={on_select.clone()}
+                />
+            </div>
+        }
+    });
+
+    slot_pill(
+        editor,
+        column,
+        DragTarget::WindowSource,
+        Some(aggregate),
+        None,
+    )
+}
+
+/// The order slot's pill, whose sort direction toggle edits the draft only.
+fn order_pill(editor: &Editor, column: String) -> View {
+    let toggle = editor.clone();
+    let trailing: Rc<dyn Fn() -> View> = Rc::new(move || {
+        let shown = toggle.model.clone();
+        let toggle = toggle.clone();
+        html! {
+            <span
+                onmousedown={
+                    move |event: MouseEvent| {
+                        if event.button() == 0 {
+                            toggle.link.send(WindowEditorMsg::ToggleOrderDir);
+                        }
+                    }
+                }
+                class={format!(
+                    "sort-icon {}",
+                    if shown.draft().order_desc {
+                        WindowSortDir::Desc
+                    } else {
+                        WindowSortDir::Asc
+                    }
+                )}
+            />
+        }
+    });
+
+    slot_pill(
+        editor,
+        column,
+        DragTarget::WindowOrderBy,
+        None,
+        Some(trailing),
+    )
+}
+
+/// A filled slot: a drag origin whose move clears the slot.
+fn slot_pill(
+    editor: &Editor,
+    column: String,
+    action: DragTarget,
+    aggregate: Option<Rc<dyn Fn() -> View>>,
+    trailing: Option<Rc<dyn Fn() -> View>>,
+) -> View {
+    let start: Rc<dyn Fn(web_sys::DragEvent)> =
+        Rc::new(drag_start(&editor.presentation, column.clone(), action));
+
+    let end: Rc<dyn Fn(web_sys::DragEvent)> = Rc::new(drag_end(&editor.presentation));
+    let icon = editor.column_icon(column.clone());
+    html! {
+        <div class="column-selector-column">
+            <ColumnRow
+                name={column}
+                col_type={icon}
+                aggregate?={aggregate.clone()}
+                trailing?={trailing.clone()}
+                wrapper_class={|| "column-selector-column-title".to_owned()}
+                on_drag_start={start.clone()}
+                on_drag_end={end.clone()}
+            />
+        </div>
+    }
+}
+
+fn filled(value: String) -> Vec<String> {
+    if value.is_empty() {
+        vec![]
+    } else {
+        vec![value]
+    }
+}
+
+/// A number input, whose handler receives `NaN` for empty or garbage text,
+/// and which shows the value held once the handler has run.
+fn number_input(
+    value: Dyn<String>,
+    step: Option<&'static str>,
+    max: Option<&'static str>,
+    apply: impl Fn(f64) + 'static,
+) -> View {
+    let apply = Rc::new(apply);
+    let held = value.clone();
+    html! {
+        <input
+            type="number"
+            step={step}
+            min={"0"}
+            max={max}
+            prop:value={value.get()}
+            oninput={
+                move |event: InputEvent| {
+                    let input = event
+                        .target()
+                        .and_then(|t| t.dyn_into::<HtmlInputElement>().ok());
+
+                    apply(
+                        input
+                            .as_ref()
+                            .map(|x| x.value_as_number())
+                            .unwrap_or(f64::NAN),
+                    );
+
+                    if let Some(input) = input {
+                        let held = untracked(|| held.get());
+                        if input.value() != held {
+                            input.set_value(&held);
+                        }
+                    }
+                }
+            }
+            class={"parameter"}
+        />
+    }
+}
+
+#[component]
+pub fn WindowEditor(
+    initial: Dyn<Option<WindowSpec>>,
+
+    on_change: Rc<dyn Fn(Option<WindowSpec>)>,
+    reset_count: Dyn<u8>,
+    presentation: Presentation,
+    session: Dyn<Session>,
+) -> View {
+    let scope = Scope::current();
+
+    let update = Update {
+        on_change,
+        presentation: presentation.clone(),
+        session: session.clone(),
+    };
+
+    let start = Model {
+        draft: WindowDraft::new_default(),
+        error: None,
+        drag: Drag::default(),
+    };
+
+    let (model, link) = reducer(&scope, start, move |model: &Model, msg, link| {
+        update.update(model, msg, link)
+    });
+
+    link.send(WindowEditorMsg::Reset(untracked(|| initial.get())));
+    let editor = Editor {
+        model,
+        link: link.clone(),
+        presentation: presentation.clone(),
+        session: session.clone(),
+    };
+
+    let sub = presentation.drop_received.add_listener({
+        let link = link.clone();
+        move |(column, target, effect, _index): (String, DragTarget, DragEffect, usize)| {
+            let staged_origin = match effect {
+                DragEffect::Move(origin) if origin.is_staged() => Some(origin),
+                _ => None,
+            };
+
+            if target.is_staged() || staged_origin.is_some() {
+                link.send(WindowEditorMsg::Drop(column, target, staged_origin));
+            }
+        }
+    });
+
+    scope.on_cleanup(move || drop(sub));
+    scope.effect({
+        let link = link.clone();
+        let seen = std::cell::RefCell::new(None);
+        move || {
+            let next = (initial.get(), reset_count.get());
+            if seen.borrow().as_ref() != Some(&next) {
+                let is_built = seen.replace(Some(next.clone())).is_some();
+                if is_built {
+                    let link = link.clone();
+                    after_commit(move || link.send(WindowEditorMsg::Reset(next.0)));
+                }
+            }
+        }
+    });
+
+    let column_dropdown = ColumnDropDownElement::new(untracked(|| session.get()));
+    let on_event: Rc<dyn Fn(DragListEvent)> = Rc::new(move |event| link.send(event.into()));
+
+    let metadata = Dyn::new({
+        let editor = editor.clone();
+        move || editor.metadata()
+    });
+
+    let source_row: Rc<dyn Fn(usize, String) -> View> = Rc::new({
+        let editor = editor.clone();
+        move |_, column| source_pill(&editor, column)
+    });
+
+    let order_row: Rc<dyn Fn(usize, String) -> View> = Rc::new({
+        let editor = editor.clone();
+        move |_, column| order_pill(&editor, column)
+    });
+
+    let partition_row: Rc<dyn Fn(usize, String) -> View> = Rc::new({
+        let presentation = presentation.clone();
+        move |_, column: String| {
+            html! {
+                <PivotColumn
+                    column={column}
+                    action={DragTarget::WindowPartitionBy}
+                    presentation={presentation.clone()}
+                    metadata={metadata.clone()}
+                />
+            }
+        }
+    });
+
+    let source_items = editor.model.clone();
+    let order_items = editor.model.clone();
+    let partition_items = editor.model.clone();
+    let source_drag = editor.model.clone();
+    let order_drag = editor.model.clone();
+    let partition_drag = editor.model.clone();
+    let source_exclude = editor.exclude(|x| vec![x.source.clone()]);
+    let order_exclude = editor.exclude(|x| vec![x.order_by.clone()]);
+    let partition_exclude = editor.exclude(|x| x.partition_by.clone());
+    let source_invalid = editor.invalid(|x| &x.source);
+    let order_invalid = editor.invalid(|x| &x.order_by);
+    let partition_invalid = editor.invalid(|x| &x.partition_by);
+
+    html! {
+        <div id="window-editor-slots">
+            <DragDropList
                 name="window-source"
                 target={DragTarget::WindowSource}
-                parent={ctx.link().clone()}
-                presentation={ctx.props().presentation.clone()}
-                column_dropdown={self.column_dropdown.clone()}
+                presentation={presentation.clone()}
+                column_dropdown={column_dropdown.clone()}
                 exclude={source_exclude}
-                is_dragover={ctx.props().presentation.is_dragover(DragTarget::WindowSource)}
-                is_invalid={is_invalid_drag(DragTarget::WindowSource)}
-                single_slot=true
-            >
-                { for (!self.draft.source.is_empty()).then(|| yew::html_nested! {
-                        <WindowSlotColumn
-                            column={self.draft.source.clone()}
-                            column_type={ctx.props().metadata.get_column_table_type(&self.draft.source)}
-                            action={DragTarget::WindowSource}
-                            presentation={ctx.props().presentation.clone()}
-                            aggregate={html! {
-                                <div class="aggregate-selector-wrapper">
-                                    <Select<String>
-                                        wrapper_class="aggregate-selector"
-                                        values={ops.clone()}
-                                        selected={self.draft.op.clone()}
-                                        on_select={ctx.link().callback(WindowEditorMsg::SetOp)}
-                                    />
-                                </div>
-                            }}
-                        />
-                    }) }
-            </DragDropList<WindowEditor, WindowSlotColumn>>
-        };
-
-        let order_exclude: HashSet<String> = std::iter::once(self.draft.order_by.clone())
-            .chain(non_table.iter().cloned())
-            .collect();
-        let order_list = html! {
-            <DragDropList<WindowEditor, WindowSlotColumn>
+                items={move || filled(source_items.draft().source)}
+                row={source_row.clone()}
+                on_event={on_event.clone()}
+                is_dragover={move || source_drag.drag().source}
+                is_invalid={source_invalid}
+                single_slot={true}
+            />
+            <DragDropList
                 name="window-order-by"
                 target={DragTarget::WindowOrderBy}
-                parent={ctx.link().clone()}
-                presentation={ctx.props().presentation.clone()}
-                column_dropdown={self.column_dropdown.clone()}
+                presentation={presentation.clone()}
+                column_dropdown={column_dropdown.clone()}
                 exclude={order_exclude}
-                is_dragover={ctx.props().presentation.is_dragover(DragTarget::WindowOrderBy)}
-                is_invalid={is_invalid_drag(DragTarget::WindowOrderBy)}
-                single_slot=true
-            >
-                { for (!self.draft.order_by.is_empty()).then(|| {
-                        // The sort pill's direction affordance, staged: the
-                        // toggle mutates the draft only, committed by Save.
-                        let dir = if self.draft.order_desc {
-                            WindowSortDir::Desc
-                        } else {
-                            WindowSortDir::Asc
-                        };
-
-                        let onmousedown = left_click(
-                            ctx.link()
-                                .callback(|_: MouseEvent| WindowEditorMsg::ToggleOrderDir),
-                        );
-
-                        yew::html_nested! {
-                            <WindowSlotColumn
-                                column={self.draft.order_by.clone()}
-                                column_type={ctx.props().metadata.get_column_table_type(&self.draft.order_by)}
-                                action={DragTarget::WindowOrderBy}
-                                presentation={ctx.props().presentation.clone()}
-                                trailing={html! {
-                                    <span
-                                        class={format!("sort-icon {}", dir)}
-                                        {onmousedown}
-                                    />
-                                }}
-                            />
-                        }
-                    }) }
-            </DragDropList<WindowEditor, WindowSlotColumn>>
-        };
-
-        let partition_exclude: HashSet<String> = self
-            .draft
-            .partition_by
-            .iter()
-            .cloned()
-            .chain(non_table.iter().cloned())
-            .collect();
-        let partition_list = html! {
-            <DragDropList<WindowEditor, PivotColumn>
+                items={move || filled(order_items.draft().order_by)}
+                row={order_row.clone()}
+                on_event={on_event.clone()}
+                is_dragover={move || order_drag.drag().order_by}
+                is_invalid={order_invalid}
+                single_slot={true}
+            />
+            <DragDropList
                 name="window-partition-by"
                 target={DragTarget::WindowPartitionBy}
-                parent={ctx.link().clone()}
-                presentation={ctx.props().presentation.clone()}
-                column_dropdown={self.column_dropdown.clone()}
+                presentation={presentation}
+                column_dropdown={column_dropdown.clone()}
                 exclude={partition_exclude}
-                is_dragover={ctx.props().presentation.is_dragover(DragTarget::WindowPartitionBy)}
-                is_invalid={is_invalid_drag(DragTarget::WindowPartitionBy)}
-            >
-                { for self.draft.partition_by.iter().map(|col| yew::html_nested! {
-                        <PivotColumn
-                            column={col.clone()}
-                            column_type={ctx.props().metadata.get_column_table_type(col)}
-                            action={DragTarget::WindowPartitionBy}
-                            presentation={ctx.props().presentation.clone()}
-                        />
-                    }) }
-            </DragDropList<WindowEditor, PivotColumn>>
-        };
+                items={move || partition_items.draft().partition_by}
+                row={partition_row.clone()}
+                on_event={on_event.clone()}
+                is_dragover={move || partition_drag.drag().partition_by}
+                is_invalid={partition_invalid}
+            />
+        </div>
+        {..parameters(&editor)}
+        <ColumnDropDownPortal element={column_dropdown} />
+    }
+}
 
-        let show_frame = declared
-            .as_ref()
-            .map(|x| !x.frames.is_empty())
-            .unwrap_or_default();
-        let show_offset = declared.as_ref().map(|x| x.offset).unwrap_or_default();
-        let show_alpha = declared.as_ref().map(|x| x.alpha).unwrap_or_default();
+/// The frame, offset and alpha controls the op declares.
+fn parameters(editor: &Editor) -> View {
+    let show_frame = {
+        let editor = editor.clone();
+        move || editor.declared().is_some_and(|x| !x.frames.is_empty())
+    };
 
-        html! {
-            <>
-                <div id="window-editor-slots">{ source_list }{ order_list }{ partition_list }</div>
-                <div id="window-editor-container">
-                    if show_frame {
-                        <div class="column-style-label"><IntlLabel name="window-frame" /></div>
-                        <div class="row">
-                            <Select<String>
-                                id="window-frame-type"
-                                values={frame_types}
-                                selected={self.draft.frame_type.clone()}
-                                on_select={ctx.link().callback(WindowEditorMsg::SetFrameType)}
-                            />
-                        </div>
-                        if self.draft.frame_type == "Rows" {
-                            <div class="row">
-                                <input
-                                    type="number"
-                                    class="parameter"
-                                    min="0"
-                                    value={self.draft.frame_rows.to_string()}
-                                    oninput={on_number_input(WindowEditorMsg::SetFrameRows)}
-                                />
-                            </div>
-                        }
-                        if self.draft.frame_type == "Range" {
-                            <div class="row">
-                                <input
-                                    type="number"
-                                    class="parameter"
-                                    min="0"
-                                    value={self.draft.frame_range.to_string()}
-                                    oninput={on_number_input(WindowEditorMsg::SetFrameRange)}
-                                />
-                            </div>
-                        }
-                    }
-                    if show_offset {
-                        <div class="column-style-label">
-                            <IntlLabel name="window-offset" class="indent" />
-                        </div>
-                        <div class="row">
-                            <input
-                                type="number"
-                                class="parameter"
-                                min="0"
-                                value={self.draft.offset.to_string()}
-                                oninput={on_number_input(WindowEditorMsg::SetOffset)}
-                            />
-                        </div>
-                    }
-                    if show_alpha {
-                        <div class="column-style-label">
-                            <IntlLabel name="window-alpha" class="indent" />
-                        </div>
-                        <div class="row">
-                            <input
-                                type="number"
-                                class="parameter"
-                                step="0.05"
-                                min="0"
-                                max="1"
-                                value={self.draft.alpha.to_string()}
-                                oninput={on_number_input(WindowEditorMsg::SetAlpha)}
-                            />
-                        </div>
-                    }
-                    if let Some(error) = &self.error {
-                        <div class="row window-editor-error">{ error.clone() }</div>
-                    }
+    let show_offset = {
+        let editor = editor.clone();
+        move || editor.declared().is_some_and(|x| x.offset)
+    };
+
+    let show_alpha = {
+        let editor = editor.clone();
+        move || editor.declared().is_some_and(|x| x.alpha)
+    };
+
+    let error = editor.model.clone();
+    let shown_error = editor.model.clone();
+    let editor = editor.clone();
+    html! {
+        <div id="window-editor-container">
+            if show_frame() {
+                {..frame_controls(&editor)}
+            }
+            if show_offset() {
+                <div class="column-style-label">
+                    <IntlLabel name={"window-offset".to_owned()} class="indent" />
                 </div>
-                <ColumnDropDownPortal element={self.column_dropdown.clone()} />
-            </>
+                <div class="row">
+                    {..{
+                        let shown = editor.model.clone();
+                        let set = editor.clone();
+                        number_input(
+                            Dyn::new(move || shown.draft().offset.to_string()),
+                            None,
+                            None,
+                            move |x| set.link.send(WindowEditorMsg::SetOffset(x)),
+                        )
+                    }}
+                </div>
+            }
+            if show_alpha() {
+                <div class="column-style-label">
+                    <IntlLabel name={"window-alpha".to_owned()} class="indent" />
+                </div>
+                <div class="row">
+                    {..{
+                        let shown = editor.model.clone();
+                        let set = editor.clone();
+                        number_input(
+                            Dyn::new(move || shown.draft().alpha.to_string()),
+                            Some("0.05"),
+                            Some("1"),
+                            move |x| set.link.send(WindowEditorMsg::SetAlpha(x)),
+                        )
+                    }}
+                </div>
+            }
+            if error.error().is_some() {
+                <div class="row window-editor-error">{ shown_error.error() }</div>
+            }
+        </div>
+    }
+}
+
+fn frame_controls(editor: &Editor) -> View {
+    let frames = {
+        let editor = editor.clone();
+        Rc::new(move || {
+            editor
+                .declared()
+                .map(|x| x.frames)
+                .unwrap_or_default()
+                .iter()
+                .map(|x| frame_label(x).to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+
+    let options = frames.clone();
+    let on_select: Rc<dyn Fn(usize)> = Rc::new({
+        let editor = editor.clone();
+        move |index| {
+            if let Some(frame) = untracked(|| frames().get(index).cloned()) {
+                editor.link.send(WindowEditorMsg::SetFrameType(frame));
+            }
+        }
+    });
+
+    let selected = editor.model.clone();
+    let kind = editor.model.clone();
+    let editor = editor.clone();
+    html! {
+        <div class="column-style-label">
+            <IntlLabel name={"window-frame".to_owned()} />
+        </div>
+        <div class="row">
+            <Select
+                id={"window-frame-type"}
+                entries={move || entries(options())}
+                selected={move || selected.draft().frame_type}
+                on_select={on_select.clone()}
+            />
+        </div>
+        if kind.draft().frame_type == "Rows" {
+            <div class="row">
+                {..{
+                    let shown = editor.model.clone();
+                    let set = editor.clone();
+                    number_input(
+                        Dyn::new(move || shown.draft().frame_rows.to_string()),
+                        None,
+                        None,
+                        move |x| set.link.send(WindowEditorMsg::SetFrameRows(x)),
+                    )
+                }}
+            </div>
+        }
+        if kind.draft().frame_type == "Range" {
+            <div class="row">
+                {..{
+                    let shown = editor.model.clone();
+                    let set = editor.clone();
+                    number_input(
+                        Dyn::new(move || shown.draft().frame_range.to_string()),
+                        None,
+                        None,
+                        move |x| set.link.send(WindowEditorMsg::SetFrameRange(x)),
+                    )
+                }}
+            </div>
         }
     }
 }
