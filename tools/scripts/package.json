@@ -17,7 +17,6 @@
         "auto-changelog": "catalog:",
         "fs-extra": "catalog:",
         "inquirer": "catalog:",
-        "glob-gitignore": "catalog:",
         "octokit": "catalog:",
         "typescript": "catalog:",
         "tsx": "catalog:",

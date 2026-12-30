@@ -17,58 +17,35 @@ import { transform as transformCss } from "lightningcss";
 import { execSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 
-import { GlslMinify as AstGlslMinify } from "webpack-glsl-minify/build/minify.js";
-
 /**
- * Pull every identifier the JS code might resolve by string out of the
- * unminified shader source so we can hand them to the AST minifier's
- * `nomangle` list. `preserveUniforms: true` already covers `uniform`
- * declarations, and the minifier auto-preserves `varying` / `in` /
- * `out` names. The one category the minifier won't infer is the
- * GLSL ES 1.00 `attribute` declaration in vertex shaders — those are
- * the names `getAttribLocation` queries, so we surface them here.
+ * Strip comments and insignificant whitespace from GLSL. Preprocessor
+ * directives keep their own line, and whitespace around `+` and `-` is
+ * kept so that e.g. `a - -b` does not become `a--b`.
  */
-function extractPreservedNames(src) {
-    const names = new Set();
-    const attrRe =
-        /\battribute\s+(?:highp\s+|mediump\s+|lowp\s+)?\S+\s+([a-zA-Z_][\w]*)/g;
-    let m;
-    while ((m = attrRe.exec(src))) {
-        names.add(m[1]);
-    }
-    return [...names];
+function minifyGlsl(src) {
+    return src
+        .replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, " ")
+        .split(/^[ \t]*(#(?:.*\\\r?\n)*.*)$/m)
+        .map((x, i) =>
+            i % 2 === 1
+                ? `\n${x.trim()}\n`
+                : x
+                      .replace(/\s+/g, " ")
+                      .replace(/ ?([{}()[\],;:?=*/<>&|!]) ?/g, "$1")
+                      .trim(),
+        )
+        .join("")
+        .replace(/\n+/g, "\n")
+        .trimStart();
 }
 
-// AST-based GLSL minifier. Mangles function locals and non-`main`
-// function names; preserves uniforms, attributes, varyings, and `gl_*`
-// built-ins (the chart impls resolve those by string via
-// `getUniformLocation` / `getAttribLocation`). Saves ~7% of the
-// bundled shader payload over the prior regex pass, and parses
-// `#`-directives natively so the previous newline-preservation hack
-// is no longer needed.
 const GlslMinify = () => ({
     name: "glsl-minify",
     setup(build) {
         build.onLoad({ filter: /\.glsl$/ }, async (args) => {
             const src = await fs.readFile(args.path, "utf8");
-            if (process.env.PSP_DEBUG) {
-                return { contents: src, loader: "text" };
-            }
-            const minifier = new AstGlslMinify(
-                {
-                    preserveDefines: true,
-                    preserveUniforms: true,
-                    preserveVariables: false,
-                    nomangle: extractPreservedNames(src),
-                    output: "source",
-                    esModule: false,
-                    stripVersion: false,
-                },
-                undefined,
-                undefined,
-            );
-            const { sourceCode } = await minifier.execute(src);
-            return { contents: sourceCode, loader: "text" };
+            const contents = process.env.PSP_DEBUG ? src : minifyGlsl(src);
+            return { contents, loader: "text" };
         });
     },
 });

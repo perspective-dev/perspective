@@ -30,25 +30,10 @@ allowBuilds:
     microtime: true
 
 overrides:
-    "@perspective-dev/client@4.0.0>@perspective-dev/server": "4.0.0"
-    "@perspective-dev/client@4.1.0>@perspective-dev/server": "4.1.0"
-    "@perspective-dev/client@4.2.0>@perspective-dev/server": "4.2.0"
-    "@perspective-dev/client@4.3.0>@perspective-dev/server": "4.3.0"
-    "@perspective-dev/client@4.4.0>@perspective-dev/server": "4.4.0"
     "@perspective-dev/client@4.5.0>@perspective-dev/server": "4.5.0"
-    "@perspective-dev/client@5.0.0>@perspective-dev/server": "5.0.0"
-    "@perspective-dev/client@5.1.0>@perspective-dev/server": "5.1.0"
-    "@perspective-dev/client@5.2.0>@perspective-dev/server": "5.2.0"
-    "@perspective-dev/client@5.3.0>@perspective-dev/server": "5.3.0"
-    "@perspective-dev/client@5.4.0>@perspective-dev/server": "5.4.0"
-    "@perspective-dev/client@5.5.0>@perspective-dev/server": "5.5.0"
-    "@perspective-dev/client@5.6.0>@perspective-dev/server": "5.6.0"
-    "@perspective-dev/client@5.7.0>@perspective-dev/server": "5.7.0"
-    "@perspective-dev/client@5.8.0>@perspective-dev/server": "5.8.0"
-    "@perspective-dev/client@5.9.0>@perspective-dev/server": "5.9.0"
     "apache-arrow>@types/node": "catalog:"
     "domutils": "^4.1.0"
-    "renderkid>css-select": "^7.0.0"
+    "typedoc>minimatch": "6.2.3"
     "vite": "catalog:"
 
 catalog:
@@ -99,13 +84,11 @@ catalog:
     "css-loader": ">=7 <8"
     "dotenv": ^18.0.10
     "esbuild": ^0.28.2
-    "eslint": ^10.15.0
+    "eslint": ^10.17.0
     "express-ws": ">=5 <6"
     "express": ">=5 <6"
     "fs-extra": ">=11 <12"
-    "glob-gitignore": "^1.0.15"
     "gradient-parser": ">=1 <2"
-    "html-webpack-plugin": ">=5 <6"
     "http-server": "^14.1.1"
     "husky": ^9.1.7
     "inquirer": ^14.3.1
@@ -115,17 +98,16 @@ catalog:
     "microtime": ^4.0.1
     "mkdirp": "^0.5.6"
     "moment": "^2.30.1"
-    "npm-run-all": "^4.1.5"
     "octokit": ^5.0.5
     "playwright-core": "=1.62.0"
-    "prettier": ^3.10.1
+    "prettier": ^3.10.3
     "pyright": ~1.1.414
     "style-loader": ">=4 < 5"
     "superstore-arrow": "3.2.0"
     "tar": "^8.0.2"
-    "tsx": ^4.23.15
+    "tsx": ^4.23.18
     "typedoc": "^0.28.7"
-    "typescript-eslint": ^8.74.0
+    "typescript-eslint": ^8.79.0
     "typescript": ~6.0.3
     "vite": "=8.3.8"
     "web-worker": 1.4.1
