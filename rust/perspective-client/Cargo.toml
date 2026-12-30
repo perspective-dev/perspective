@@ -12,7 +12,7 @@
 
 [package]
 name = "perspective-client"
-version = "5.13.1"
+version = "5.14.0"
 authors = ["Andrew Stein <steinlink@gmail.com>"]
 edition = "2024"
 rust-version = "1.101"
@@ -88,4 +88,3 @@ tracing = { version = "0.1.36" }
 version = "0.14.1"
 default-features = false
 features = ["derive", "std"]
-

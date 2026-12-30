@@ -18,7 +18,6 @@ import type {
     ColumnType,
     SortDir,
     ViewWindow,
-    ViewConfigUpdate,
     Scalar,
 } from "@perspective-dev/client";
 

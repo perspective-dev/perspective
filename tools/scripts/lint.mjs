@@ -18,7 +18,7 @@ import "zx/globals";
 
 export async function lint_js(is_fix = false) {
     const eslint_flags = is_fix ? ["--fix"] : [];
-    await $`eslint ${eslint_flags} .`.verbose();
+    await $`eslint --max-warnings 0 ${eslint_flags} .`.verbose();
 
     const prettier_flags = is_fix ? "--write" : "--check";
     await $`prettier ${prettier_flags} \

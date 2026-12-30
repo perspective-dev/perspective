@@ -12,7 +12,7 @@
 
 [package]
 name = "perspective-ui"
-version = "5.13.1"
+version = "5.14.0"
 authors = ["Andrew Stein <steinlink@gmail.com>"]
 edition = "2024"
 description = "A small reactive UI framework for Rust and WebAssembly, with compiled templates and field-level change tracking"
@@ -47,7 +47,7 @@ default = []
 group-per-binding = ["perspective-ui-macro/group-per-binding"]
 
 [dependencies]
-perspective-ui-macro = { version = "~5.13.1", path = "../perspective-ui-macro" }
+perspective-ui-macro = { version = "~5.14.0", path = "../perspective-ui-macro" }
 futures = "0.3.31"
 wasm-bindgen = "0.2.108"
 

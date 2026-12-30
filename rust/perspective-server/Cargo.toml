@@ -12,7 +12,7 @@
 
 [package]
 name = "perspective-server"
-version = "5.13.1"
+version = "5.14.0"
 authors = ["Andrew Stein <steinlink@gmail.com>"]
 edition = "2024"
 description = "Streaming query engine for Perspective: incremental pivots, aggregates and joins over large, real-time datasets."
@@ -47,7 +47,7 @@ shlex = "1.3.0"
 protoc-bin-vendored = "=3.3.0"
 
 [dependencies]
-perspective-client = { version = "~5.13.1" }
+perspective-client = { version = "~5.14.0" }
 
 # Convenient way to crawl the C++ static archive path
 link-cplusplus = "1.0.12"

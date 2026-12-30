@@ -12,7 +12,7 @@
 
 [package]
 name = "perspective-ui-macro"
-version = "5.13.1"
+version = "5.14.0"
 authors = ["Andrew Stein <steinlink@gmail.com>"]
 edition = "2024"
 description = "Procedural macros for the `perspective-ui` framework."

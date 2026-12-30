@@ -1,3 +1,26 @@
+# [v5.14.0](https://github.com/perspective-dev/perspective/releases/tag/v5.14.0)
+
+_30 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.13.1...v5.14.0))
+
+**Breaking**
+
+- New React widget [#3334](https://github.com/perspective-dev/perspective/pull/3334)
+- Update `@perspective-dev/anywidget` to newest `&lt;perspective-viewer&gt;` API [#3327](https://github.com/perspective-dev/perspective/pull/3327)
+
+Features
+
+- Move preamble and tools to docs corpus [#3331](https://github.com/perspective-dev/perspective/pull/3331)
+- Add custom tools to `&lt;perspective-viewer&gt;`'s agent [#3324](https://github.com/perspective-dev/perspective/pull/3324)
+- Python types [#3323](https://github.com/perspective-dev/perspective/pull/3323)
+
+Misc
+
+- Add `perspective-ui` [#3336](https://github.com/perspective-dev/perspective/pull/3336)
+- Bump dependencies [#3335](https://github.com/perspective-dev/perspective/pull/3335)
+- Group GitHub Actions updates monthly with Dependabot [#3330](https://github.com/perspective-dev/perspective/pull/3330)
+- Update and pin the build and release actions [#3329](https://github.com/perspective-dev/perspective/pull/3329)
+- Set permissions for publishing release assets [#3328](https://github.com/perspective-dev/perspective/pull/3328)
+
 # [v5.13.1](https://github.com/perspective-dev/perspective/releases/tag/v5.13.1)
 
 _16 December 2026_ ([Full changelog](https://github.com/perspective-dev/perspective/compare/v5.13.0...v5.13.1))
