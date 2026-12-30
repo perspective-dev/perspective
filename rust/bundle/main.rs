@@ -16,8 +16,8 @@ use std::process::{Command, exit};
 
 use wasm_bindgen_cli_support::{Bindgen, EncodeInto};
 
-const USAGE: &str =
-    "Usage: bundle <ARTIFACT> [-r | --release | --fast] [--features <FEATURES>] [--no-tracing]";
+const USAGE: &str = "Usage: bundle <ARTIFACT> [-r | --release | --fast] [--features <FEATURES>] \
+                     [--no-tracing] [--example-of <PACKAGE>]";
 
 /// Command line arguments for the `bundle` tool.
 #[derive(Default)]
@@ -37,6 +37,10 @@ struct BundleArgs {
     /// Omit the `tracing/release_max_level_warn` feature, for crates which do
     /// not depend on `tracing`.
     no_tracing: bool,
+
+    /// The package the artifact is an example of, when it is not a package's
+    /// library.
+    example_of: Option<String>,
 }
 
 impl BundleArgs {
@@ -63,6 +67,9 @@ impl BundleArgs {
                 "--no-tracing" => parsed.no_tracing = true,
                 "--features" => {
                     parsed.features = Some(args.next().ok_or("`--features` requires a value")?)
+                },
+                "--example-of" => {
+                    parsed.example_of = Some(args.next().ok_or("`--example-of` requires a value")?)
                 },
                 flag if flag.starts_with('-') => match flag.strip_prefix("--features=") {
                     Some(features) => parsed.features = Some(features.to_owned()),
@@ -114,7 +121,13 @@ impl Profile {
 /// defined in the `/.cargo/config.toml` because they would define this build
 /// script's parameters also, and there is no way to reset e.g. the `target`
 /// field to the host platform.
-fn build(pkg: Option<&str>, profile: Profile, features: Vec<String>, tracing: bool) {
+fn build(
+    pkg: Option<&str>,
+    example: Option<&str>,
+    profile: Profile,
+    features: Vec<String>,
+    tracing: bool,
+) {
     let features = if tracing {
         format!("tracing/release_max_level_warn,{}", features.join(","))
     } else {
@@ -134,7 +147,6 @@ fn build(pkg: Option<&str>, profile: Profile, features: Vec<String>, tracing: bo
     let mut cmd = Command::new("cargo");
     cmd.env("RUSTFLAGS", rustflags)
         .args(["build"])
-        .args(["--lib"])
         .args(["--features", &features])
         .args(["--target", "wasm32-unknown-unknown"])
         .args(["-Z", "build-std=std,panic_abort"])
@@ -143,6 +155,11 @@ fn build(pkg: Option<&str>, profile: Profile, features: Vec<String>, tracing: bo
     if let Some(pkg) = pkg {
         cmd.args(["-p", pkg]);
     }
+
+    match example {
+        Some(example) => cmd.args(["--example", example]),
+        None => cmd.args(["--lib"]),
+    };
 
     cmd.execute()
 }
@@ -171,11 +188,16 @@ fn target_dir() -> PathBuf {
 }
 
 /// Generate the `wasm-bindgen` JavaScript and WASM bindings.
-fn bindgen(outdir: &Path, artifact: &str, profile: Profile) {
-    let input = target_dir()
+fn bindgen(outdir: &Path, artifact: &str, is_example: bool, profile: Profile) {
+    let mut input = target_dir()
         .join("wasm32-unknown-unknown")
-        .join(profile.dir())
-        .join(format!("{artifact}.wasm"));
+        .join(profile.dir());
+
+    if is_example {
+        input.push("examples");
+    }
+
+    input.push(format!("{artifact}.wasm"));
 
     // `reference_types` is deprecated but the internal detection
     // mechanism that replaces it fails silently with perspective's
@@ -296,7 +318,12 @@ fn main() {
         _ => Profile::Dev,
     };
 
-    let package = args.artifact.clone().replace('_', "-");
+    let example = args.example_of.is_some().then(|| args.artifact.clone());
+    let package = args
+        .example_of
+        .clone()
+        .unwrap_or_else(|| args.artifact.replace('_', "-"));
+
     let outpath = &Path::new(outdir).join(format!(
         "{}.wasm",
         args.artifact.replace("-js", "").replace('_', "-")
@@ -309,8 +336,15 @@ fn main() {
         .map(|x| x.to_string())
         .collect();
 
-    build(Some(package.as_str()), profile, features, !args.no_tracing);
-    bindgen(outdir, args.artifact.as_str(), profile);
+    build(
+        Some(package.as_str()),
+        example.as_deref(),
+        profile,
+        features,
+        !args.no_tracing,
+    );
+
+    bindgen(outdir, args.artifact.as_str(), example.is_some(), profile);
     opt(outpath, profile);
 }
 

@@ -21,7 +21,6 @@ default-members = [
     "rust/perspective-viewer",
 ]
 members = [
-    "rust/lint",
     "rust/metadata",
     "rust/bundle",
     "rust/typegen",
@@ -31,6 +30,8 @@ members = [
     "rust/perspective-migrate",
     "rust/perspective-python",
     "rust/perspective-server",
+    "rust/perspective-ui",
+    "rust/perspective-ui-macro",
     "rust/perspective-viewer",
     "examples/rust-axum",
 ]
@@ -78,8 +79,8 @@ codegen-units = 256
 lto = "off"
 incremental = true
 
-# Host build tools (`rust/bundle`, `rust/metadata`, `rust/lint`), tuned for
-# compile time only.
+# Host build tools (`rust/bundle`, `rust/metadata`), tuned for compile time
+# only.
 [profile.tools]
 inherits = "dev"
 opt-level = 0

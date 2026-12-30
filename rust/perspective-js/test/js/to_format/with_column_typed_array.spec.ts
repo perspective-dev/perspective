@@ -83,7 +83,7 @@ test.describe("with_typed_arrays()", () => {
             ) => {
                 names = Array.from(n);
                 for (let i = 0; i < names.length; i++) {
-                    valuesMap[names[i]] = vals[i];
+                    valuesMap[names[i]] = Array.from(vals[i]);
                 }
             },
         );

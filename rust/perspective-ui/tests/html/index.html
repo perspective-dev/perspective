@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <script type="module">
+            import init, * as fixtures from "../../dist/wasm/perspective-ui-fixtures.js";
+            await init({
+                module_or_path: new URL("../../dist/wasm/perspective-ui-fixtures.wasm", import.meta.url),
+            });
+
+            window.fixtures = fixtures;
+        </script>
+    </head>
+    <body></body>
+</html>

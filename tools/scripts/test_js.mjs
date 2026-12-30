@@ -36,6 +36,7 @@ const IS_PLAYWRIGHT = get_scope().reduce(
             "viewer-summary",
             "viewer-workspace",
             "workspace",
+            "ui",
         ].includes(pkg),
     false,
 );

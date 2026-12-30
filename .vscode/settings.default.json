@@ -15,12 +15,6 @@
         "CARGO_TARGET_DIR": "${workspaceFolder}/perspective-viewer/dist/analyzer"
     },
     "rust-analyzer.check.extraArgs": ["--target-dir=rust/target/vscode"],
-    "rust-analyzer.rustfmt.overrideCommand": [
-        "cargo",
-        "run",
-        "-p",
-        "perspective-lint"
-    ],
     "rust-analyzer.files.excludeDirs": [
         "node_modules",
         "py_modules",

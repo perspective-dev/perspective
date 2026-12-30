@@ -111,6 +111,16 @@ async function publish_release_assets(releases) {
         );
 
         execSync(
+            `cargo publish --config .cargo/release.toml -p perspective-ui-macro --allow-dirty --no-verify`,
+            SH_ENV,
+        );
+
+        execSync(
+            `cargo publish --config .cargo/release.toml -p perspective-ui --allow-dirty --no-verify`,
+            SH_ENV,
+        );
+
+        execSync(
             `cargo publish --config .cargo/release.toml -p perspective-viewer --allow-dirty --no-verify`,
             SH_ENV,
         );
