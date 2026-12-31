@@ -18,10 +18,12 @@ from ._viewer import (
     ViewerEvent,
     show,
 )
+from ._viewer import PerspectivePanel as PerspectiveWidget
 
 __all__ = [
     "PerspectivePanel",
     "PerspectiveViewer",
+    "PerspectiveWidget",
     "PerspectiveWorkspace",
     "ViewerEvent",
     "set_jupyter_html_export",
