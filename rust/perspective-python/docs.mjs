@@ -24,7 +24,7 @@ const FILES = [
     "perspective/virtual_servers/duckdb.py",
 ];
 
-await $`pdoc ${FILES.join(" ")} -o ../../docs/static/python`;
+await $`pdoc ${FILES} -o ../../docs/static/python`;
 
 let content = fs.readFileSync("../../docs/static/python/perspective.html");
 const reg = /\[<code>([a-zA-Z0-9:_]+)<\/code>\]/g;
