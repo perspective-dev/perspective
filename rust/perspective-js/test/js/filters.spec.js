@@ -539,6 +539,146 @@ const datetime_data_local = [
             });
         });
 
+        test.describe("unicode case-insensitive string ops", function () {
+            const city_data = [
+                { city: "London" },
+                { city: "LONDON" },
+                { city: "Zürich" },
+                { city: "ZÜRICH" },
+                { city: "Москва" },
+                { city: "МОСКВА" },
+                { city: "Paris" },
+            ];
+
+            async function matching(op, term) {
+                const table = await perspective.table(city_data);
+                const view = await table.view({
+                    filter: [["city", op, term]],
+                });
+                const cols = await view.to_columns();
+                view.delete();
+                table.delete();
+                return cols.city ?? [];
+            }
+
+            test("contains ignores case for ASCII, Latin and Cyrillic", async function () {
+                expect(await matching("contains", "lon")).toEqual([
+                    "London",
+                    "LONDON",
+                ]);
+                expect(await matching("contains", "zü")).toEqual([
+                    "Zürich",
+                    "ZÜRICH",
+                ]);
+                expect(await matching("contains", "мос")).toEqual([
+                    "Москва",
+                    "МОСКВА",
+                ]);
+            });
+
+            test("begins with ignores case for ASCII, Latin and Cyrillic", async function () {
+                expect(await matching("begins with", "lon")).toEqual([
+                    "London",
+                    "LONDON",
+                ]);
+                expect(await matching("begins with", "zü")).toEqual([
+                    "Zürich",
+                    "ZÜRICH",
+                ]);
+                expect(await matching("begins with", "мос")).toEqual([
+                    "Москва",
+                    "МОСКВА",
+                ]);
+            });
+
+            test("ends with ignores case for ASCII, Latin and Cyrillic", async function () {
+                expect(await matching("ends with", "don")).toEqual([
+                    "London",
+                    "LONDON",
+                ]);
+                expect(await matching("ends with", "RICH")).toEqual([
+                    "Zürich",
+                    "ZÜRICH",
+                ]);
+                expect(await matching("ends with", "ква")).toEqual([
+                    "Москва",
+                    "МОСКВА",
+                ]);
+            });
+
+            test("not contains ignores case for ASCII, Latin and Cyrillic", async function () {
+                expect(await matching("not contains", "lon")).toEqual([
+                    "Zürich",
+                    "ZÜRICH",
+                    "Москва",
+                    "МОСКВА",
+                    "Paris",
+                ]);
+                expect(await matching("not contains", "zü")).toEqual([
+                    "London",
+                    "LONDON",
+                    "Москва",
+                    "МОСКВА",
+                    "Paris",
+                ]);
+                expect(await matching("not contains", "мос")).toEqual([
+                    "London",
+                    "LONDON",
+                    "Zürich",
+                    "ZÜRICH",
+                    "Paris",
+                ]);
+            });
+
+            test("not begins with ignores case for ASCII, Latin and Cyrillic", async function () {
+                expect(await matching("not begins with", "lon")).toEqual([
+                    "Zürich",
+                    "ZÜRICH",
+                    "Москва",
+                    "МОСКВА",
+                    "Paris",
+                ]);
+                expect(await matching("not begins with", "zü")).toEqual([
+                    "London",
+                    "LONDON",
+                    "Москва",
+                    "МОСКВА",
+                    "Paris",
+                ]);
+                expect(await matching("not begins with", "мос")).toEqual([
+                    "London",
+                    "LONDON",
+                    "Zürich",
+                    "ZÜRICH",
+                    "Paris",
+                ]);
+            });
+
+            test("not ends with ignores case for ASCII, Latin and Cyrillic", async function () {
+                expect(await matching("not ends with", "don")).toEqual([
+                    "Zürich",
+                    "ZÜRICH",
+                    "Москва",
+                    "МОСКВА",
+                    "Paris",
+                ]);
+                expect(await matching("not ends with", "RICH")).toEqual([
+                    "London",
+                    "LONDON",
+                    "Москва",
+                    "МОСКВА",
+                    "Paris",
+                ]);
+                expect(await matching("not ends with", "ква")).toEqual([
+                    "London",
+                    "LONDON",
+                    "Zürich",
+                    "ZÜRICH",
+                    "Paris",
+                ]);
+            });
+        });
+
         test.describe("matches", function () {
             const string_data = [
                 { x: "Cat" },
