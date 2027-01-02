@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <perspective/exception.h>
+#include <re2/unicode_casefold.h>
 
 namespace perspective {
 
@@ -882,11 +883,99 @@ type_to_dtype<void*>() {
 
 } // end namespace perspective
 
+namespace {
+
+int
+decode_utf8(const char* ptr, const char* end, re2::Rune& rune) {
+    const auto* bytes = reinterpret_cast<const unsigned char*>(ptr);
+    int remaining = static_cast<int>(end - ptr);
+    unsigned char lead = bytes[0];
+    if (lead < 0x80) {
+        rune = lead;
+        return 1;
+    }
+
+    int need = 0;
+    re2::Rune value = 0;
+    re2::Rune min_value = 0;
+    if ((lead & 0xE0) == 0xC0) {
+        need = 2;
+        value = lead & 0x1F;
+        min_value = 0x80;
+    } else if ((lead & 0xF0) == 0xE0) {
+        need = 3;
+        value = lead & 0x0F;
+        min_value = 0x800;
+    } else if ((lead & 0xF8) == 0xF0) {
+        need = 4;
+        value = lead & 0x07;
+        min_value = 0x10000;
+    } else {
+        return 0;
+    }
+
+    if (remaining < need) {
+        return 0;
+    }
+
+    for (int i = 1; i < need; ++i) {
+        if ((bytes[i] & 0xC0) != 0x80) {
+            return 0;
+        }
+
+        value = (value << 6) | (bytes[i] & 0x3F);
+    }
+
+    if (value < min_value || value > re2::Runemax
+        || (value >= 0xD800 && value <= 0xDFFF)) {
+        return 0;
+    }
+
+    rune = value;
+    return need;
+}
+
+re2::Rune
+unicode_to_lower(re2::Rune rune) {
+    const re2::CaseFold* fold = re2::LookupCaseFold(
+        re2::unicode_tolower, re2::num_unicode_tolower, rune
+    );
+    if (fold == nullptr || rune < fold->lo || rune > fold->hi) {
+        return rune;
+    }
+
+    return re2::ApplyFold(fold, rune);
+}
+
+} // namespace
+
 namespace std {
 
 void
 string_to_lower(string& str) {
-    transform(str.begin(), str.end(), str.begin(), ::tolower);
+    // Byte-wise `::tolower` only folds ASCII. Decode UTF-8 and apply the
+    // Unicode lowercase table already shipped with RE2.
+    string lowered;
+    lowered.reserve(str.size());
+    const char* ptr = str.data();
+    const char* const end = ptr + str.size();
+    while (ptr < end) {
+        re2::Rune rune = 0;
+        int n = decode_utf8(ptr, end, rune);
+        if (n <= 0) {
+            lowered.push_back(*ptr);
+            ++ptr;
+            continue;
+        }
+
+        rune = unicode_to_lower(rune);
+        char buf[re2::UTFmax];
+        int written = re2::runetochar(buf, &rune);
+        lowered.append(buf, written);
+        ptr += n;
+    }
+
+    str.swap(lowered);
 }
 
 } // namespace std
